@@ -74,7 +74,9 @@ export function triggerResize(element: Element): void {
 // containers marked data-virtual-scroller get a very tall box, and the rows
 // it measures (data-index) a fixed height: every list a test builds renders
 // whole, as it did before it was windowed. A test of the windowing itself
-// shrinks the viewport with setVirtualViewportHeight().
+// shrinks the viewport with setVirtualViewportHeight(). The scroller's
+// client box is faked too: virtual-core 3.19 sizes the viewport from
+// clientWidth/clientHeight, where 3.17 read the offset box.
 export const VIRTUAL_ROW_HEIGHT = 20;
 const VIRTUAL_VIEWPORT = { offsetHeight: 200_000, offsetWidth: 1200 };
 export function setVirtualViewportHeight(height: number): void {
@@ -90,6 +92,16 @@ for (const prop of ['offsetHeight', 'offsetWidth'] as const) {
     get(this: HTMLElement) {
       if (this.hasAttribute('data-virtual-scroller')) return VIRTUAL_VIEWPORT[prop];
       if (prop === 'offsetHeight' && this.hasAttribute('data-index')) return VIRTUAL_ROW_HEIGHT;
+      return native?.get?.call(this) ?? 0;
+    },
+  });
+}
+for (const [prop, viewportProp] of [['clientHeight', 'offsetHeight'], ['clientWidth', 'offsetWidth']] as const) {
+  const native = Object.getOwnPropertyDescriptor(Element.prototype, prop);
+  Object.defineProperty(Element.prototype, prop, {
+    configurable: true,
+    get(this: Element) {
+      if (this.hasAttribute('data-virtual-scroller')) return VIRTUAL_VIEWPORT[viewportProp];
       return native?.get?.call(this) ?? 0;
     },
   });

@@ -419,6 +419,7 @@
                       "instructions": "Accept this stage before the next one starts.",
                       "capture": "review",
                       "show_diff": true,
+                      "default": "continue",
                       "output": "accept.md"
                     },
                     {

@@ -363,6 +363,7 @@ fn run_draft() -> S {
         "continueIn" => o(Str),
         "subdir" => o(Str),
         "maxIterations" => o(Str),
+        "yes" => o(Bool),
         "attachments" => Arr(b(object! { "path" => StrMin1, "pasted" => o(Bool) })),
         "createdAt" => Str,
         "updatedAt" => Str,
@@ -477,6 +478,7 @@ pub fn remote_params(method: &str) -> Option<S> {
         "worktree" => o(Bool),
         "continueIn" => o(StrMin1),
         "subdir" => o(Str),
+        "yes" => o(Bool),
     })
 }
 
@@ -535,6 +537,7 @@ pub fn params(method: &str) -> Option<S> {
             "worktree" => o(Bool),
             "continueIn" => o(StrMin1),
             "subdir" => o(Str),
+            "yes" => o(Bool),
         },
         "resumeRun" => object! {
             "workdir" => StrMin1,
@@ -766,5 +769,45 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(err, "attachments.0: Unrecognized key: \"base64\"");
+    }
+
+    #[test]
+    fn start_run_accepts_a_boolean_yes_and_rejects_others() {
+        let remote = |params: serde_json::Value| {
+            validate(
+                &super::remote_params("startRun").unwrap(),
+                Some(&Raw::from_json(&params)),
+            )
+            .map(|r| r.to_json())
+        };
+        let with = serde_json::json!({ "workdir": "/w", "workflow": "f", "yes": true });
+        assert_eq!(check("startRun", with.clone()), Ok(with.clone()));
+        assert_eq!(remote(with.clone()), Ok(with));
+        let without = serde_json::json!({ "workdir": "/w", "workflow": "f" });
+        assert_eq!(check("startRun", without.clone()), Ok(without.clone()));
+        assert_eq!(remote(without.clone()), Ok(without));
+        let bad = serde_json::json!({ "workdir": "/w", "workflow": "f", "yes": "true" });
+        assert!(check("startRun", bad.clone()).is_err());
+        assert!(remote(bad).is_err());
+    }
+
+    #[test]
+    fn a_run_draft_keeps_an_optional_yes() {
+        let draft = |yes: serde_json::Value| {
+            let mut d = serde_json::json!({
+                "id": "d1", "workdir": "/w", "inputs": {}, "dryRun": false,
+                "attachments": [], "createdAt": "", "updatedAt": "",
+            });
+            if !yes.is_null() {
+                d["yes"] = yes;
+            }
+            check("saveRunDraft", serde_json::json!({ "draft": d }))
+        };
+        assert_eq!(
+            draft(serde_json::json!(true)).unwrap()["draft"]["yes"],
+            true
+        );
+        assert!(draft(serde_json::Value::Null).is_ok());
+        assert!(draft(serde_json::json!(1)).is_err());
     }
 }

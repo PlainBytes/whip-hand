@@ -13,7 +13,7 @@ use whiphand_core::engine::manual::ManualResponse;
 use whiphand_core::engine::resume::plan_resume;
 use whiphand_core::js::Record;
 use whiphand_core::node_path;
-use whiphand_core::schema::parse_workflow;
+use whiphand_core::schema::{parse_workflow, unattended_problems};
 use whiphand_core::store::runs::get_run;
 use whiphand_core::work_dir::validate_subdir;
 use whiphand_core::workspace::resolve_workflow_path;
@@ -225,9 +225,11 @@ fn start_run(agent: &Rc<Agent>, p: &Value) -> R {
             },
         })
         .collect();
-    if !attachments.is_empty() {
-        // Checked before a job exists, so an unusable file is this call's
-        // error, which the dialog shows inline.
+    let yes = p["yes"] == true;
+    if yes || !attachments.is_empty() {
+        // Checked before a job exists, so an unusable file or an unattended
+        // run the workflow does not allow is this call's error, which the
+        // dialog shows inline.
         let resolved =
             resolve_workflow_path(s(p, "workflow"), Path::new(&workdir), &host_config_home())?;
         let path = resolved.path.to_string_lossy().into_owned();
@@ -235,10 +237,15 @@ fn start_run(agent: &Rc<Agent>, p: &Value) -> R {
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .map_err(|e| whiphand_core::process::launch::node_error_message(&e, &path))?;
         let workflow = parse_workflow(&text).map_err(|e| e.to_string())?;
-        let config = load_workspace_config(Path::new(&workdir), &host_config_home())
-            .map_err(|e| e.to_string())?;
-        validate_attachments(&attachments, &workflow, config.runs.max_attachment_mb)
-            .map_err(|problems| problems.join("\n"))?;
+        if yes {
+            unattended_check(&workflow)?;
+        }
+        if !attachments.is_empty() {
+            let config = load_workspace_config(Path::new(&workdir), &host_config_home())
+                .map_err(|e| e.to_string())?;
+            validate_attachments(&attachments, &workflow, config.runs.max_attachment_mb)
+                .map_err(|problems| problems.join("\n"))?;
+        }
     }
     // Refused here, before a job exists, like an unusable attachment.
     let subdir = validate_subdir(&workdir, p["subdir"].as_str())?;
@@ -259,6 +266,7 @@ fn start_run(agent: &Rc<Agent>, p: &Value) -> R {
         worktree: p["worktree"].as_bool(),
         continue_in: p["continueIn"].as_str().map(str::to_string),
         subdir: subdir.clone(),
+        yes,
     };
     let identity = opened.identity_key.clone();
     tokio::task::spawn_local(run_job(agent.clone(), job.clone(), params, opened));
@@ -279,6 +287,24 @@ fn start_run(agent: &Rc<Agent>, p: &Value) -> R {
         );
     });
     Ok(json!({ "jobId": job.job_id }))
+}
+
+/// `whiphand run --yes`'s refusal: unchecked, `yes` would accept every stage
+/// of a `stages` step on its own, so each gate there must declare its default.
+fn unattended_check(workflow: &whiphand_core::types::Workflow) -> Result<(), String> {
+    let problems = unattended_problems(workflow);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let mut lines = vec![format!(
+        "--yes refuses to run: {} gate(s) inside a stages step have no explicit default",
+        problems.len()
+    )];
+    lines.extend(problems.iter().map(|p| format!("  - {p}")));
+    lines.push(
+        "  fix: add 'default: continue' (or 'default: abort') to each gate listed above".into(),
+    );
+    Err(lines.join("\n"))
 }
 
 /// The draft stash directories the path attachments lie in, each once.

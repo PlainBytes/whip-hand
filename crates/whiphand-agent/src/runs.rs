@@ -35,6 +35,8 @@ pub struct StartParams {
     pub continue_in: Option<String>,
     /// The work directory below the workspace; `None` is the workspace itself.
     pub subdir: Option<String>,
+    /// `whiphand run --yes`: every manual step takes its default unasked.
+    pub yes: bool,
 }
 
 /// What `resumeRun` hands it.
@@ -147,7 +149,7 @@ pub async fn run_job(agent: Rc<Agent>, job: Rc<Job>, params: StartParams, opened
         let config = load_workspace_config(Path::new(&workdir), &host_config_home())
             .map_err(|e| e.to_string())?;
         held = container(params.dry_run)?;
-        let frontend = AgentFrontend::new(agent.clone(), job.clone(), held.clone());
+        let frontend = AgentFrontend::new(agent.clone(), job.clone(), held.clone(), params.yes);
         let max_retained = config.runs.max_retained;
         let opts = RunOptions {
             workflow,
@@ -206,7 +208,7 @@ pub async fn resume_job(
             );
         }
         held = container(false)?;
-        let frontend = AgentFrontend::new(agent.clone(), job.clone(), held.clone());
+        let frontend = AgentFrontend::new(agent.clone(), job.clone(), held.clone(), false);
         let opts = RunOptions {
             workflow: plan.workflow.clone(),
             workdir,

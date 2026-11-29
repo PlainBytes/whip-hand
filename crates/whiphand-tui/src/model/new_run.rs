@@ -330,6 +330,7 @@ impl Form {
                 None => Some(self.worktree && !self.worktree_unavailable()),
             },
             subdir: self.subdir.clone(),
+            yes: None,
         })
     }
 

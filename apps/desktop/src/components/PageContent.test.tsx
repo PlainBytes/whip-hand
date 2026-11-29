@@ -79,7 +79,7 @@ function renderPageContent(
 
 const TAB = { kind: 'run', key: 'r1', workdir: '/ws', runId: 'r1', preview: false } as const;
 
-describe('PageContent', () => {
+describe('PageContent', async () => {
   beforeEach(() => {
     useAppStore.setState({ workspacePath: '/ws', drafts: {}, tabs: [], activeTabKey: null });
   });
@@ -94,49 +94,50 @@ describe('PageContent', () => {
     return drafts[activeTabKey!]!;
   }
 
-  it('scopes a global workflow card click into a draft that selects the global entry', () => {
+  it('scopes a global workflow card click into a draft that selects the global entry', async () => {
     useAppStore.setState({
       workflows: [{ name: 'feature', source: 'global', path: '/g/feature.yaml', workflow: { name: 'feature', steps: [] } }] as never,
     });
     const { onNavigate } = renderPageContent({ page: 'workflows' });
-    fireEvent.click(screen.getByRole('button', { name: 'run-workflow-global' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'run-workflow-global' }));
     expect(activeDraft()).toMatchObject({ workdir: '/ws', workflowRef: 'global:feature' });
     expect(useAppStore.getState().tabs).toMatchObject([{ kind: 'draft' }]);
     expect(onNavigate).toHaveBeenCalledWith('runs');
   });
 
-  it('makes a new draft for every Run workflow click', () => {
+  it('makes a new draft for every Run workflow click', async () => {
     renderPageContent({ page: 'workflows' });
-    fireEvent.click(screen.getByRole('button', { name: 'run-workflow-global' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'run-workflow-global' }));
     fireEvent.click(screen.getByRole('button', { name: 'run-workflow-global' }));
     expect(useAppStore.getState().tabs).toHaveLength(2);
     expect(Object.keys(useAppStore.getState().drafts)).toHaveLength(2);
   });
 
-  it('scopes Run again into a draft on the global entry when the run was started from a global workflow', () => {
+  it('scopes Run again into a draft on the global entry when the run was started from a global workflow', async () => {
     useAppStore.setState({
       tabs: [TAB], activeTabKey: 'r1',
       workflows: [{ name: 'feature', source: 'global', path: '/g/feature.yaml', workflow: { name: 'feature', inputs: { a: {} }, steps: [] } }] as never,
     });
     renderPageContent({ page: 'runs' });
-    fireEvent.click(screen.getByRole('button', { name: 'run-again-global' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'run-again-global' }));
     expect(activeDraft()).toMatchObject({ workflowRef: 'global:feature', values: { a: '1' } });
     // The run's tab stays, with the draft opened beside it.
     expect(useAppStore.getState().tabs).toMatchObject([{ key: 'r1' }, { kind: 'draft' }]);
   });
 
-  it('leaves an unscoped Run again bare, for a run with no recorded workflowSource', () => {
+  it('leaves an unscoped Run again bare, for a run with no recorded workflowSource', async () => {
     useAppStore.setState({
       tabs: [TAB], activeTabKey: 'r1',
       workflows: [{ name: 'feature', source: 'project', path: '/p/feature.yaml', workflow: { name: 'feature', inputs: { a: {} }, steps: [] } }] as never,
     });
     renderPageContent({ page: 'runs' });
-    fireEvent.click(screen.getByRole('button', { name: 'run-again-unscoped' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'run-again-unscoped' }));
     expect(activeDraft()).toMatchObject({ workflowRef: 'feature', values: { a: '1' } });
   });
 
-  it('opens a blank draft tab, three times for three clicks, and no dialog', () => {
+  it('opens a blank draft tab, three times for three clicks, and no dialog', async () => {
     renderPageContent({ page: 'runs' });
+    await screen.findByRole('button', { name: 'new-run' }); // the lazy Runs page has loaded
     for (let i = 0; i < 3; i++) {
       // Back on the Runs list, where the button is, between clicks.
       act(() => useAppStore.getState().activateTab(null));
@@ -168,28 +169,30 @@ describe('PageContent', () => {
     expect(screen.getByTestId(`form-${a}`)).toHaveAttribute('data-visible', 'false');
   });
 
-  it('shows the tab strip and the Runs list while the Runs tab is active', () => {
+  it('shows the tab strip and the Runs list while the Runs tab is active', async () => {
     renderPageContent({ page: 'runs' });
     expect(screen.getByText('run-tab-strip')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'select-run' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'select-run' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'back' })).not.toBeInTheDocument();
   });
 
-  it('shows no tab strip on other pages', () => {
+  it('shows no tab strip on other pages', async () => {
     renderPageContent({ page: 'workflows' });
+    // Wait for the lazy page, so the absence below is not just "nothing loaded yet".
+    await screen.findByRole('button', { name: 'run-workflow-global' });
     expect(screen.queryByText('run-tab-strip')).not.toBeInTheDocument();
   });
 
-  it('shows the run detail for the active tab', () => {
+  it('shows the run detail for the active tab', async () => {
     useAppStore.setState({ tabs: [TAB], activeTabKey: 'r1' });
     renderPageContent({ page: 'runs' });
-    expect(screen.getByRole('button', { name: 'back' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'back' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'select-run' })).not.toBeInTheDocument();
   });
 
-  it('opens a preview tab for a selected row and a pinned one for a double click', () => {
+  it('opens a preview tab for a selected row and a pinned one for a double click', async () => {
     renderPageContent({ page: 'runs' });
-    fireEvent.click(screen.getByRole('button', { name: 'select-run' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'select-run' }));
     expect(useAppStore.getState()).toMatchObject({
       activeTabKey: 'r1',
       tabs: [{ key: 'r1', workdir: '/ws', preview: true }],
@@ -199,28 +202,28 @@ describe('PageContent', () => {
     expect(useAppStore.getState().tabs).toMatchObject([{ key: 'r1', preview: false }]);
   });
 
-  it('goes back to the Runs tab and keeps the run\'s tab', () => {
+  it('goes back to the Runs tab and keeps the run\'s tab', async () => {
     useAppStore.setState({ tabs: [TAB], activeTabKey: 'r1' });
     renderPageContent({ page: 'runs' });
-    fireEvent.click(screen.getByRole('button', { name: 'back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'back' }));
     expect(useAppStore.getState()).toMatchObject({ activeTabKey: null, tabs: [{ key: 'r1' }] });
   });
 
-  it('re-points the active tab at the job a resume started, adding no tab', () => {
+  it('re-points the active tab at the job a resume started, adding no tab', async () => {
     useAppStore.setState({
       tabs: [{ ...TAB, jobId: 'job-old' }], activeTabKey: 'r1',
     });
     renderPageContent({ page: 'runs' });
 
-    fireEvent.click(screen.getByText('resumed'));
+    fireEvent.click(await screen.findByText('resumed'));
 
     expect(useAppStore.getState().tabs).toMatchObject([{ key: 'r1', jobId: 'job-new' }]);
     expect(useAppStore.getState().activeTabKey).toBe('r1');
   });
 
-  it('renders the Files page on a host with a local filesystem', () => {
+  it('renders the Files page on a host with a local filesystem', async () => {
     renderPageContent({ page: 'files' });
-    expect(screen.getByText('files-page')).toBeInTheDocument();
+    expect(await screen.findByText('files-page')).toBeInTheDocument();
   });
 
   it('explains itself instead of rendering Files where there is no local filesystem', () => {

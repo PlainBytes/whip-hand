@@ -1,23 +1,31 @@
-import { useState } from 'react';
-import { Text } from '@fluentui/react-components';
+import { Suspense, lazy, useState } from 'react';
+import { Spinner, Text } from '@fluentui/react-components';
 import { useAppStore } from '../state/store.ts';
 import { useCapabilities } from '../capabilities.tsx';
 import { requiresWorkspace, type PageId } from '../nav.ts';
-import { RunsPage } from '../pages/RunsPage.tsx';
-import { WorkflowsPage } from '../pages/WorkflowsPage.tsx';
-import { FilesPage } from '../pages/FilesPage.tsx';
-import { DoctorPage } from '../pages/DoctorPage.tsx';
-import { WorkspaceSettingsPage } from '../pages/WorkspaceSettingsPage.tsx';
-import { PreferencesPage } from '../pages/PreferencesPage.tsx';
-import { ActivityPage } from '../pages/ActivityPage.tsx';
-import { WorkspacesPage } from '../pages/WorkspacesPage.tsx';
 import { RunTabStrip } from './RunTabStrip.tsx';
 import { NewRunForm } from './NewRunForm.tsx';
 import type { RunAgain } from '../lib/new-run-draft.ts';
-import { RunDetailPage } from '../pages/RunDetailPage.tsx';
-import { WelcomePage } from '../pages/WelcomePage.tsx';
 import { Page } from './Page.tsx';
 import type { Scope } from '../shared/types.ts';
+
+/**
+ * Pages load on first visit, not with the app entry: together they pull in
+ * most of the app's code (markdown, the run stepper, the editor), and keeping
+ * them out of the entry chunk is what holds it under the chunk-size budget in
+ * vite.config.ts / vite.web.config.ts. Named exports, adapted as
+ * RemoteAccessCard.tsx adapts qrcode.react.
+ */
+const RunsPage = lazy(async () => ({ default: (await import('../pages/RunsPage.tsx')).RunsPage }));
+const WorkflowsPage = lazy(async () => ({ default: (await import('../pages/WorkflowsPage.tsx')).WorkflowsPage }));
+const FilesPage = lazy(async () => ({ default: (await import('../pages/FilesPage.tsx')).FilesPage }));
+const DoctorPage = lazy(async () => ({ default: (await import('../pages/DoctorPage.tsx')).DoctorPage }));
+const WorkspaceSettingsPage = lazy(async () => ({ default: (await import('../pages/WorkspaceSettingsPage.tsx')).WorkspaceSettingsPage }));
+const PreferencesPage = lazy(async () => ({ default: (await import('../pages/PreferencesPage.tsx')).PreferencesPage }));
+const ActivityPage = lazy(async () => ({ default: (await import('../pages/ActivityPage.tsx')).ActivityPage }));
+const WorkspacesPage = lazy(async () => ({ default: (await import('../pages/WorkspacesPage.tsx')).WorkspacesPage }));
+const RunDetailPage = lazy(async () => ({ default: (await import('../pages/RunDetailPage.tsx')).RunDetailPage }));
+const WelcomePage = lazy(async () => ({ default: (await import('../pages/WelcomePage.tsx')).WelcomePage }));
 
 export interface PageContentProps {
   page: PageId;
@@ -106,37 +114,40 @@ function PageBody({ page, onNavigate }: PageContentProps) {
     return (
       <>
         <RunTabStrip />
-        {active?.kind === 'draft' ? null : active ? (
-          <RunDetailPage
-            // A resume's new job is a fresh page, as the re-pointed page was before tabs.
-            key={active.jobId ?? active.key}
-            jobId={active.jobId}
-            runId={active.runId}
-            onBack={() => useAppStore.getState().activateTab(null)}
-            // A resume runs under a job of its own; re-point this tab at it
-            // rather than opening another.
-            onResumed={target => useAppStore.getState().retargetTab(active.key, { ...active, ...target })}
-            onRunAgain={(workflow, inputs, source) => {
-              // Same scoping as the WorkflowsPage `onRunWorkflow` callback below:
-              // a global run must not preselect a same-named project workflow.
-              const ref = source === 'global' ? `global:${workflow}` : workflow;
-              newDraft({ workflow: ref, inputs });
-            }}
-            onContinueInWorktree={(sourceId, workflow, source) => {
-              const ref = workflow === undefined ? undefined : source === 'global' ? `global:${workflow}` : workflow;
-              newDraft(ref === undefined ? undefined : { workflow: ref, inputs: {} }, sourceId);
-            }}
-            onOpenWorkflow={(name, source) => {
-              setEditRequest({ name, source });
-              onNavigate('workflows');
-            }}
-          />
-        ) : (
-          <RunsPage
-            onSelectRun={(runId, pin) => openRun({ runId }, pin)}
-            onNewRun={() => newDraft()}
-          />
-        )}
+        {/* Its own boundary, so the tab strip stays up while a run's page loads. */}
+        <Suspense fallback={<PageLoading />}>
+          {active?.kind === 'draft' ? null : active ? (
+            <RunDetailPage
+              // A resume's new job is a fresh page, as the re-pointed page was before tabs.
+              key={active.jobId ?? active.key}
+              jobId={active.jobId}
+              runId={active.runId}
+              onBack={() => useAppStore.getState().activateTab(null)}
+              // A resume runs under a job of its own; re-point this tab at it
+              // rather than opening another.
+              onResumed={target => useAppStore.getState().retargetTab(active.key, { ...active, ...target })}
+              onRunAgain={(workflow, inputs, source) => {
+                // Same scoping as the WorkflowsPage `onRunWorkflow` callback below:
+                // a global run must not preselect a same-named project workflow.
+                const ref = source === 'global' ? `global:${workflow}` : workflow;
+                newDraft({ workflow: ref, inputs });
+              }}
+              onContinueInWorktree={(sourceId, workflow, source) => {
+                const ref = workflow === undefined ? undefined : source === 'global' ? `global:${workflow}` : workflow;
+                newDraft(ref === undefined ? undefined : { workflow: ref, inputs: {} }, sourceId);
+              }}
+              onOpenWorkflow={(name, source) => {
+                setEditRequest({ name, source });
+                onNavigate('workflows');
+              }}
+            />
+          ) : (
+            <RunsPage
+              onSelectRun={(runId, pin) => openRun({ runId }, pin)}
+              onNewRun={() => newDraft()}
+            />
+          )}
+        </Suspense>
       </>
     );
   }
@@ -173,11 +184,23 @@ function PageBody({ page, onNavigate }: PageContentProps) {
   );
 }
 
+function PageLoading() {
+  return (
+    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <Spinner size="small" />
+    </div>
+  );
+}
+
 export function PageContent({ page, onNavigate }: PageContentProps) {
   const workspacePath = useAppStore(state => state.workspacePath);
   return (
     <>
-      <PageBody page={page} onNavigate={onNavigate} />
+      {/* The boundary sits around the page only, so the shell and the draft
+          forms stay mounted while a page's chunk loads. */}
+      <Suspense fallback={<PageLoading />}>
+        <PageBody page={page} onNavigate={onNavigate} />
+      </Suspense>
       {workspacePath && <DraftForms shown={page === 'runs'} />}
     </>
   );

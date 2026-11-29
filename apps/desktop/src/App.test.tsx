@@ -86,7 +86,8 @@ describe('App', () => {
     }
     // page is 'runs', but a gated page must not paint as the current one.
     expect(screen.getByRole('button', { name: 'Runs' })).not.toHaveAttribute('aria-current');
-    expect(screen.getByText('Welcome to Whiphand')).toBeInTheDocument();
+    // WelcomePage is lazy-loaded (PageContent.tsx).
+    expect(await screen.findByText('Welcome to Whiphand')).toBeInTheDocument();
   });
 
   it('shows the agent-down banner before the transport connects', () => {

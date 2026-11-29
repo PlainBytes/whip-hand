@@ -142,11 +142,15 @@ jobs:
       # The CLI half of every CLI-vs-agent test, and the golden scenario, is
       # the Rust binary (parity/cli-command.ts).
       - name: Build the CLI
+        env:
+          RUSTFLAGS: -D warnings
         run: cargo build --release -p whiphand-cli
       # parity/agent.test.ts plays every agent scenario against this binary
       # and compares it with the transcripts recorded for the platform
       # (parity/fixtures/agent/{posix,win32}).
       - name: Build the agent
+        env:
+          RUSTFLAGS: -D warnings
         run: cargo build --release -p whiphand-agent
       - run: npm ci
       - run: npm run test:parity
@@ -201,20 +205,23 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri
       # tauri_build::build() copies bundle.resources and bundle.externalBin
-      # on every cargo invocation, `cargo check` included — and the web
-      # resource and the CLI sidecar are gitignored build outputs that only
-      # `npm run package` produces. This job asks whether the Rust crate still
-      # compiles; whether a bundle can be assembled is the `package` job
-      # below. So drop the bundle inputs rather than fabricate empty ones.
+      # on every cargo invocation, `cargo check` and `cargo clippy` included —
+      # and the web resource and the CLI sidecar are gitignored build outputs
+      # that only `npm run package` produces. This job asks whether the Rust
+      # crate compiles without warnings; whether a bundle can be assembled is
+      # the `package` job below. So drop the bundle inputs rather than
+      # fabricate empty ones.
       # TAURI_CONFIG is an RFC 7386 merge patch, so null removes the key.
-      - name: The Rust crate still compiles
+      - name: The Rust crate compiles without warnings
         env:
           TAURI_CONFIG: '{"bundle":{"resources":null,"externalBin":null}}'
-        run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+        run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
 
   # The root Cargo workspace (crates/*): core, protocol, agent, CLI and the
   # process guard. macOS is in the matrix here because the migration holds
@@ -245,6 +252,8 @@ jobs:
       # that cannot build for musl should fail here, not at release time.
       - name: The CLI builds static for Linux
         if: runner.os == 'Linux'
+        env:
+          RUSTFLAGS: -D warnings
         run: |
           rustup target add x86_64-unknown-linux-musl
           cargo build -p whiphand-cli --target x86_64-unknown-linux-musl
@@ -282,3 +291,5 @@ jobs:
             apps/desktop/src-tauri -> target
       - run: npm ci
       - run: npm run package
+        env:
+          RUSTFLAGS: -D warnings

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security policy
+
+- A new `SECURITY.md` says which versions get security fixes (the latest release only, while
+  Whiphand is pre-1.0) and how to report a vulnerability privately through GitHub's "Report a
+  vulnerability" button instead of a public issue. The README's Docs section links to it.
+
 ### Approve gates automatically from the New Run form
 
 - The desktop New Run form has an "Approve gates automatically" switch that does what

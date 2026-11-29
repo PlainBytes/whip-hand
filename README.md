@@ -775,3 +775,4 @@ certificate is in place.
 ## Docs
 
 - `docs/design.md` — why this exists, the architecture, and every workflow-format detail
+- `SECURITY.md` — how to report a security vulnerability privately, and which versions get fixes

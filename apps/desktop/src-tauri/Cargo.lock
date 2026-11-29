@@ -5489,7 +5489,7 @@ dependencies = [
  "tokio-util",
  "whiphand-core",
  "whiphand-protocol",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5507,7 +5507,7 @@ dependencies = [
  "unicode-normalization",
  "url",
  "whiphand-job",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

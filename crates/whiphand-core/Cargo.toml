@@ -10,7 +10,7 @@ saphyr-parser = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
-getrandom = "0.3"
+getrandom = "0.4"
 unicode-normalization = "0.1"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util = "0.7"

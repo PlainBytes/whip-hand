@@ -203,6 +203,63 @@ describe('NewRunForm', () => {
     expect(req.params).not.toHaveProperty('name');
   });
 
+  it('shows an "Approve gates automatically" switch right after dry run, off for a new draft', async () => {
+    const { transport, draftId } = renderNewRunForm();
+    await respond(transport, 'listWorkflows', [SCRIPTED_WORKFLOW]);
+    await respond(transport, 'listRuns', []);
+    await selectWorkflow(transport, 'ship-feature');
+
+    const autoApprove = await screen.findByRole('switch', { name: 'Approve gates automatically' });
+    expect(autoApprove).toHaveAttribute('data-testid', 'auto-approve-switch');
+    expect(autoApprove).not.toBeChecked();
+    expect(screen.getByText(/Manual and approval steps take their default instead of waiting for you, like whiphand run --yes\. Gates inside stages need an explicit default\./)).toBeInTheDocument();
+    const switches = screen.getAllByRole('switch');
+    const dryRunIndex = switches.indexOf(screen.getByRole('switch', { name: /dry run/i }));
+    expect(switches[dryRunIndex + 1]).toBe(autoApprove);
+
+    fireEvent.click(autoApprove);
+    expect(useAppStore.getState().drafts[draftId]?.autoApprove).toBe(true);
+  });
+
+  it('sends no yes with the auto-approve switch off, and yes: true with it on', async () => {
+    const { transport } = renderNewRunForm();
+    await respond(transport, 'listWorkflows', [SCRIPTED_WORKFLOW]);
+    await respond(transport, 'listRuns', []);
+    await selectWorkflow(transport, 'ship-feature');
+    fireEvent.change(await screen.findByLabelText('Ticket ID', { exact: false }), { target: { value: 'TICK-1' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    const off = await startRunRequest(transport);
+    expect(off.params).not.toHaveProperty('yes');
+    transport.emitLine({ id: off.id, error: { code: -32000, message: 'no runner available' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled());
+
+    fireEvent.click(screen.getByTestId('auto-approve-switch'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    const on = await waitFor(() => {
+      const parsed = transport.sentRequest(transport.sent.length - 1);
+      if (parsed.method !== 'startRun' || parsed.id === off.id) throw new Error('second startRun not sent yet');
+      return parsed;
+    });
+    expect(on.params).toEqual({ ...(off.params as Record<string, unknown>), yes: true });
+  });
+
+  it('shows the agent refusing --yes in the inline start error', async () => {
+    const { transport } = renderNewRunForm();
+    await respond(transport, 'listWorkflows', [SCRIPTED_WORKFLOW]);
+    await respond(transport, 'listRuns', []);
+    await selectWorkflow(transport, 'ship-feature');
+    fireEvent.change(await screen.findByLabelText('Ticket ID', { exact: false }), { target: { value: 'TICK-1' } });
+    fireEvent.click(screen.getByTestId('auto-approve-switch'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    const req = await startRunRequest(transport);
+    const refusal = '--yes refuses to run: stage gate "review" has no default';
+    transport.emitLine({ id: req.id, error: { code: -32000, message: refusal } });
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled());
+  });
+
   it('leaves an unmarked input blank though memory holds a value for it', async () => {
     useAppStore.setState({
       appState: {

@@ -67,6 +67,8 @@ pub struct AgentFrontend {
     pub agent: Rc<Agent>,
     pub job: Rc<Job>,
     pub container: Option<Rc<Container>>,
+    /// `whiphand run --yes`: manual steps take their default without asking.
+    pub yes: bool,
     /// The last `step:start`: what a terminal is labeled with.
     last_step_id: RefCell<Option<String>>,
 }
@@ -84,11 +86,17 @@ fn spawn_error(argv: &[String], e: &std::io::Error) -> String {
 }
 
 impl AgentFrontend {
-    pub fn new(agent: Rc<Agent>, job: Rc<Job>, container: Option<Rc<Container>>) -> Self {
+    pub fn new(
+        agent: Rc<Agent>,
+        job: Rc<Job>,
+        container: Option<Rc<Container>>,
+        yes: bool,
+    ) -> Self {
         Self {
             agent,
             job,
             container,
+            yes,
             last_step_id: RefCell::new(None),
         }
     }
@@ -244,6 +252,9 @@ impl Frontend for AgentFrontend {
             if cancel.is_cancelled() {
                 return Err("run cancelled".into());
             }
+            if self.yes {
+                return Ok(auto_resolve(request));
+            }
             let request_json = jsval::to_json(&JsValue::Obj(request.clone()));
             let step_id = request_json["stepId"]
                 .as_str()
@@ -275,6 +286,32 @@ impl Frontend for AgentFrontend {
             self.agent.notify("manualResolved", Value::Object(resolved));
             outcome
         })
+    }
+}
+
+/// The note `--yes` leaves where the default choice requires one.
+const AUTO_NOTE: &str = "(auto-approved by --yes; no note provided)";
+
+/// `--yes`'s answer to a manual step: its default, with no client asked
+/// (the CLI's `Prompter::run_manual`). The runner still logs the decision.
+fn auto_resolve(request: &JsObject) -> ManualResponse {
+    let default_choice = request
+        .prop("defaultChoice")
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let required = request
+        .prop("capture")
+        .as_obj()
+        .and_then(|c| c.prop("requiredFor").as_arr())
+        .is_some_and(|r| {
+            r.iter()
+                .any(|v| v.as_str() == Some(default_choice.as_str()))
+        });
+    ManualResponse {
+        note: required.then(|| AUTO_NOTE.to_string()),
+        choice: default_choice,
+        ..ManualResponse::default()
     }
 }
 
@@ -625,7 +662,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         local(async {
             let (agent, job, lines) = setup(dir.path());
-            let fe = AgentFrontend::new(agent, job.clone(), None);
+            let fe = AgentFrontend::new(agent, job.clone(), None, false);
             let (code, events) = run(
                 &fe,
                 &spec("printf 'hello \\342\\202\\254'; exit 3", json!({})),
@@ -659,7 +696,7 @@ mod tests {
         let marker = dir.path().join("marker");
         local(async {
             let (agent, job, lines) = setup(dir.path());
-            let fe = AgentFrontend::new(agent, job.clone(), None);
+            let fe = AgentFrontend::new(agent, job.clone(), None, false);
             let s = spec(
                 &format!("touch '{}'; sleep 30", marker.display()),
                 json!({ "endSession": { "markerPath": marker.to_string_lossy(), "quitSequence": "" } }),
@@ -677,7 +714,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         local(async {
             let (agent, job, _lines) = setup(dir.path());
-            let fe = AgentFrontend::new(agent, job.clone(), None);
+            let fe = AgentFrontend::new(agent, job.clone(), None, false);
             // Exits 7 on reading the quit line; the reported code is still 0.
             let s = spec(
                 "read line; [ \"$line\" = bye ] && exit 7; exit 9",
@@ -701,7 +738,7 @@ mod tests {
         let state = dir.path().join("await.json");
         local(async {
             let (agent, job, lines) = setup(dir.path());
-            let fe = AgentFrontend::new(agent, job.clone(), None);
+            let fe = AgentFrontend::new(agent, job.clone(), None, false);
             let script = format!(
                 "printf '\\a'; sleep 0.3; echo '{{\"r\":\"turn\"}}' > '{s}'; sleep 0.3; rm '{s}'; sleep 0.3",
                 s = state.display()
@@ -767,7 +804,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         local(async {
             let (agent, job, lines) = setup(dir.path());
-            let fe = AgentFrontend::new(agent.clone(), job.clone(), None);
+            let fe = AgentFrontend::new(agent.clone(), job.clone(), None, false);
             let cancel = CancellationToken::new();
             let id = job.job_id.clone();
             let (a, l, c) = (agent.clone(), lines.clone(), cancel.clone());
@@ -814,7 +851,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         local(async {
             let (agent, job, _lines) = setup(dir.path());
-            let fe = AgentFrontend::new(agent, job.clone(), None);
+            let fe = AgentFrontend::new(agent, job.clone(), None, false);
             let cancel = CancellationToken::new();
             let c = cancel.clone();
             tokio::task::spawn_local(async move {
@@ -832,7 +869,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         local(async {
             let (agent, job, lines) = setup(dir.path());
-            let fe = AgentFrontend::new(agent, job.clone(), None);
+            let fe = AgentFrontend::new(agent, job.clone(), None, false);
             let request = match from_json(&json!({ "stepId": "gate", "kind": "approval" })) {
                 JsValue::Obj(o) => o,
                 _ => unreachable!(),
@@ -859,6 +896,89 @@ mod tests {
             assert_eq!(
                 of(&lines, "manualResolved")[0],
                 json!({ "jobId": job.job_id, "stepId": "gate", "choice": "continue" })
+            );
+        });
+    }
+
+    fn manual_request(v: Value) -> JsObject {
+        match from_json(&v) {
+            JsValue::Obj(o) => o,
+            _ => unreachable!(),
+        }
+    }
+
+    /// Runs one manual step with `yes` on: what it answers, and the
+    /// notifications and pending state it leaves.
+    fn auto(request: Value) -> (ManualResponse, Vec<Value>, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        local(async {
+            let (agent, job, lines) = setup(dir.path());
+            let fe = AgentFrontend::new(agent, job.clone(), None, true);
+            let response = fe
+                .run_manual(&manual_request(request), CancellationToken::new())
+                .await
+                .unwrap();
+            let sent: Vec<Value> = ["manualRequest", "manualResolved"]
+                .iter()
+                .flat_map(|m| of(&lines, m))
+                .collect();
+            let pending = job.pending_manual.borrow().is_some();
+            (response, sent, pending)
+        })
+    }
+
+    #[test]
+    fn yes_takes_the_default_without_parking() {
+        let (response, sent, pending) = auto(json!({
+            "stepId": "gate", "kind": "approval", "defaultChoice": "continue",
+            "choices": ["continue", "abort"],
+        }));
+        assert_eq!(response.choice, "continue");
+        assert_eq!(response.note, None);
+        assert!(sent.is_empty(), "{sent:?}");
+        assert!(!pending);
+    }
+
+    #[test]
+    fn yes_takes_an_abort_default() {
+        let (response, sent, pending) = auto(json!({
+            "stepId": "gate", "kind": "manual", "defaultChoice": "abort",
+            "choices": ["continue", "abort"],
+        }));
+        assert_eq!(response.choice, "abort");
+        assert!(sent.is_empty() && !pending);
+    }
+
+    #[test]
+    fn yes_notes_only_a_default_that_requires_a_note() {
+        let note = |required_for: Value| {
+            auto(json!({
+                "stepId": "gate", "kind": "approval", "defaultChoice": "continue",
+                "capture": { "note": true, "requiredFor": required_for },
+            }))
+            .0
+            .note
+        };
+        assert_eq!(
+            note(json!(["continue"])).as_deref(),
+            Some("(auto-approved by --yes; no note provided)")
+        );
+        assert_eq!(note(json!(["abort", "retry"])), None);
+        assert_eq!(note(json!([])), None);
+    }
+
+    #[test]
+    fn yes_still_refuses_a_cancelled_run() {
+        let dir = tempfile::tempdir().unwrap();
+        local(async {
+            let (agent, job, _lines) = setup(dir.path());
+            let fe = AgentFrontend::new(agent, job, None, true);
+            let cancel = CancellationToken::new();
+            cancel.cancel();
+            let request = manual_request(json!({ "stepId": "gate", "defaultChoice": "continue" }));
+            assert_eq!(
+                fe.run_manual(&request, cancel).await.unwrap_err(),
+                "run cancelled"
             );
         });
     }

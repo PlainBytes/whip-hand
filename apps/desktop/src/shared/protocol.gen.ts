@@ -142,7 +142,12 @@ continueIn?: string,
  * The work directory: a workspace-relative folder the run works in, for a workspace
  * whose root is not the repository. Absent is the workspace itself.
  */
-subdir?: string, };
+subdir?: string, 
+/**
+ * The desktop's `whiphand run --yes`: every manual or approval step takes its default,
+ * and a run whose stage gates have no explicit `default` is refused. Absent is off.
+ */
+yes?: boolean, };
 
 export type JobIdResult = { jobId: string, };
 
@@ -281,7 +286,11 @@ subdir?: string,
 /**
  * As typed, not yet a number.
  */
-maxIterations?: string, attachments: Array<DraftAttachment>, createdAt: string, updatedAt: string, };
+maxIterations?: string, 
+/**
+ * The form's `--yes` toggle; absent means off.
+ */
+yes?: boolean, attachments: Array<DraftAttachment>, createdAt: string, updatedAt: string, };
 
 export type RunTabRef = { "kind": "run", workdir: string, identityKey?: string, runId: string, preview: boolean, } | { "kind": "draft", draftId: string, };
 

@@ -581,6 +581,11 @@ pub struct StartRunParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub subdir: Option<String>,
+    /// The desktop's `whiphand run --yes`: every manual or approval step takes its default,
+    /// and a run whose stage gates have no explicit `default` is refused. Absent is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub yes: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1123,6 +1128,10 @@ pub struct RunDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub max_iterations: Option<String>,
+    /// The form's `--yes` toggle; absent means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub yes: Option<bool>,
     pub attachments: Vec<DraftAttachment>,
     pub created_at: String,
     pub updated_at: String,

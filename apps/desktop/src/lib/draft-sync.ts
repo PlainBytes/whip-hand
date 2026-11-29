@@ -28,6 +28,8 @@ export function draftToWire(draft: RunDraft): WireRunDraft {
     inputs: draft.values,
     ...(draft.name === '' ? {} : { name: draft.name }),
     dryRun: draft.dryRun,
+    // Only when on, so an untouched switch saves the draft it always did.
+    ...(draft.autoApprove ? { yes: true } : {}),
     ...(draft.worktreeChoice === null ? {} : { worktree: draft.worktreeChoice }),
     ...(draft.continueIn === undefined ? {} : { continueIn: draft.continueIn }),
     ...(draft.subdir === undefined ? {} : { subdir: draft.subdir }),
@@ -52,6 +54,7 @@ export function draftFromWire(wire: WireRunDraft): RunDraft {
     values: wire.inputs,
     name: wire.name ?? '',
     dryRun: wire.dryRun,
+    autoApprove: wire.yes ?? false,
     worktreeChoice: wire.worktree ?? null,
     ...(wire.continueIn === undefined ? {} : { continueIn: wire.continueIn }),
     ...(wire.subdir === undefined ? {} : { subdir: wire.subdir }),

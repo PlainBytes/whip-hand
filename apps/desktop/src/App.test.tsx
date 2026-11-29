@@ -353,7 +353,8 @@ describe('App unsaved-edits guard on tab switch', () => {
       },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'ws/ws' }));
+    // The name and path are separate blocks, so the accessible name has a space between them.
+    fireEvent.click(screen.getByRole('button', { name: 'ws /ws' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: /ws-b/ }));
 
     expect(await screen.findByText(/unsaved changes/i)).toBeInTheDocument();

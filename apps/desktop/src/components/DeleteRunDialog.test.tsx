@@ -138,8 +138,12 @@ describe('DeleteRunDialog on a narrow screen', () => {
   it('fits the viewport with Delete and Cancel present and enabled', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
     renderDialog();
-    // jsdom drops calc() from computed styles, so read the inline declaration.
-    expect(screen.getByRole('dialog').getAttribute('style')).toContain('calc(100vw - 24px)');
+    // jsdom canonicalises calc() (it serialises this as `calc(-24px + 100vw)`),
+    // so compare against the same declaration run through the same parser.
+    const expected = document.createElement('div').style;
+    expected.width = 'calc(100vw - 24px)';
+    expect(expected.width).not.toBe('');
+    expect(screen.getByRole('dialog').style.width).toBe(expected.width);
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   });

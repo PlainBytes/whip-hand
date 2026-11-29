@@ -6,7 +6,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-saphyr-parser = "0.1"
+saphyr-parser = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"

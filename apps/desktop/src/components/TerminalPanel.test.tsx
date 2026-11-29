@@ -181,6 +181,45 @@ describe('TerminalPanel', () => {
     expect(handle.term.dispose).toHaveBeenCalledTimes(1);
   });
 
+  // addon-fit sizes xterm from the computed (border-box) size of the element
+  // xterm opens into, so any padding there makes the fit overflow the box.
+  it('opens xterm into an unpadded container and keeps the padding on a frame around it', () => {
+    const { container } = renderPanel('job-pad');
+    expect(handle.term.open).toHaveBeenCalledWith(container);
+    expect(container).toBe(screen.getByTestId('terminal-container'));
+    expect(container.style.padding).toBe('');
+    expect(container.style.paddingTop).toBe('');
+    expect(container.style.paddingRight).toBe('');
+    expect(container.style.paddingBottom).toBe('');
+    expect(container.style.paddingLeft).toBe('');
+    expect(container.style.height).toBe('100%');
+
+    const frame = screen.getByTestId('terminal-frame');
+    expect(container.parentElement).toBe(frame);
+    expect(frame.style.padding).toBe('8px');
+    expect(frame.style.boxSizing).toBe('border-box');
+    expect(frame.style.height).toBe('100%');
+    expect(frame.parentElement).toBe(screen.getByTestId('terminal-scroller'));
+  });
+
+  it('lets the frame grow with xterm in follow mode and keeps fit mode at the box width', () => {
+    const { rerender } = renderSized('job-follow', { sizing: 'follow', cols: 200, rows: 40 });
+    const scroller = screen.getByTestId('terminal-scroller');
+    const frame = screen.getByTestId('terminal-frame');
+    const container = screen.getByTestId('terminal-container');
+    expect(scroller.style.overflowX).toBe('auto');
+    expect(frame.style.width).toBe('max-content');
+    expect(frame.style.minWidth).toBe('100%');
+    expect(container.style.width).toBe('max-content');
+    expect(container.style.padding).toBe('');
+
+    rerender({ sizing: 'fit' });
+    expect(scroller.style.overflowX).toBe('hidden');
+    expect(frame.style.width).toBe('');
+    expect(container.style.width).toBe('');
+    expect(container.style.padding).toBe('');
+  });
+
   it('focuses the terminal through its ref handle', () => {
     const ref = createRef<TerminalPanelHandle>();
     render(
@@ -767,8 +806,8 @@ describe('TerminalPanel', () => {
     });
 
     it('scrolls sideways inside the panel', () => {
-      const { container } = renderSized('job-f5', { sizing: 'follow', cols: 80, rows: 24 });
-      expect(container.parentElement).toHaveStyle({ overflowX: 'auto' });
+      renderSized('job-f5', { sizing: 'follow', cols: 80, rows: 24 });
+      expect(screen.getByTestId('terminal-scroller')).toHaveStyle({ overflowX: 'auto' });
     });
   });
 });

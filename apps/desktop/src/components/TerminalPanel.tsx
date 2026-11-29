@@ -335,9 +335,12 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
         borderRadius: 4,
       }}
     >
+      {/* The padding lives on this frame, never on the element xterm opens
+          into: addon-fit sizes the terminal from that element's computed
+          (border-box) size, so padding there makes the fit 16px too tall and
+          wide and the scroller grows a scrollbar. */}
       <div
-        ref={containerRef}
-        data-testid="terminal-container"
+        data-testid="terminal-frame"
         style={{
           borderRadius: 4,
           padding: 8,
@@ -346,7 +349,16 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
           boxSizing: 'border-box',
           ...(follow ? { width: 'max-content', minWidth: '100%' } : {}),
         }}
-      />
+      >
+        <div
+          ref={containerRef}
+          data-testid="terminal-container"
+          style={{
+            height: '100%',
+            ...(follow ? { width: 'max-content' } : {}),
+          }}
+        />
+      </div>
     </div>
   );
 });

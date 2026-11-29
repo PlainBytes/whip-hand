@@ -12,7 +12,12 @@ const CORE_TYPES: &str = "ConfigKey, ManualRequest, PartialConfig, RunDetail, Ru
 
 macro_rules! decls {
     ($($t:ty),* $(,)?) => {
-        vec![$(<$t as TS>::decl()),*]
+        {
+            // Defaults, not `Config::from_env()`: the checked-in file must
+            // not change with whoever's TS_RS_* variables are set.
+            let cfg = ts_rs::Config::default();
+            vec![$(<$t as TS>::decl(&cfg)),*]
+        }
     };
 }
 

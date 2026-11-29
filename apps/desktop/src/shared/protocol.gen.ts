@@ -36,7 +36,7 @@ export type FileComment = { path: string, body: string, };
 
 export type WorkflowFieldProblem = { stepId?: string, field?: string, phrase: string, message: string, };
 
-export type Empty = Record<string, never>;
+export type Empty = Record<symbol, never>;
 
 export type WindowsPtyBackend = "conpty";
 
@@ -325,7 +325,7 @@ sidebarCollapsed: boolean, editor: EditorPreference,
  * Per-action chord overrides. A missing key means the action's default,
  * `null` means deliberately unbound.
  */
-keybindings: { [key in string]?: string | null }, 
+keybindings: { [key in string]: string | null }, 
 /**
  * Unstarted New-run forms, kept so they survive a restart.
  */
@@ -375,7 +375,7 @@ export type SetUiStateParams = { window?: WindowState | null, lastPage?: string 
 /**
  * Replaces the whole override map.
  */
-keybindings?: { [key in string]?: string | null }, tui?: TuiPreferences, };
+keybindings?: { [key in string]: string | null }, tui?: TuiPreferences, };
 
 export type SaveRunDraftParams = { draft: RunDraft, };
 

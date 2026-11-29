@@ -1,6 +1,43 @@
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { format } from 'node:util';
+
+// Any console.warn / console.error a test did not ask for fails that test:
+// React's act(), key and prop warnings land there and would otherwise scroll
+// past unread. Setup wraps both methods once, for the whole file; the wrapper
+// still prints (to the original method) and records the call, beforeEach
+// empties the record, and the first afterEach below fails the test with what
+// was logged.
+//
+// A test that expects a warning or error opts out by installing its own spy
+// with a stub, e.g.
+//   vi.spyOn(console, 'error').mockImplementation(() => {});
+// That spy wraps the setup's wrapper and its stub never calls through, so the
+// logged calls never reach the record. mockRestore()/vi.restoreAllMocks() put
+// the setup's wrapper back. A spy without mockImplementation calls through
+// and still fails the test, on purpose.
+type ConsoleLevel = 'warn' | 'error';
+const unexpectedConsoleCalls: { level: ConsoleLevel; args: unknown[] }[] = [];
+for (const level of ['warn', 'error'] as const) {
+  const original = console[level].bind(console);
+  console[level] = (...args: unknown[]) => {
+    unexpectedConsoleCalls.push({ level, args });
+    original(...args);
+  };
+}
+beforeEach(() => {
+  unexpectedConsoleCalls.length = 0;
+});
+function failOnUnexpectedConsoleCalls(): void {
+  if (unexpectedConsoleCalls.length === 0) return;
+  const logged = unexpectedConsoleCalls.map(({ level, args }) => `console.${level}: ${format(...args)}`).join('\n');
+  unexpectedConsoleCalls.length = 0;
+  throw new Error(
+    'Test logged unexpected console output. If it is expected, spy on it in the test: ' +
+      `vi.spyOn(console, 'error').mockImplementation(() => {}).\n${logged}`,
+  );
+}
 
 // Node 25 ships its own global localStorage/sessionStorage, and without
 // `--localstorage-file` they're stubs with no methods. Vitest's jsdom
@@ -24,6 +61,9 @@ for (const name of ['localStorage', 'sessionStorage'] as const) {
 // otherwise leak that value into whichever test runs next in the same file.
 // Guarded so an environment without a working localStorage (or one that
 // throws, e.g. storage disabled) can't break the suite.
+//
+// The console check runs last, after cleanup(): unmounting can itself log
+// (an act() warning from an effect cleanup, say), and that belongs to this test.
 afterEach(() => {
   cleanup();
   try {
@@ -31,6 +71,7 @@ afterEach(() => {
   } catch {
     // no-op: no usable localStorage in this environment
   }
+  failOnUnexpectedConsoleCalls();
 });
 
 // jsdom doesn't implement ResizeObserver; @fluentui/react-message-bar (and

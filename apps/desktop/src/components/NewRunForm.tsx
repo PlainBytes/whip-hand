@@ -379,6 +379,7 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
   const values = draft?.values ?? {};
   const name = draft?.name ?? '';
   const dryRun = draft?.dryRun ?? false;
+  const autoApprove = draft?.autoApprove ?? false;
   const maxIterationsRaw = draft?.maxIterationsRaw ?? '';
   const attachments = useMemo(() => draft?.attachments ?? [], [draft?.attachments]);
 
@@ -536,6 +537,8 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
         workflow: ref,
         inputs: values,
         dryRun,
+        // Only when on, so a run without it is exactly the request it always was.
+        ...(autoApprove ? { yes: true } : {}),
         // Core refuses the two together, so a continuing run names only its source.
         ...(continueIn === undefined ? { worktree } : { continueIn }),
         ...(subdir === undefined ? {} : { subdir }),
@@ -727,6 +730,18 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
               checked={dryRun}
               onChange={(_e, data) => updateDraft(draftId, { dryRun: data.checked })}
             />
+
+            <Field
+              style={fit}
+              hint="Manual and approval steps take their default instead of waiting for you, like whiphand run --yes. Gates inside stages need an explicit default."
+            >
+              <Switch
+                data-testid="auto-approve-switch"
+                label="Approve gates automatically"
+                checked={autoApprove}
+                onChange={(_e, data) => updateDraft(draftId, { autoApprove: data.checked })}
+              />
+            </Field>
 
             {continueIn === undefined ? (
               <Field

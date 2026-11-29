@@ -39,7 +39,7 @@ describe('draft and tab wire conversion', () => {
   it('round-trips every field a draft holds', () => {
     const draft = {
       id: 'd1', workdir: '/ws', identityKey: 'k', workflowRef: 'global:ship', values: { a: '1' }, name: 'n', dryRun: true,
-      worktreeChoice: false, continueIn: 'run-9', subdir: 'api', maxIterationsRaw: '3', baselineValues: {},
+      autoApprove: true, worktreeChoice: false, continueIn: 'run-9', subdir: 'api', maxIterationsRaw: '3', baselineValues: {},
       attachments: [{ key: 0, path: '/f' }, { key: 1, path: '/stash/pasted-1.png', pasted: true }],
       createdAt: Date.parse('2026-01-01T00:00:00Z'), updatedAt: Date.parse('2026-01-02T00:00:00Z'),
     };
@@ -54,6 +54,14 @@ describe('draft and tab wire conversion', () => {
     expect(saved).not.toHaveProperty('continueIn');
     expect(saved).not.toHaveProperty('subdir');
     expect(saved).not.toHaveProperty('maxIterations');
+    expect(saved).not.toHaveProperty('yes');
+  });
+
+  it('saves the auto-approve switch as yes only when on, and restores a missing yes as off', () => {
+    expect(draftFromWire(wire('d1')).autoApprove).toBe(false);
+    expect(draftToWire(draftFromWire(wire('d1', { yes: true })))).toMatchObject({ yes: true });
+    expect(draftFromWire(draftToWire({ ...draftFromWire(wire('d1')), autoApprove: true })).autoApprove).toBe(true);
+    expect(draftToWire({ ...draftFromWire(wire('d1')), autoApprove: false })).not.toHaveProperty('yes');
   });
 
   it('saves run tabs by runId, finding it through the job, and drops one that has none yet', () => {

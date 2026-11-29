@@ -842,6 +842,11 @@ export interface RunDraft {
   values: Record<string, string>;
   name: string;
   dryRun: boolean;
+  /**
+   * The "Approve gates automatically" switch, sent as `startRun`'s `yes`: the
+   * desktop's `whiphand run --yes`. Manual and approval steps take their default.
+   */
+  autoApprove: boolean;
   /** The person's choice for the selected workflow; null follows the workflow's default. */
   worktreeChoice: boolean | null;
   /**
@@ -1545,6 +1550,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       values: chosen?.values ?? {},
       name: '',
       dryRun: false,
+      autoApprove: false,
       worktreeChoice: null,
       ...(init.continueIn === undefined ? {} : { continueIn: init.continueIn }),
       ...(memory?.lastSubdir === undefined ? {} : { subdir: memory.lastSubdir }),

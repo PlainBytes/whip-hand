@@ -29,9 +29,9 @@ export const uiActions: Record<string, Record<string, string>> = {
     '-C': 'sidebar:workspaceSwitcher',
     // NDJSON machine-readable output mode: a CLI-only concern, no UI surface.
     '--json': 'exempt:machine-readable-output',
-    // Auto-resolving a human gate only makes sense where there is no human.
-    // The desktop always has one — it shows the ManualStepCard instead.
-    '--yes': 'exempt:non-interactive-automation',
+    // NewRunForm's "Approve gates automatically" Switch, driving startRun's
+    // `yes`: manual and approval steps take their default instead of waiting.
+    '--yes': 'new-run-form:autoApproveSwitch',
     // NewRunForm's "Max loop iterations" Field/SpinButton, driving startRun's
     // `maxIterations`.
     '--max-iterations': 'new-run-form:maxIterationsInput',

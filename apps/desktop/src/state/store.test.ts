@@ -1281,7 +1281,7 @@ describe('run drafts', () => {
     const id = useAppStore.getState().createDraft({ workdir: '/ws', identityKey: 'k' });
     expect(useAppStore.getState().drafts[id]).toMatchObject({
       id, workdir: '/ws', identityKey: 'k', workflowRef: null, values: {}, name: '', dryRun: false,
-      worktreeChoice: null, maxIterationsRaw: '', attachments: [],
+      autoApprove: false, worktreeChoice: null, maxIterationsRaw: '', attachments: [],
     });
   });
 

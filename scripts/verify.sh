@@ -14,6 +14,7 @@ else
   npm run test:parity
 fi
 npm run build -w desktop
+npm run build:web -w desktop
 
 if command -v cargo >/dev/null 2>&1; then
   cargo fmt --all --check

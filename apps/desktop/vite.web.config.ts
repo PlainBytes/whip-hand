@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { failOnWarn } from './vite-fail-on-warn.ts';
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(appDir, '../..');
@@ -94,15 +95,22 @@ function emitAsIndexHtml(): Plugin {
  * outputs and constraints, and a shared file with three conditionals in it is
  * harder to be sure about than two short ones.
  */
+// Any warning fails `vite build` — see vite-fail-on-warn.ts.
+const warnings = failOnWarn();
+
 export default defineConfig({
-  plugins: [forbidTauri(), react(), emitAsIndexHtml()],
+  plugins: [forbidTauri(), react(), emitAsIndexHtml(), warnings.plugin],
+  customLogger: warnings.customLogger,
   clearScreen: false,
   // Served from the root of the agent's HTTP server.
   base: '/',
   build: {
     outDir: WEB_OUT_DIR,
     emptyOutDir: true,
-    rollupOptions: { input: path.resolve(appDir, 'index.web.html') },
+    rollupOptions: {
+      input: path.resolve(appDir, 'index.web.html'),
+      onwarn: warnings.onwarn,
+    },
     /**
      * A budget, not a silencer: 1600 kB is sized so the largest third-party lazy
      * chunk we cannot split — mermaid's elk layout engine, ~1.5 MB, fetched only

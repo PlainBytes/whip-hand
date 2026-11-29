@@ -184,6 +184,7 @@ jobs:
       - run: npm ci
       - run: npm run test -w desktop
       - run: npm run build -w desktop
+      - run: npm run build:web -w desktop
 
   tauri:
     needs: changes

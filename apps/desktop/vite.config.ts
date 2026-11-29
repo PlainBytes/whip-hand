@@ -1,9 +1,14 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { failOnWarn } from './vite-fail-on-warn.ts';
+
+// Any warning fails `vite build` — see vite-fail-on-warn.ts.
+const warnings = failOnWarn();
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), warnings.plugin],
+  customLogger: warnings.customLogger,
   clearScreen: false,
   build: {
     /**
@@ -58,7 +63,7 @@ export default defineConfig({
       onwarn(warning, defaultHandler) {
         const { code, id } = warning as { code?: string; id?: string };
         if (code === 'INEFFECTIVE_DYNAMIC_IMPORT' && id?.includes('/@tauri-apps/')) return;
-        defaultHandler(warning);
+        warnings.onwarn(warning, defaultHandler);
       },
     },
   },

@@ -8,7 +8,7 @@ import {
   createTableColumn, Tooltip, tokens, type TableColumnDefinition, type TableColumnId,
 } from '@fluentui/react-components';
 import { BranchFork16Regular, LockClosed16Regular } from '@fluentui/react-icons';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, JSX } from 'react';
 import type { RunSummary } from '../agent/client.ts';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { activeMs, formatElapsed } from '../shared/format.ts';

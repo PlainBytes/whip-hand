@@ -5478,7 +5478,7 @@ name = "whiphand-agent"
 version = "0.12.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "getrandom 0.3.4",
  "if-addrs",
  "libc",

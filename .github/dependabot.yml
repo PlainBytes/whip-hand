@@ -1,6 +1,73 @@
 version: 2
 updates:
+  # npm: root package-lock.json (covers the packages/* and apps/* workspaces)
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: deps
+    # A dependency goes into the first group it matches, so order matters.
+    groups:
+      tauri:
+        patterns:
+          - "@tauri-apps/*"
+      npm-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # cargo: root Cargo.lock (the crates/* workspace)
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: deps
+    # A dependency goes into the first group it matches, so order matters.
+    groups:
+      cargo-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # cargo: apps/desktop/src-tauri/Cargo.lock (excluded from the root workspace)
+  - package-ecosystem: cargo
+    directory: /apps/desktop/src-tauri
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: deps
+    # A dependency goes into the first group it matches, so order matters.
+    groups:
+      tauri:
+        patterns:
+          - "tauri"
+          - "tauri-*"
+      cargo-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  # github-actions: workflows under .github/workflows/
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: ci
+    # A dependency goes into the first group it matches, so order matters.
+    groups:
+      actions:
+        patterns:
+          - "*"

@@ -7,13 +7,18 @@ export default defineConfig({
   clearScreen: false,
   build: {
     /**
-     * dist/ is read off local disk by the Tauri shell (`frontendDist: "../dist"`),
-     * never over a network, so the 500 kB default — a web-performance heuristic —
-     * measures nothing here. Raised rather than switched off, so genuine growth
-     * still trips it. The browser-served bundle keeps the default on purpose;
-     * see vite.web.config.ts.
+     * A budget, not a silencer: 1600 kB is sized so the largest third-party lazy
+     * chunk we cannot split — mermaid's elk layout engine, ~1.5 MB — fits, and
+     * everything of ours stays well under it (pages are lazy-loaded in
+     * components/PageContent.tsx to keep the entry chunk small). The build must
+     * stay warning-free, and CI enforces that, so a chunk crossing this line is
+     * a failure to fix by splitting, not by raising the number. The same budget
+     * is set in vite.web.config.ts.
+     *
+     * The pdf.js worker is emitted as a separate .mjs asset, which this check
+     * does not measure at all.
      */
-    chunkSizeWarningLimit: 2000,
+    chunkSizeWarningLimit: 1600,
     rolldownOptions: {
       /**
        * The `await import()` calls in src/lib/updater.ts are an isolation

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Approve gates automatically from the New Run form
+
+- The desktop New Run form has an "Approve gates automatically" switch that does what
+  `whiphand run --yes` does: manual and approval steps take their default without stopping the
+  run. As with `--yes`, a workflow whose gate inside a `stages` step has no explicit `default`
+  is refused before the run starts.
+- The shipped `develop` workflow's stage gate now sets `default: continue`, so it runs
+  unattended under `--yes` or the new switch; an interactive run still asks at every stage.
+
 ### Pasted images survive the start of a worktree run
 
 - Starting a run from the New Run form with a pasted image could fail with a bare "path not

@@ -420,6 +420,13 @@ mod tests {
     }
 
     #[test]
+    fn develop_runs_unattended() {
+        let wf = parse_workflow(read_template("develop")).unwrap();
+        let problems = crate::schema::unattended_problems(&wf);
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
     fn iterate_stays_on_the_current_branch() {
         let text = read_template("iterate");
         let wf = parse_workflow(text).unwrap();

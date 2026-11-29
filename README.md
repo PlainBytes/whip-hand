@@ -370,6 +370,8 @@ Rejecting at the gate re-runs the whole stage, with the rejection handed to the 
 stage to you in a live session. `allow_paths` on a `writes: true` step fails it, naming the
 file, if it touched anything outside the given globs. See the shipped
 `develop` workflow and `docs/design.md`'s "Stages" section for the rest.
+The shipped `develop` workflow's stage gate defaults to `continue`, so `whiphand run --yes` or
+the desktop's "Approve gates automatically" switch accepts every stage without asking.
 That workflow's commit steps are POSIX shell lines; command steps run through a POSIX shell on every
 OS (see *Windows* below), so it runs unchanged on Linux, macOS and Windows.
 

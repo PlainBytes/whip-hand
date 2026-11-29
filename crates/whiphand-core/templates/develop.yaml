@@ -160,6 +160,7 @@ steps:
         kind: approval
         title: "Stage {{ stage.index }}/{{ stage.total }}: {{ stage.title }}"
         instructions: Accept this stage before the next one starts.
+        default: continue
         show_diff: true
         capture: review
         output: accept.md

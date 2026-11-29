@@ -1785,7 +1785,7 @@ dependencies = [
  "tokio-util",
  "whiphand-core",
  "whiphand-protocol",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1799,7 +1799,7 @@ dependencies = [
  "tokio-util",
  "whiphand-core",
  "whiphand-tui",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1818,14 +1818,14 @@ dependencies = [
  "unicode-normalization",
  "url",
  "whiphand-job",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "whiphand-job"
 version = "0.12.0"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1856,7 +1856,7 @@ dependencies = [
  "whiphand-agent",
  "whiphand-core",
  "whiphand-protocol",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

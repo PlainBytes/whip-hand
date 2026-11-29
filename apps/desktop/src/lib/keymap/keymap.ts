@@ -2,7 +2,7 @@ import { ACTIONS, actionById, type ActionId } from './actions.ts';
 import { IS_MAC, chordLabel, matchesChord, parseChord } from './chord.ts';
 
 /** Per-action chord overrides; null unbinds the action. */
-export type KeymapOverrides = Partial<Record<string, string | null>>;
+export type KeymapOverrides = Record<string, string | null>;
 
 /** The effective chord per action; null when unbound. */
 export type Keymap = ReadonlyMap<ActionId, string | null>;

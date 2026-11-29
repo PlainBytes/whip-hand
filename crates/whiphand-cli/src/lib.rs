@@ -65,6 +65,8 @@ async fn dispatch(matches: ArgMatches) -> CmdResult {
             })
             .await
         }
+        "validate" => commands::validate(&string(m, "workflow").unwrap_or_default(), &dir(m)),
+        "workflow-reference" => commands::workflow_reference(),
         "rename-run" => commands::rename(
             &string(m, "runId").unwrap_or_default(),
             &string(m, "name").unwrap_or_default(),
@@ -77,6 +79,16 @@ async fn dispatch(matches: ArgMatches) -> CmdResult {
         ),
         "new-workflow" => commands::new_workflow(
             &string(m, "name").unwrap_or_default(),
+            string(m, "from").as_deref(),
+            flag(m, "replace"),
+            flag(m, "global"),
+            flag(m, "workspace"),
+            &dir(m),
+        ),
+        "restore-workflows" => commands::restore_workflows(
+            &strings(m, "names"),
+            flag(m, "replace"),
+            flag(m, "list"),
             flag(m, "global"),
             flag(m, "workspace"),
             &dir(m),

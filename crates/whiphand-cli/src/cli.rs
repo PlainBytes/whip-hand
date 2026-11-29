@@ -181,6 +181,27 @@ pub fn build_cli() -> Command {
                 .arg(extra()),
         )
         .subcommand(
+            sub(
+                "validate",
+                "check a workflow without running it: one 'error:' or 'warning:' line each, then a summary; \
+                 exits 0 when there are no errors, 1 when there are, 2 when the workflow cannot be found or read",
+            )
+            .arg(Arg::new("workflow").required(true).help(
+                "workflow name, path or 'project:' / 'workspace:' / 'global:' selector, resolved as `run` resolves it; \
+                 '-' reads the YAML from stdin",
+            ))
+            .arg(dir_option("working folder"))
+            .arg(extra()),
+        )
+        .subcommand(
+            sub(
+                "workflow-reference",
+                "print the workflow format reference (markdown) for whoever is writing a workflow, \
+                 such as an authoring agent",
+            )
+            .arg(extra()),
+        )
+        .subcommand(
             sub("rename-run", "set or clear a run's display label")
                 .arg(
                     Arg::new("runId")
@@ -222,12 +243,26 @@ pub fn build_cli() -> Command {
         .subcommand(
             sub(
                 "new-workflow",
-                "scaffold a workflow into .whiphand/workflows/, the workspace's private dir with --workspace, or the global workflows dir with --global",
+                "scaffold a workflow into .whiphand/workflows/, the workspace's private dir with --workspace, or the global workflows dir with --global; \
+                 --from saves a given workflow file there instead",
             )
             .arg(
                 Arg::new("name")
                     .required(true)
                     .help("workflow name (lowercase, digits, - and _)"),
+            )
+            .arg(value(
+                "from",
+                "file",
+                "save this workflow file ('-' reads stdin) instead of scaffolding the iterate template; \
+                 it is validated first, nothing is written when it has problems, and its name: becomes <name> (the file still needs a valid name: of its own to pass)",
+            ))
+            .arg(
+                flag(
+                    "replace",
+                    "with --from, overwrite an existing workflow of that name in that scope",
+                )
+                .requires("from"),
             )
             .arg(flag(
                 "global",
@@ -239,6 +274,39 @@ pub fn build_cli() -> Command {
             ))
             .arg(dir_option("working folder"))
             .arg(extra()),
+        )
+        .subcommand(
+            sub(
+                "restore-workflows",
+                "bring back the starter workflows into .whiphand/workflows/ (the workspace's private dir with --workspace, \
+                 the global workflows dir with --global): missing ones are written, existing ones are kept unless --replace",
+            )
+            .arg(
+                Arg::new("names")
+                    .num_args(0..)
+                    .action(ArgAction::Append)
+                    .help("starter workflows to restore (default: all of them)"),
+            )
+            .arg(flag(
+                "replace",
+                "reset the named (or all) starter workflows that exist to stock, discarding edits to them",
+            ))
+            .arg(
+                flag(
+                    "list",
+                    "print each starter workflow's status there (missing, stock or modified) and write nothing",
+                )
+                .conflicts_with("replace"),
+            )
+            .arg(flag(
+                "global",
+                "act on the user-level workflows dir, shared by every workspace",
+            ))
+            .arg(flag(
+                "workspace",
+                "act on this workspace's private workflows dir under the user folder",
+            ))
+            .arg(dir_option("working folder")),
         )
         .subcommand(
             sub("worktree", "manage the git worktrees runs were made in")
@@ -368,7 +436,8 @@ fn declared_positionals(cmd: &Command) -> usize {
 pub fn too_many_arguments(root: &Command, matches: &ArgMatches) -> Option<String> {
     let mut path = Vec::new();
     let m = leaf(matches, &mut path);
-    let extras = m.get_many::<String>(EXTRA)?.count();
+    // A command whose own last positional is variadic has no EXTRA to collect.
+    let extras = m.try_get_many::<String>(EXTRA).ok()??.count();
     if extras == 0 {
         return None;
     }

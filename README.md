@@ -63,6 +63,12 @@ whiphand doctor                                                              # c
 whiphand init                                                                # set up this folder (asks where to keep data and the starter workflows)
 whiphand init --storage user --workflows global                              # keep data in ~/.whiphand, starter workflows shared by every workspace
 whiphand new-workflow review-pr                                              # scaffold .whiphand/workflows/review-pr.yaml
+whiphand new-workflow review-pr --from draft.yaml                            # save a written workflow there instead (validated; name: set; --replace overwrites; '-' reads stdin)
+whiphand restore-workflows                                                   # bring back deleted starter workflows (existing ones are kept and reported)
+whiphand restore-workflows iterate --replace                                 # reset an edited starter workflow to stock (--list shows missing/stock/modified)
+whiphand validate examples/cycle.yaml                                        # check a workflow without running it (exit 0 ok, 1 problems; '-' reads stdin)
+whiphand workflow-reference                                                  # print the workflow format reference (for whoever, or whichever agent, writes one)
+whiphand run author-workflow --input goal="plan, build, review" --input name=pbr  # design a workflow with an AI session, check it, sign it off, save it
 whiphand run examples/cycle.yaml --dry-run --input feature=demo              # print every argv, spend nothing
 whiphand run examples/feature.yaml --input feature="oauth support"           # the real thing
 whiphand run examples/cycle.yaml --input feature=x --max-iterations 5 --yes  # override the loop budget; don't ask
@@ -119,7 +125,8 @@ path-length problems that deep repository paths can cause. `~/.whiphand` is repl
 **Terminal UI.** `whiphand` on its own (or `whiphand tui`) drives runs from a terminal, tmux or an
 SSH session, beside the desktop app. See [Terminal UI](#terminal-ui).
 
-`whiphand init` ships three starter workflows. The two that build something end the same way: a
+`whiphand init` ships four starter workflows: `iterate`, `develop`, `research` and
+`author-workflow`. The two that build something end the same way: a
 human gate that can send the work back with comments for another cycle, not just ship it or kill
 it. `iterate` works on the branch you are on, in your own checkout: it plans once, interactively,
 then implements and reviews in a cycle until the sign-off approves it, and commits the signed-off
@@ -128,7 +135,21 @@ for the next small step on the same branch. Anything already uncommitted when it
 its commit; a first step records it, so the review does not count it against the run. `develop` is for a larger feature: on `feature/<run slug>` in its own git worktree,
 brought up to your trunk's remote state, it cuts the plan into stages and builds, reviews, accepts
 and commits them one at a time, then pushes the branch (leave the push command blank to skip that).
-`whiphand new-workflow` scaffolds from `iterate`.
+`whiphand new-workflow` scaffolds from `iterate`. With `--from <file>` (or `--from -` for stdin) it
+saves that workflow file instead: it is validated first, and a file with problems prints them and
+writes nothing; its `name:` becomes the given name, its comments and layout are kept. An existing
+workflow of that name in that scope is refused unless `--replace` is given.
+
+`whiphand init` only adds starter workflows that are missing, and only where it was told to put
+them. To get one back after deleting it, or to undo your edits to one, run `whiphand
+restore-workflows [name…]`: it writes the named starter workflows (all of them by default) that are
+missing from the project's `.whiphand/workflows/` (`--workspace`: the workspace's private dir,
+`--global`: the global one), and keeps and reports the ones already there. `--replace` resets the
+named (or all) existing ones to stock, discarding your edits to them; `--list` prints each one's
+status — `missing`, `stock` or `modified` — and writes nothing. An unknown name is refused, with the
+valid names listed, before anything is written. Restoring is also how a workspace set up by an
+earlier version picks up a starter workflow added since, such as `author-workflow`
+(`whiphand restore-workflows author-workflow`).
 
 **Running workflows side by side.** `develop` declares `worktree:`, so each run gets its own checkout
 under `<data dir>/wt/<suffix>-<short-slug>` (`<suffix>` is the run id's random tail; just that for an unnamed run) on a new branch, and your main checkout is never touched: start
@@ -156,6 +177,17 @@ work directory it started in.
 agent investigates and writes a report whose every claim carries a `file:line` or a URL, a second
 agent checks it against your question and spot-checks its sources, and you read the result: accept
 it, or send it round again with a comment.
+
+**Designing a workflow with AI.** `author-workflow` builds a workflow, not code. Give it a `goal`
+and the `name` to save it as (and `scope`: `project`, the default, `workspace` or `global`). An
+interactive session reads `whiphand workflow-reference`, works the steps, runners, loops, gates and
+inputs out with you one question at a time, and keeps the draft in the run folder, validating it
+before it ends. A `check` step then runs `whiphand validate` on the draft and prints it: a draft
+with problems goes back to the session with the log attached. You read the YAML at the sign-off and
+approve it, or request changes and the session reopens with your comments; once approved, `save`
+writes it with `whiphand new-workflow <name> --from <draft> --replace`. To change an existing
+workflow instead, attach it: `whiphand run author-workflow --attach .whiphand/workflows/x.yaml
+--input goal="add a test gate" --input name=x`. Nothing in the repository changes until `save`.
 
 A run can carry a **name** (`--name`, the desktop's New run dialog, or later with
 `whiphand rename-run`, where `''` clears it), shown in place of its id in the UI and
@@ -499,6 +531,14 @@ you — as clickable rows with a status pill, so switching to the one that needs
 attention doesn't require a detour through the Activity grid; waiting jobs sort to the
 top. It's capped at 5 rows, with a "+N more" row into Activity, and can be turned off
 from Preferences.
+
+The Workflows page can hand a workflow to `author-workflow`. "Design with AI" opens
+New run on it with `goal`, `name` and `scope` to fill in. "Edit with AI", in a workflow's
+editor, attaches that workflow's saved file and fills in its `name` and `scope`, leaving
+only the goal ("What should change?"). It is disabled until unsaved changes are saved.
+If no scope has `author-workflow`, either action first offers to add it, the way
+"Restore built-in workflows…" would. Once the run's `save` step has succeeded, its run
+page shows "Open in editor", which opens the saved workflow in the Workflows editor.
 
 The Files tab reaches the filesystem through Tauri's fs plugin, whose scope
 starts empty and is extended at runtime to directories you explicitly open, pick in a

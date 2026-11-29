@@ -56,6 +56,19 @@ export const uiActions: Record<string, Record<string, string>> = {
     // whose Input drives resumeRun's `extraIterations`.
     '--extra-iterations': 'run-detail:resumeExtraIterationsInput',
   },
+  // `whiphand validate` checks a file from a script or an authoring agent.
+  // The workflow editor runs the same checks live (validateWorkflow) as the
+  // draft changes, so there is no button for it.
+  validate: {
+    _command: 'exempt:cli-only-the-editor-validates-as-you-type',
+    '<workflow>': 'exempt:cli-only',
+    '-C': 'sidebar:workspaceSwitcher',
+  },
+  // `whiphand workflow-reference` prints the format reference for an
+  // authoring agent in a terminal; the desktop editor needs no copy of it.
+  'workflow-reference': {
+    _command: 'exempt:cli-only-a-reference-for-authoring-agents',
+  },
   'rename-run': {
     // RunDetailPage's "Rename" button beside Lock/Delete, opening the rename
     // dialog that drives the renameRun RPC.
@@ -84,6 +97,25 @@ export const uiActions: Record<string, Record<string, string>> = {
     // The dialog's Project/Workspace/Global choice, driving createWorkflow's `scope`.
     '--workspace': 'workflows:newWorkflowScopeChoice',
     '--global': 'workflows:newWorkflowScopeChoice',
+    // Saving a given file is how an authoring agent run ends; the desktop
+    // saves its own editor's draft through createWorkflow / updateWorkflow.
+    '--from': 'exempt:cli-only-an-authoring-agent-saves-its-file',
+    '--replace': 'exempt:cli-only-an-authoring-agent-saves-its-file',
+  },
+  'restore-workflows': {
+    // WorkflowsPage's "Restore built-in workflows…" header button, opening
+    // RestoreWorkflowsDialog, which drives restoreWorkflows.
+    _command: 'workflows:restoreBuiltInButton',
+    // The dialog's checkbox per template, driving restoreWorkflows' `names`.
+    '<names>': 'workflows:restoreTemplateCheckboxes',
+    // Ticking a Modified template (after a confirmation naming it) drives `replace`.
+    '--replace': 'workflows:restoreTemplateCheckboxes',
+    // The dialog lists every template with its status from listShippedWorkflows.
+    '--list': 'workflows:restoreTemplateList',
+    // The dialog's Project/Workspace/Global choice, driving the RPCs' `scope`.
+    '--global': 'workflows:restoreScopeChoice',
+    '--workspace': 'workflows:restoreScopeChoice',
+    '-C': 'sidebar:workspaceSwitcher',
   },
   // Removing a worktree on its own has no desktop button yet; deleting the run
   // removes its worktree too, and refuses while it holds uncommitted changes.

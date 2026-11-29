@@ -24,10 +24,13 @@ use whiphand_core::js::number_to_string;
 use whiphand_core::node_path;
 use whiphand_core::process::container::Container;
 use whiphand_core::scaffold::{
-    InitOptions, InitWorkflows, create_workflow, existing_storage, init_workspace,
+    InitOptions, InitWorkflows, ScaffoldError, check_shipped_names, create_workflow,
+    create_workflow_from_text, existing_storage, init_workspace, restore_workflows as restore,
+    shipped_workflow_status,
 };
 use whiphand_core::schema::{
-    WorkflowError, parse_workflow, unattended_problems, validate_workflow_warnings,
+    WorkflowError, check_workflow_text, parse_workflow, unattended_problems,
+    validate_workflow_warnings,
 };
 use whiphand_core::storage::Storage;
 use whiphand_core::storage::{data_dir, resolve_layout};
@@ -166,7 +169,38 @@ pub fn init(storage: Option<&str>, workflows: Option<&str>, dir: &str) -> CmdRes
     Ok(0)
 }
 
-pub fn new_workflow(name: &str, global: bool, workspace: bool, dir: &str) -> CmdResult {
+/// The text `new-workflow --from` saves: stdin for `-`, otherwise the file,
+/// relative to the working folder as `validate`'s paths are.
+fn read_from_source(from: &str, workdir: &str) -> Result<String, String> {
+    if from == "-" {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("cannot read stdin: {e}"))?;
+        return Ok(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    let path = Path::new(workdir).join(from);
+    std::fs::read(&path)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .map_err(|e| {
+            whiphand_core::process::launch::node_error_message(&e, &path.to_string_lossy())
+        })
+}
+
+/// `whiphand new-workflow <name> [--from <file> [--replace]]`. Without
+/// `--from` it scaffolds the `iterate` template. With it, the file is
+/// validated and saved under `name`; a file with problems prints them on
+/// stderr and exits 1 with nothing written, and an unreadable one is a
+/// usage error.
+pub fn new_workflow(
+    name: &str,
+    from: Option<&str>,
+    replace: bool,
+    global: bool,
+    workspace: bool,
+    dir: &str,
+) -> CmdResult {
     let scope = if global {
         Scope::Global
     } else if workspace {
@@ -174,9 +208,109 @@ pub fn new_workflow(name: &str, global: bool, workspace: bool, dir: &str) -> Cmd
     } else {
         Scope::Project
     };
-    let path = create_workflow(&node_path::resolve(dir), name, scope, &host_config_home())
-        .map_err(|e| Thrown::error(e.to_string()))?;
-    out_line(&format!("created {path}"));
+    let workdir = node_path::resolve(dir);
+    let home = host_config_home();
+    let Some(from) = from else {
+        let path = create_workflow(&workdir, name, scope, &home)
+            .map_err(|e| Thrown::error(e.to_string()))?;
+        out_line(&format!("created {path}"));
+        return Ok(0);
+    };
+    let text = match read_from_source(from, &workdir) {
+        Ok(text) => text,
+        Err(message) => {
+            err_line(&format!("✘ {message}"));
+            return Ok(USAGE_ERROR);
+        }
+    };
+    match create_workflow_from_text(&workdir, name, &text, scope, &home, replace) {
+        Ok(path) => {
+            out_line(&format!("created {path}"));
+            Ok(0)
+        }
+        Err(ScaffoldError::Invalid(problems)) => {
+            let n = problems.len();
+            let mut lines: Vec<String> = problems.iter().map(|p| format!("error: {p}")).collect();
+            lines.push(format!(
+                "✘ {} — {n} problem{}; nothing written",
+                if from == "-" { "stdin" } else { from },
+                if n == 1 { "" } else { "s" }
+            ));
+            err_line(&lines.join("\n"));
+            Ok(1)
+        }
+        Err(e) => Err(Thrown::error(e.to_string())),
+    }
+}
+
+/// `whiphand restore-workflows [name…] [--replace | --list] [--global | --workspace]`:
+/// writes the named (or all) starter workflows missing from the scope's
+/// workflows dir, resets existing ones to stock only with `--replace`, and
+/// prints one line per template. `--list` prints each one's status instead
+/// and writes nothing. An unknown name is a usage error, with nothing written.
+pub fn restore_workflows(
+    names: &[String],
+    replace: bool,
+    list: bool,
+    global: bool,
+    workspace: bool,
+    dir: &str,
+) -> CmdResult {
+    let scope = if global {
+        Scope::Global
+    } else if workspace {
+        Scope::Workspace
+    } else {
+        Scope::Project
+    };
+    if let Err(e) = check_shipped_names(names) {
+        err_line(&format!("✘ {e}"));
+        return Ok(USAGE_ERROR);
+    }
+    let workdir = node_path::resolve(dir);
+    let home = host_config_home();
+    let wanted = |name: &str| names.is_empty() || names.iter().any(|n| n == name);
+    let rows: Vec<(&str, String)> = if list {
+        shipped_workflow_status(&workdir, &home, scope)
+            .map_err(|e| Thrown::error(e.to_string()))?
+            .into_iter()
+            .filter(|w| wanted(w.name))
+            .map(|w| (w.name, w.status.as_str().to_string()))
+            .collect()
+    } else {
+        let targets = (!names.is_empty()).then_some(names);
+        let all: Vec<String>;
+        let replaced: &[String] = match (replace, targets) {
+            (false, _) => &[],
+            (true, Some(named)) => named,
+            (true, None) => {
+                all = whiphand_core::scaffold::shipped_workflow_names()
+                    .into_iter()
+                    .map(String::from)
+                    .collect();
+                &all
+            }
+        };
+        restore(&workdir, &home, scope, targets, replaced)
+            .map_err(|e| Thrown::error(e.to_string()))?
+            .into_iter()
+            .map(|r| {
+                let outcome = r.outcome.as_str();
+                let text = if outcome == "kept" {
+                    "kept (exists; --replace resets it to stock)".to_string()
+                } else {
+                    outcome.to_string()
+                };
+                (r.name, text)
+            })
+            .collect()
+    };
+    let width = rows.iter().map(|(n, _)| n.len()).max().unwrap_or(0);
+    let lines: Vec<String> = rows
+        .iter()
+        .map(|(name, text)| format!("{name:<width$}  {text}"))
+        .collect();
+    out_line(&lines.join("\n"));
     Ok(0)
 }
 
@@ -448,6 +582,67 @@ pub fn config_set(key: &str, value: &str, global: bool, dir: &str) -> CmdResult 
         read_leaf(&desired, key),
         if global { "global" } else { "project" }
     ));
+    Ok(0)
+}
+
+// ---------------------------------------------------------------- validate
+
+/// The text `validate` checks: stdin for `-`, otherwise the workflow `run`
+/// would resolve. A reference that resolves to nothing, or a file that
+/// cannot be read, is a usage error.
+fn validate_source(reference: &str, dir: &str) -> Result<String, String> {
+    if reference == "-" {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        std::io::stdin()
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("cannot read stdin: {e}"))?;
+        return Ok(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    let workdir = node_path::resolve(dir);
+    let resolved = resolve_workflow_path(reference, Path::new(&workdir), &host_config_home())?;
+    std::fs::read(&resolved.path)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .map_err(|e| {
+            whiphand_core::process::launch::node_error_message(&e, &resolved.path.to_string_lossy())
+        })
+}
+
+/// `whiphand validate`: the checks the editor's `validateWorkflow` runs,
+/// plus the workflow warnings, one line each on stdout, then a summary.
+/// Exit 0 with no problems (warnings alone pass), 1 with problems, 2 when
+/// the workflow could not be found or read.
+pub fn validate(reference: &str, dir: &str) -> CmdResult {
+    let text = match validate_source(reference, dir) {
+        Ok(text) => text,
+        Err(message) => {
+            err_line(&format!("✘ {message}"));
+            return Ok(USAGE_ERROR);
+        }
+    };
+    let check = check_workflow_text(&text);
+    let mut lines: Vec<String> = check
+        .problems
+        .iter()
+        .map(|p| format!("error: {p}"))
+        .chain(check.warnings.iter().map(|w| format!("warning: {w}")))
+        .collect();
+    let n = check.problems.len();
+    lines.push(match (n, &check.name) {
+        (0, Some(name)) => format!("ok: {name}"),
+        (0, None) => "ok".to_string(),
+        (1, _) => "1 problem".to_string(),
+        _ => format!("{n} problems"),
+    });
+    out_line(&lines.join("\n"));
+    Ok(if n == 0 { 0 } else { 1 })
+}
+
+// ---------------------------------------------------------------- workflow-reference
+
+/// `whiphand workflow-reference`: the compiled-in format reference on stdout.
+pub fn workflow_reference() -> CmdResult {
+    out_raw(whiphand_core::reference::workflow_reference());
     Ok(0)
 }
 
@@ -767,6 +962,7 @@ pub async fn run(a: RunArgs) -> CmdResult {
         continue_in: a.in_worktree.clone(),
         subdir: a.subdir.clone(),
         degradations: opened.degradations.clone(),
+        whiphand_bin: whiphand_core::whiphand_bin::resolve(),
     };
     let result = run_workflow(&opts, &tty).await;
     signals.abort();

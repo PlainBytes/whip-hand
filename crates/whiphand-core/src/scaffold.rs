@@ -11,7 +11,9 @@ use crate::config::{config_to_js, default_config};
 use crate::config_home::{global_workflows_dir, user_workspace_dir};
 use crate::engine::workflow_js::workflow_to_js;
 use crate::node_path;
-use crate::schema::{WorkflowError, parse_workflow, validate_workflow_semantics};
+use crate::schema::{
+    WorkflowError, check_workflow_text, parse_workflow, validate_workflow_semantics,
+};
 use crate::storage::{MARKER_NAME, Storage, resolve_layout, write_user_marker};
 use crate::types::{Scope, Workflow};
 use crate::workflow_name::assert_valid_workflow_name;
@@ -19,10 +21,14 @@ use crate::workflow_write::merge_workflow;
 use crate::yaml_emit::stringify_yaml;
 
 /// Every shipped template, in the order `init_workspace` writes them.
-pub const SHIPPED_TEMPLATES: [(&str, &str); 3] = [
+pub const SHIPPED_TEMPLATES: [(&str, &str); 4] = [
     ("iterate", include_str!("../templates/iterate.yaml")),
     ("develop", include_str!("../templates/develop.yaml")),
     ("research", include_str!("../templates/research.yaml")),
+    (
+        "author-workflow",
+        include_str!("../templates/author-workflow.yaml"),
+    ),
 ];
 
 fn read_template(name: &str) -> &'static str {
@@ -66,9 +72,12 @@ pub fn workflow_template(name: &str) -> String {
 }
 
 /// The error a write over an existing workflow raises; `init` skips those.
+/// `Invalid` carries the validator's problems, one per entry, for a text
+/// that was refused before anything was written.
 #[derive(Debug)]
 pub enum ScaffoldError {
     Exists(String),
+    Invalid(Vec<String>),
     Other(String),
 }
 
@@ -76,6 +85,9 @@ impl std::fmt::Display for ScaffoldError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ScaffoldError::Exists(m) | ScaffoldError::Other(m) => f.write_str(m),
+            ScaffoldError::Invalid(problems) => {
+                f.write_str(&WorkflowError::new(problems.clone()).to_string())
+            }
         }
     }
 }
@@ -109,6 +121,18 @@ fn write_exclusive(path: &str, content: &str) -> io::Result<bool> {
     }
 }
 
+/// `<scope's workflows dir>/<name>.yaml`, creating the dir if needed.
+fn workflow_target_path(
+    workdir: &str,
+    name: &str,
+    scope: Scope,
+    config_home: &Path,
+) -> Result<String, ScaffoldError> {
+    let dir = workflows_dir(workdir, scope, config_home);
+    std::fs::create_dir_all(&dir).map_err(|e| ScaffoldError::Other(e.to_string()))?;
+    Ok(node_path::join(&[&dir, &format!("{name}.yaml")]))
+}
+
 fn write_workflow_file(
     workdir: &str,
     name: &str,
@@ -117,9 +141,7 @@ fn write_workflow_file(
     config_home: &Path,
 ) -> Result<String, ScaffoldError> {
     assert_valid_workflow_name(name).map_err(ScaffoldError::Other)?;
-    let dir = workflows_dir(workdir, scope, config_home);
-    std::fs::create_dir_all(&dir).map_err(|e| ScaffoldError::Other(e.to_string()))?;
-    let path = node_path::join(&[&dir, &format!("{name}.yaml")]);
+    let path = workflow_target_path(workdir, name, scope, config_home)?;
     match write_exclusive(&path, content) {
         Ok(true) => Ok(path),
         Ok(false) => Err(ScaffoldError::Exists(format!(
@@ -137,6 +159,39 @@ pub fn create_workflow(
     config_home: &Path,
 ) -> Result<String, ScaffoldError> {
     write_workflow_file(workdir, name, &workflow_template(name), scope, config_home)
+}
+
+/// `new-workflow --from`: saves `text`, a whole workflow file, under `name`
+/// in `scope`'s workflows dir. The text is validated first and refused with
+/// its problems, writing nothing, when it has any. Its `name:` becomes
+/// `name`, merged onto the text so its comments and layout survive. An
+/// existing workflow of that name is refused unless `replace` is set, when
+/// it is overwritten with the new text (not merged onto the old file).
+pub fn create_workflow_from_text(
+    workdir: &str,
+    name: &str,
+    text: &str,
+    scope: Scope,
+    config_home: &Path,
+    replace: bool,
+) -> Result<String, ScaffoldError> {
+    assert_valid_workflow_name(name).map_err(ScaffoldError::Other)?;
+    let check = check_workflow_text(text);
+    if !check.problems.is_empty() {
+        return Err(ScaffoldError::Invalid(check.problems));
+    }
+    let parsed = parse_workflow(text).map_err(|e| ScaffoldError::Other(e.to_string()))?;
+    let renamed = Workflow {
+        name: name.to_string(),
+        ..parsed
+    };
+    let content = merge_workflow(text, &workflow_to_js(&renamed));
+    if !replace {
+        return write_workflow_file(workdir, name, &content, scope, config_home);
+    }
+    let path = workflow_target_path(workdir, name, scope, config_home)?;
+    std::fs::write(&path, content).map_err(|e| ScaffoldError::Other(e.to_string()))?;
+    Ok(path)
 }
 
 /// `updateWorkflow`: writes `workflow` under `name` (the name always wins
@@ -226,6 +281,175 @@ pub fn clone_workflow(
     };
     let content = merge_workflow(&raw, &workflow_to_js(&renamed));
     write_workflow_file(workdir, to, &content, scope, config_home)
+}
+
+/// How a shipped workflow's file in a scope compares to its template.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShippedStatus {
+    /// No `<name>.yaml` (or `.yml`) in that scope.
+    Missing,
+    /// The file's text is the template's (line endings aside).
+    Stock,
+    /// The file is there but differs from the template.
+    Modified,
+}
+
+impl ShippedStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ShippedStatus::Missing => "missing",
+            ShippedStatus::Stock => "stock",
+            ShippedStatus::Modified => "modified",
+        }
+    }
+}
+
+/// One shipped workflow and how it stands in a scope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShippedWorkflow {
+    pub name: &'static str,
+    /// The template's `description:`, empty when it has none.
+    pub description: String,
+    pub status: ShippedStatus,
+}
+
+/// What `restore_workflows` did with one template.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestoreOutcome {
+    /// It was missing and has been written.
+    Added,
+    /// It was there and has been overwritten with the template.
+    Replaced,
+    /// It was there and has been left alone.
+    Kept,
+}
+
+impl RestoreOutcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RestoreOutcome::Added => "added",
+            RestoreOutcome::Replaced => "replaced",
+            RestoreOutcome::Kept => "kept",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestoreResult {
+    pub name: &'static str,
+    pub outcome: RestoreOutcome,
+}
+
+/// The names of the shipped workflows, in `SHIPPED_TEMPLATES` order.
+pub fn shipped_workflow_names() -> Vec<&'static str> {
+    SHIPPED_TEMPLATES.iter().map(|(n, _)| *n).collect()
+}
+
+/// Refuses any of `names` that is not a shipped workflow, listing the valid ones.
+pub fn check_shipped_names<'a>(
+    names: impl IntoIterator<Item = &'a String>,
+) -> Result<(), ScaffoldError> {
+    let unknown: Vec<&str> = names
+        .into_iter()
+        .map(String::as_str)
+        .filter(|n| !SHIPPED_TEMPLATES.iter().any(|(t, _)| t == n))
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let quoted: Vec<String> = unknown.iter().map(|n| format!("'{n}'")).collect();
+    Err(ScaffoldError::Other(format!(
+        "no shipped workflow named {}; the shipped workflows are: {}",
+        quoted.join(", "),
+        shipped_workflow_names().join(", ")
+    )))
+}
+
+/// The file a shipped workflow has in `dir`: `name.yaml`, else `name.yml`,
+/// with its text. `None` when neither is there.
+fn existing_workflow_file(
+    dir: &str,
+    name: &str,
+) -> Result<Option<(String, String)>, ScaffoldError> {
+    for ext in ["yaml", "yml"] {
+        let path = node_path::join(&[dir, &format!("{name}.{ext}")]);
+        match std::fs::read(&path) {
+            Ok(bytes) => return Ok(Some((path, String::from_utf8_lossy(&bytes).into_owned()))),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(ScaffoldError::Other(e.to_string())),
+        }
+    }
+    Ok(None)
+}
+
+fn template_description(text: &str) -> String {
+    parse_workflow(text)
+        .ok()
+        .and_then(|wf| wf.description)
+        .unwrap_or_default()
+}
+
+/// Each shipped workflow's status in `scope`'s workflows dir only (a copy in
+/// another scope does not count), in `SHIPPED_TEMPLATES` order. Writes nothing.
+pub fn shipped_workflow_status(
+    workdir: &str,
+    config_home: &Path,
+    scope: Scope,
+) -> Result<Vec<ShippedWorkflow>, ScaffoldError> {
+    let dir = workflows_dir(workdir, scope, config_home);
+    SHIPPED_TEMPLATES
+        .iter()
+        .map(|(name, template)| {
+            let status = match existing_workflow_file(&dir, name)? {
+                None => ShippedStatus::Missing,
+                Some((_, text)) if text.replace("\r\n", "\n") == *template => ShippedStatus::Stock,
+                Some(_) => ShippedStatus::Modified,
+            };
+            Ok(ShippedWorkflow {
+                name,
+                description: template_description(template),
+                status,
+            })
+        })
+        .collect()
+}
+
+/// Brings the shipped workflows back into `scope`'s workflows dir: each of
+/// `names` (every one when `None`) that is missing there is written from its
+/// template; one that is there is overwritten with the template when it is
+/// also in `replace`, and kept otherwise. An unknown name in either list
+/// is refused before anything is written. Results follow
+/// `SHIPPED_TEMPLATES` order. `init_workspace` is unaffected.
+pub fn restore_workflows(
+    workdir: &str,
+    config_home: &Path,
+    scope: Scope,
+    names: Option<&[String]>,
+    replace: &[String],
+) -> Result<Vec<RestoreResult>, ScaffoldError> {
+    check_shipped_names(names.unwrap_or_default().iter().chain(replace))?;
+    let dir = workflows_dir(workdir, scope, config_home);
+    let mut results = Vec::new();
+    for (name, template) in SHIPPED_TEMPLATES {
+        if names.is_some_and(|ns| !ns.iter().any(|n| n == name)) {
+            continue;
+        }
+        let outcome = match existing_workflow_file(&dir, name)? {
+            Some((path, _)) if replace.iter().any(|n| n == name) => {
+                std::fs::write(&path, template).map_err(io_err)?;
+                RestoreOutcome::Replaced
+            }
+            Some(_) => RestoreOutcome::Kept,
+            None => match write_workflow_file(workdir, name, template, scope, config_home) {
+                Ok(_) => RestoreOutcome::Added,
+                // Appeared since the check: leave it, as for any existing one.
+                Err(ScaffoldError::Exists(_)) => RestoreOutcome::Kept,
+                Err(e) => return Err(e),
+            },
+        };
+        results.push(RestoreResult { name, outcome });
+    }
+    Ok(results)
 }
 
 /// Where `init` puts the shipped workflows.
@@ -378,6 +602,64 @@ mod tests {
         assert!(matches!(err, ScaffoldError::Exists(_)), "{err}");
     }
 
+    const AUTHORED: &str = "# drafted by an agent\nname: draft\n\nsteps:\n  # first\n  - id: a\n    kind: command\n    run: echo a\n";
+
+    #[test]
+    fn create_from_text_renames_and_keeps_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().to_string_lossy().into_owned();
+        let home = dir.path().join("home");
+        let path =
+            create_workflow_from_text(&ws, "demo", AUTHORED, Scope::Project, &home, false).unwrap();
+        assert!(path.ends_with("demo.yaml"), "{path}");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text, AUTHORED.replace("name: draft", "name: demo"));
+        assert_eq!(parse_workflow(&text).unwrap().name, "demo");
+    }
+
+    #[test]
+    fn create_from_text_refuses_an_existing_name_unless_replacing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().to_string_lossy().into_owned();
+        let home = dir.path().join("home");
+        create_workflow_from_text(&ws, "demo", AUTHORED, Scope::Project, &home, false).unwrap();
+        let err = create_workflow_from_text(&ws, "demo", AUTHORED, Scope::Project, &home, false)
+            .unwrap_err();
+        assert!(matches!(err, ScaffoldError::Exists(_)), "{err}");
+        let other = AUTHORED.replace("echo a", "echo b");
+        let path =
+            create_workflow_from_text(&ws, "demo", &other, Scope::Project, &home, true).unwrap();
+        assert!(std::fs::read_to_string(path).unwrap().contains("echo b"));
+        // `replace` on a name that is not there yet just creates it.
+        create_workflow_from_text(&ws, "fresh", AUTHORED, Scope::Global, &home, true).unwrap();
+        assert!(home.join("workflows/fresh.yaml").is_file());
+    }
+
+    #[test]
+    fn create_from_text_refuses_invalid_text_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().to_string_lossy().into_owned();
+        let home = dir.path().join("home");
+        let err = create_workflow_from_text(
+            &ws,
+            "demo",
+            "name: x\nsteps: []\n",
+            Scope::Project,
+            &home,
+            true,
+        )
+        .unwrap_err();
+        let ScaffoldError::Invalid(problems) = err else {
+            panic!("{err}");
+        };
+        assert!(!problems.is_empty());
+        assert!(!dir.path().join(".whiphand").exists());
+        let err =
+            create_workflow_from_text(&ws, "Bad Name", AUTHORED, Scope::Project, &home, false)
+                .unwrap_err();
+        assert!(matches!(err, ScaffoldError::Other(_)), "{err}");
+    }
+
     #[test]
     fn every_shipped_template_validates() {
         for (name, text) in SHIPPED_TEMPLATES {
@@ -385,6 +667,23 @@ mod tests {
             assert_eq!(wf.name, name);
             let problems = validate_workflow_semantics(&wf);
             assert!(problems.is_empty(), "{name}: {problems:?}");
+        }
+    }
+
+    #[test]
+    fn no_shipped_template_writes_over_the_run_snapshot() {
+        use crate::store::markers::WORKFLOW_SNAPSHOT_NAME;
+        let forbidden = [
+            format!("{{{{ run.dir }}}}/{WORKFLOW_SNAPSHOT_NAME}"),
+            format!("$WHIPHAND_RUN_DIR/{WORKFLOW_SNAPSHOT_NAME}"),
+        ];
+        for (name, text) in SHIPPED_TEMPLATES {
+            for path in &forbidden {
+                assert!(
+                    !text.contains(path.as_str()),
+                    "{name} refers to {path}, the run's workflow snapshot"
+                );
+            }
         }
     }
 
@@ -452,6 +751,76 @@ mod tests {
     }
 
     #[test]
+    fn author_workflow_designs_checks_signs_off_and_saves() {
+        use crate::types::{Step, StepMode};
+        let text = read_template("author-workflow");
+        let wf = parse_workflow(text).unwrap();
+        assert!(wf.description.is_some());
+        let inputs = wf.inputs.as_ref().unwrap();
+        for name in ["goal", "name"] {
+            assert!(inputs.get(name).unwrap().required, "{name}");
+        }
+        assert_eq!(
+            inputs.get("scope").unwrap().default.as_deref(),
+            Some("project")
+        );
+        let ids: Vec<&str> = wf.steps.iter().map(Step::id).collect();
+        assert_eq!(ids, ["human-review", "save"]);
+        let Step::Loop(review) = &wf.steps[0] else {
+            panic!("human-review is not a loop")
+        };
+        assert_eq!(
+            (review.until.as_str(), review.max_iterations),
+            ("sign-off", Some(5))
+        );
+        let Step::Loop(valid) = &review.steps[0] else {
+            panic!("valid is not a loop")
+        };
+        assert_eq!(
+            (valid.until.as_str(), valid.max_iterations),
+            ("check", Some(3))
+        );
+        let Step::Agent(design) = &valid.steps[0] else {
+            panic!("design is not an agent step")
+        };
+        assert_eq!(design.mode, StepMode::Interactive);
+        assert!(!design.writes);
+        assert_eq!(
+            design.inputs.as_deref(),
+            Some(&["attachments".into(), "check".into(), "sign-off".into()][..])
+        );
+        assert!(
+            design
+                .prompt
+                .contains("\"{{ run.whiphand }}\" workflow-reference")
+        );
+        assert!(design.prompt.contains("{{ run.dir }}/draft.yaml"));
+        let Step::Command(check) = &valid.steps[1] else {
+            panic!("check is not a command")
+        };
+        assert_eq!(check.verdict, Some(true));
+        assert!(check.run.contains("\"{{ run.whiphand }}\" validate"));
+        let Step::Approval(sign_off) = &review.steps[1] else {
+            panic!("sign-off is not an approval")
+        };
+        assert_eq!(sign_off.verdict, Some(true));
+        let Step::Command(save) = &wf.steps[1] else {
+            panic!("save is not a command")
+        };
+        assert!(
+            save.run
+                .contains("new-workflow \"{{ inputs.name }}\" --from")
+        );
+        assert!(save.run.contains("--replace"));
+        // Never eval'd, never pasted unquoted: every input is a quoted variable.
+        assert!(!save.run.contains("eval"));
+        assert_eq!(
+            save.run.matches("{{ inputs.").count(),
+            save.run.matches("\"{{ inputs.").count() + save.run.matches("'{{ inputs.").count()
+        );
+    }
+
+    #[test]
     fn init_writes_the_worktree_templates() {
         let dir = tempfile::tempdir().unwrap();
         let ws = dir.path().to_string_lossy().into_owned();
@@ -491,7 +860,12 @@ mod tests {
         v
     }
 
-    const TEMPLATE_FILES: [&str; 3] = ["develop.yaml", "iterate.yaml", "research.yaml"];
+    const TEMPLATE_FILES: [&str; 4] = [
+        "author-workflow.yaml",
+        "develop.yaml",
+        "iterate.yaml",
+        "research.yaml",
+    ];
 
     #[test]
     fn init_local_storage_global_workflows() {
@@ -501,7 +875,7 @@ mod tests {
             workflows: InitWorkflows::Global,
         };
         let out = init_workspace(&r.ws, &r.home, opts).unwrap();
-        assert_eq!(out.created.len(), 1 + 3);
+        assert_eq!(out.created.len(), 1 + SHIPPED_TEMPLATES.len());
         assert_eq!(
             names_in(&Path::new(&r.ws).join(".whiphand")),
             ["config.yaml"]
@@ -534,11 +908,11 @@ mod tests {
         assert_eq!(names_in(&layout.user_dir.join("workflows")), TEMPLATE_FILES);
         assert!(!r.home.join("workflows").exists());
         let listed = crate::workspace::list_workflows(Path::new(&r.ws), &r.home);
-        assert_eq!(listed.len(), 3);
+        assert_eq!(listed.len(), SHIPPED_TEMPLATES.len());
         assert!(listed.iter().all(|e| e.source == Scope::Workspace));
         // marker and workflows are outside the workspace: reported absolutely
         assert!(out.created.iter().all(|p| Path::new(p).is_absolute()));
-        assert_eq!(out.created.len(), 5);
+        assert_eq!(out.created.len(), 2 + SHIPPED_TEMPLATES.len());
         assert!(
             init_workspace(&r.ws, &r.home, opts)
                 .unwrap()
@@ -564,13 +938,165 @@ mod tests {
             "mine"
         );
         assert_eq!(names_in(&global), TEMPLATE_FILES);
-        // marker + config + the two templates that were missing
-        assert_eq!(out.created.len(), 4);
+        // marker + config + the templates that were missing (all but iterate)
+        assert_eq!(out.created.len(), 2 + SHIPPED_TEMPLATES.len() - 1);
         let layout = resolve_layout(Path::new(&r.ws), &r.home);
         assert_eq!(
             names_in(&layout.user_dir),
             ["config.yaml", "workspace.yaml"]
         );
+    }
+
+    fn statuses(r: &Rig, scope: Scope) -> Vec<(&'static str, &'static str)> {
+        shipped_workflow_status(&r.ws, &r.home, scope)
+            .unwrap()
+            .into_iter()
+            .map(|w| (w.name, w.status.as_str()))
+            .collect()
+    }
+
+    fn outcomes(results: Vec<RestoreResult>) -> Vec<(&'static str, &'static str)> {
+        results
+            .into_iter()
+            .map(|r| (r.name, r.outcome.as_str()))
+            .collect()
+    }
+
+    fn owned(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn shipped_status_tells_missing_stock_and_modified() {
+        let r = rig();
+        assert_eq!(
+            statuses(&r, Scope::Project),
+            [
+                ("iterate", "missing"),
+                ("develop", "missing"),
+                ("research", "missing"),
+                ("author-workflow", "missing")
+            ]
+        );
+        init_workspace(&r.ws, &r.home, InitOptions::default()).unwrap();
+        let dir = Path::new(&r.ws).join(".whiphand/workflows");
+        std::fs::remove_file(dir.join("develop.yaml")).unwrap();
+        std::fs::write(dir.join("iterate.yaml"), "name: iterate\n").unwrap();
+        // CRLF line endings (a Windows checkout) still read as stock.
+        let research = read_template("research").replace('\n', "\r\n");
+        std::fs::write(dir.join("research.yaml"), research).unwrap();
+        assert_eq!(
+            statuses(&r, Scope::Project),
+            [
+                ("iterate", "modified"),
+                ("develop", "missing"),
+                ("research", "stock"),
+                ("author-workflow", "stock")
+            ]
+        );
+        let listed = shipped_workflow_status(&r.ws, &r.home, Scope::Project).unwrap();
+        assert!(listed.iter().all(|w| !w.description.is_empty()));
+        // The global scope is its own: nothing there yet.
+        assert!(
+            statuses(&r, Scope::Global)
+                .iter()
+                .all(|(_, s)| *s == "missing")
+        );
+    }
+
+    #[test]
+    fn restore_adds_the_missing_and_keeps_the_rest() {
+        let r = rig();
+        init_workspace(&r.ws, &r.home, InitOptions::default()).unwrap();
+        let dir = Path::new(&r.ws).join(".whiphand/workflows");
+        std::fs::remove_file(dir.join("develop.yaml")).unwrap();
+        std::fs::write(dir.join("iterate.yaml"), "mine").unwrap();
+        let out = restore_workflows(&r.ws, &r.home, Scope::Project, None, &[]).unwrap();
+        assert_eq!(
+            outcomes(out),
+            [
+                ("iterate", "kept"),
+                ("develop", "added"),
+                ("research", "kept"),
+                ("author-workflow", "kept")
+            ]
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("develop.yaml")).unwrap(),
+            read_template("develop")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("iterate.yaml")).unwrap(),
+            "mine"
+        );
+    }
+
+    #[test]
+    fn restore_replaces_only_what_it_is_told_to() {
+        let r = rig();
+        init_workspace(&r.ws, &r.home, InitOptions::default()).unwrap();
+        let dir = Path::new(&r.ws).join(".whiphand/workflows");
+        std::fs::write(dir.join("iterate.yaml"), "mine").unwrap();
+        std::fs::write(dir.join("research.yaml"), "mine too").unwrap();
+        let only = owned(&["iterate"]);
+        let out = restore_workflows(&r.ws, &r.home, Scope::Project, Some(&only), &only).unwrap();
+        assert_eq!(outcomes(out), [("iterate", "replaced")]);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("iterate.yaml")).unwrap(),
+            read_template("iterate")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("research.yaml")).unwrap(),
+            "mine too"
+        );
+    }
+
+    #[test]
+    fn restore_overwrites_a_yml_in_place() {
+        let r = rig();
+        let dir = Path::new(&r.ws).join(".whiphand/workflows");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("research.yml"), "old").unwrap();
+        let names = owned(&["research"]);
+        assert_eq!(statuses(&r, Scope::Project)[2], ("research", "modified"));
+        let out = restore_workflows(&r.ws, &r.home, Scope::Project, Some(&names), &names).unwrap();
+        assert_eq!(outcomes(out), [("research", "replaced")]);
+        assert_eq!(names_in(&dir), ["research.yml"]);
+        assert_eq!(statuses(&r, Scope::Project)[2], ("research", "stock"));
+    }
+
+    #[test]
+    fn restore_acts_on_its_scope_only() {
+        let r = rig();
+        let out = restore_workflows(&r.ws, &r.home, Scope::Global, None, &[]).unwrap();
+        assert!(out.iter().all(|x| x.outcome == RestoreOutcome::Added));
+        assert_eq!(names_in(&r.home.join("workflows")), TEMPLATE_FILES);
+        assert!(names_in(Path::new(&r.ws)).is_empty());
+        let out = restore_workflows(&r.ws, &r.home, Scope::Workspace, None, &[]).unwrap();
+        assert!(out.iter().all(|x| x.outcome == RestoreOutcome::Added));
+        let private = user_workspace_dir(&r.home, Path::new(&r.ws)).join("workflows");
+        assert_eq!(names_in(&private), TEMPLATE_FILES);
+        assert!(names_in(Path::new(&r.ws)).is_empty());
+    }
+
+    #[test]
+    fn restore_refuses_an_unknown_name_and_writes_nothing() {
+        let r = rig();
+        for (names, replace) in [
+            (Some(owned(&["develop", "nope"])), vec![]),
+            (None, owned(&["Bad"])),
+        ] {
+            let err = restore_workflows(&r.ws, &r.home, Scope::Project, names.as_deref(), &replace)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(
+                    "the shipped workflows are: iterate, develop, research, author-workflow"
+                ),
+                "{err}"
+            );
+        }
+        assert!(names_in(Path::new(&r.ws)).is_empty());
     }
 
     #[test]

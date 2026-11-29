@@ -544,7 +544,12 @@ fn init_without_a_terminal_defaults_to_local_storage_and_workflows() {
     assert!(e.ws().join(".whiphand/config.yaml").is_file());
     assert_eq!(
         names(&e.ws().join(".whiphand/workflows")),
-        ["develop.yaml", "iterate.yaml", "research.yaml"]
+        [
+            "author-workflow.yaml",
+            "develop.yaml",
+            "iterate.yaml",
+            "research.yaml"
+        ]
     );
     assert!(!e.home.path().join("workflows").exists());
     assert!(out.stdout().contains("data: "), "{}", out.stdout());
@@ -564,7 +569,12 @@ fn init_user_storage_with_global_workflows() {
     );
     assert_eq!(
         names(&e.home.path().join("workflows")),
-        ["develop.yaml", "iterate.yaml", "research.yaml"]
+        [
+            "author-workflow.yaml",
+            "develop.yaml",
+            "iterate.yaml",
+            "research.yaml"
+        ]
     );
     // a re-run keeps the storage and creates nothing; the other mode is refused
     let again = e.run(&["init", "--workflows", "global"]);
@@ -618,6 +628,273 @@ fn init_then_new_workflow() {
         out.stderr()
             .starts_with("Error: workflow 'triage' already exists at ")
     );
+}
+
+const AUTHORED: &str = "# drafted by an agent\nname: draft\n\nsteps:\n  # the only step\n  - id: a\n    kind: command\n    run: echo a\n";
+
+#[test]
+fn new_workflow_from_a_file_renames_it_and_keeps_its_comments() {
+    let e = Env::new();
+    e.write("x.yaml", AUTHORED);
+    let out = e.run(&["new-workflow", "demo", "--from", "x.yaml"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    let path = e.ws().join(".whiphand/workflows/demo.yaml");
+    // Compare as paths, not strings: the binary prints native separators
+    // (`\` on Windows) while `join` above keeps the `/` as written.
+    let stdout = out.stdout();
+    let printed = stdout
+        .strip_prefix("created ")
+        .and_then(|s| s.strip_suffix('\n'))
+        .unwrap_or_else(|| panic!("unexpected stdout: {stdout:?}"));
+    assert_eq!(Path::new(printed), path);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text, AUTHORED.replace("name: draft", "name: demo"));
+}
+
+#[test]
+fn new_workflow_from_a_file_writes_the_chosen_scope() {
+    let e = Env::new();
+    e.write("x.yaml", AUTHORED);
+    let out = e.run(&["new-workflow", "demo", "--from", "x.yaml", "--global"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    let global = e.home.path().join("workflows/demo.yaml");
+    assert!(global.is_file());
+    let out = e.run(&["new-workflow", "demo", "--from", "x.yaml", "--workspace"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    let written = out
+        .stdout()
+        .trim_end()
+        .strip_prefix("created ")
+        .unwrap()
+        .to_string();
+    let written = Path::new(&written);
+    assert!(written.is_file(), "{}", written.display());
+    assert!(written.starts_with(e.home.path()), "{}", written.display());
+    assert_ne!(written, global);
+    assert!(written.ends_with("workflows/demo.yaml"));
+    assert!(!e.ws().join(".whiphand/workflows/demo.yaml").exists());
+}
+
+#[test]
+fn new_workflow_from_refuses_an_existing_name_unless_replace() {
+    let e = Env::new();
+    e.write("x.yaml", AUTHORED);
+    assert_eq!(
+        e.run(&["new-workflow", "demo", "--from", "x.yaml"]).code(),
+        0
+    );
+    let out = e.run(&["new-workflow", "demo", "--from", "x.yaml"]);
+    assert_eq!(out.code(), 1);
+    assert!(
+        out.stderr()
+            .starts_with("Error: workflow 'demo' already exists at "),
+        "{}",
+        out.stderr()
+    );
+    e.write("y.yaml", &AUTHORED.replace("echo a", "echo b"));
+    let out = e.run(&["new-workflow", "demo", "--from", "y.yaml", "--replace"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    let text = std::fs::read_to_string(e.ws().join(".whiphand/workflows/demo.yaml")).unwrap();
+    assert!(
+        text.contains("echo b") && text.contains("name: demo"),
+        "{text}"
+    );
+    // --replace on a name that does not exist yet simply creates it.
+    let out = e.run(&["new-workflow", "other", "--from", "x.yaml", "--replace"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert!(e.ws().join(".whiphand/workflows/other.yaml").is_file());
+}
+
+#[test]
+fn new_workflow_from_an_invalid_file_prints_problems_and_writes_nothing() {
+    let e = Env::new();
+    e.write("bad.yaml", "name: bad\nsteps: []\n");
+    let out = e.run(&["new-workflow", "demo", "--from", "bad.yaml", "--replace"]);
+    assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+    assert!(out.stdout().is_empty(), "{}", out.stdout());
+    assert!(out.stderr().starts_with("error: "), "{}", out.stderr());
+    assert!(out.stderr().contains("nothing written"), "{}", out.stderr());
+    assert!(!e.ws().join(".whiphand").exists());
+    e.write("syntax.yaml", "name: [unclosed\n");
+    let out = e.run(&["new-workflow", "demo", "--from", "syntax.yaml"]);
+    assert_eq!(out.code(), 1);
+    assert!(
+        out.stderr().contains("YAML parse error"),
+        "{}",
+        out.stderr()
+    );
+    assert!(!e.ws().join(".whiphand").exists());
+}
+
+const STOCK_ITERATE: &str = include_str!("../../whiphand-core/templates/iterate.yaml");
+const STOCK_DEVELOP: &str = include_str!("../../whiphand-core/templates/develop.yaml");
+
+/// The `<name>  <text>` lines `restore-workflows` printed, as pairs.
+fn restore_rows(out: &Out) -> Vec<(String, String)> {
+    out.stdout()
+        .lines()
+        .map(|l| {
+            let (name, text) = l.split_once(' ').unwrap();
+            (name.to_string(), text.trim_start().to_string())
+        })
+        .collect()
+}
+
+#[test]
+fn restore_workflows_brings_back_a_deleted_one_and_keeps_the_rest() {
+    let e = Env::new();
+    assert_eq!(e.run(&["init"]).code(), 0);
+    let wf = e.ws().join(".whiphand/workflows");
+    std::fs::remove_file(wf.join("develop.yaml")).unwrap();
+    let out = e.run(&["restore-workflows"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    let rows = restore_rows(&out);
+    assert_eq!(rows.len(), 4, "{}", out.stdout());
+    assert_eq!(rows[0].0, "iterate");
+    assert!(rows[0].1.starts_with("kept"), "{}", out.stdout());
+    assert_eq!(rows[1], ("develop".into(), "added".into()));
+    assert_eq!(rows[2].0, "research");
+    assert!(rows[2].1.starts_with("kept"), "{}", out.stdout());
+    assert_eq!(rows[3].0, "author-workflow");
+    assert!(rows[3].1.starts_with("kept"), "{}", out.stdout());
+    assert_eq!(
+        std::fs::read_to_string(wf.join("develop.yaml")).unwrap(),
+        STOCK_DEVELOP
+    );
+}
+
+#[test]
+fn restore_workflows_lists_keeps_and_replaces_an_edited_one() {
+    let e = Env::new();
+    assert_eq!(e.run(&["init"]).code(), 0);
+    let iterate = e.ws().join(".whiphand/workflows/iterate.yaml");
+    let edited = STOCK_ITERATE.replace("description:", "description: edited.");
+    std::fs::write(&iterate, &edited).unwrap();
+
+    let out = e.run(&["restore-workflows", "--list"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert_eq!(
+        restore_rows(&out),
+        [
+            ("iterate".into(), "modified".into()),
+            ("develop".into(), "stock".into()),
+            ("research".into(), "stock".into()),
+            ("author-workflow".into(), "stock".into())
+        ]
+    );
+
+    let out = e.run(&["restore-workflows"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert!(restore_rows(&out)[0].1.starts_with("kept"));
+    assert_eq!(std::fs::read_to_string(&iterate).unwrap(), edited);
+
+    let out = e.run(&["restore-workflows", "iterate", "--replace"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert_eq!(restore_rows(&out), [("iterate".into(), "replaced".into())]);
+    assert_eq!(std::fs::read_to_string(&iterate).unwrap(), STOCK_ITERATE);
+    let out = e.run(&["restore-workflows", "--list", "iterate"]);
+    assert_eq!(restore_rows(&out), [("iterate".into(), "stock".into())]);
+}
+
+#[test]
+fn restore_workflows_global_and_workspace_act_on_their_scope_only() {
+    let e = Env::new();
+    let out = e.run(&["restore-workflows", "--global"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert!(restore_rows(&out).iter().all(|(_, t)| t == "added"));
+    assert_eq!(
+        names(&e.home.path().join("workflows")),
+        [
+            "author-workflow.yaml",
+            "develop.yaml",
+            "iterate.yaml",
+            "research.yaml"
+        ]
+    );
+    assert!(names(e.ws()).is_empty());
+    let out = e.run(&["restore-workflows", "--list"]);
+    assert!(restore_rows(&out).iter().all(|(_, t)| t == "missing"));
+
+    let out = e.run(&["restore-workflows", "research", "--workspace"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert_eq!(restore_rows(&out), [("research".into(), "added".into())]);
+    assert!(names(e.ws()).is_empty());
+    let out = e.run(&["restore-workflows", "--list", "--workspace"]);
+    assert_eq!(
+        restore_rows(&out),
+        [
+            ("iterate".into(), "missing".into()),
+            ("develop".into(), "missing".into()),
+            ("research".into(), "stock".into()),
+            ("author-workflow".into(), "missing".into())
+        ]
+    );
+    // The global dir still holds only what the first restore wrote.
+    assert_eq!(names(&e.home.path().join("workflows")).len(), 4);
+}
+
+#[test]
+fn restore_workflows_refuses_an_unknown_name_and_writes_nothing() {
+    let e = Env::new();
+    let out = e.run(&["restore-workflows", "develop", "nope"]);
+    assert_eq!(out.code(), 2, "{}{}", out.stdout(), out.stderr());
+    assert!(out.stdout().is_empty(), "{}", out.stdout());
+    assert!(
+        out.stderr().contains(
+            "'nope'; the shipped workflows are: iterate, develop, research, author-workflow"
+        ),
+        "{}",
+        out.stderr()
+    );
+    assert!(names(e.ws()).is_empty());
+    assert!(!e.home.path().join("workflows").exists());
+    let out = e.run(&["restore-workflows", "--list", "--replace"]);
+    assert_ne!(out.code(), 0);
+}
+
+#[test]
+fn new_workflow_from_refuses_an_invalid_name_and_a_missing_file() {
+    let e = Env::new();
+    e.write("x.yaml", AUTHORED);
+    let out = e.run(&["new-workflow", "Bad Name", "--from", "x.yaml"]);
+    assert_eq!(out.code(), 1);
+    assert!(out.stderr().starts_with("Error: "), "{}", out.stderr());
+    assert_eq!(
+        out.stderr(),
+        e.run(&["new-workflow", "Bad Name"]).stderr(),
+        "the same refusal as without --from"
+    );
+    let out = e.run(&["new-workflow", "demo", "--from", "nope.yaml"]);
+    assert_eq!(out.code(), 2);
+    assert!(out.stderr().contains("no such file"), "{}", out.stderr());
+    assert!(!e.ws().join(".whiphand").exists());
+    // --replace means nothing without --from.
+    assert_ne!(e.run(&["new-workflow", "demo", "--replace"]).code(), 0);
+    assert!(!e.ws().join(".whiphand").exists());
+}
+
+#[test]
+fn new_workflow_from_stdin() {
+    use std::io::Write;
+    let e = Env::new();
+    let ws = e.ws().to_string_lossy().into_owned();
+    let mut child = e
+        .command(&["new-workflow", "demo", "--from", "-", "-C", &ws], e.ws())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(AUTHORED.as_bytes())
+        .unwrap();
+    let out = Out(child.wait_with_output().unwrap());
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    let text = std::fs::read_to_string(e.ws().join(".whiphand/workflows/demo.yaml")).unwrap();
+    assert_eq!(text, AUTHORED.replace("name: draft", "name: demo"));
 }
 
 #[test]
@@ -1573,4 +1850,374 @@ fn in_worktree_refusal_is_a_cross_line_and_creates_no_run() {
         out.stderr()
     );
     assert_eq!(run_dirs(&e).len(), 1);
+}
+
+// ------------------------------------------------------------------ validate
+
+impl Env {
+    /// `whiphand validate - -C <workspace>` with `text` on stdin.
+    fn validate_stdin(&self, text: &str) -> Out {
+        use std::io::Write;
+        let ws = self.ws().to_string_lossy().into_owned();
+        let mut child = self
+            .command(&["validate", "-", "-C", &ws], self.ws())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        Out(child.wait_with_output().unwrap())
+    }
+}
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[test]
+fn validate_accepts_the_cycle_example() {
+    let e = Env::new();
+    let path = repo_root().join("examples/cycle.yaml");
+    let out = e.run(&["validate", &path.to_string_lossy()]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert_eq!(out.stdout().lines().last(), Some("ok: cycle"));
+}
+
+#[test]
+fn validate_accepts_every_shipped_template() {
+    let e = Env::new();
+    let dir = repo_root().join("crates/whiphand-core/templates");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|x| x != "yaml") {
+            continue;
+        }
+        seen += 1;
+        let out = e.run(&["validate", &path.to_string_lossy()]);
+        assert_eq!(out.code(), 0, "{}: {}", path.display(), out.stdout());
+        assert!(
+            !out.stdout().contains("error:"),
+            "{}: {}",
+            path.display(),
+            out.stdout()
+        );
+        assert!(out.stdout().lines().last().unwrap().starts_with("ok: "));
+    }
+    assert!(seen > 0, "no templates in {}", dir.display());
+}
+
+#[test]
+fn validate_prints_each_semantic_problem_and_exits_1() {
+    let e = Env::new();
+    e.write(
+        "broken.yaml",
+        "name: broken\nsteps:\n  - id: a\n    kind: command\n    run: echo a\n  - id: a\n    kind: command\n    run: echo b\n  - id: l\n    kind: loop\n    until: nowhere\n    steps:\n      - id: b\n        kind: command\n        run: echo b\n",
+    );
+    let out = e.run(&["validate", "broken.yaml"]);
+    assert_eq!(out.code(), 1, "{}", out.stdout());
+    let stdout = out.stdout();
+    let lines: Vec<&str> = stdout.lines().collect();
+    let errors: Vec<&&str> = lines.iter().filter(|l| l.starts_with("error: ")).collect();
+    assert!(
+        errors.iter().any(|l| l.contains("duplicate step id 'a'")),
+        "{lines:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .any(|l| l.contains("until 'nowhere' is not a step in its body")),
+        "{lines:?}"
+    );
+    assert_eq!(
+        lines.last().copied(),
+        Some(format!("{} problems", errors.len()).as_str())
+    );
+}
+
+#[test]
+fn validate_prints_a_schema_error_and_exits_1() {
+    let e = Env::new();
+    e.write(
+        "shape.yaml",
+        "name: shape\nsteps:\n  - id: a\n    kind: command\n    run: echo a\n    timeout_ms: soon\n",
+    );
+    let out = e.run(&["validate", "shape.yaml"]);
+    assert_eq!(out.code(), 1, "{}", out.stdout());
+    let stdout = out.stdout();
+    assert!(
+        stdout
+            .lines()
+            .any(|l| l.starts_with("error: ") && l.contains("step 'a': Timeout (ms)")),
+        "{stdout}"
+    );
+    assert_eq!(stdout.lines().last(), Some("1 problem"));
+}
+
+#[test]
+fn validate_reports_a_yaml_syntax_error_as_a_problem() {
+    let e = Env::new();
+    let out = e.validate_stdin("name: [unclosed\n");
+    assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+    assert!(
+        out.stdout().starts_with("error: YAML parse error: "),
+        "{}",
+        out.stdout()
+    );
+    assert_eq!(out.stdout().lines().last(), Some("1 problem"));
+}
+
+#[test]
+fn validate_reads_stdin() {
+    let e = Env::new();
+    let out = e.validate_stdin("name: x\nsteps:\n  - id: a\n    kind: command\n    run: echo a\n");
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert_eq!(out.stdout(), "ok: x\n");
+    let out = e.validate_stdin("name: x\nsteps: []\n");
+    assert_eq!(out.code(), 1, "{}", out.stdout());
+}
+
+#[test]
+fn validate_warnings_alone_do_not_fail() {
+    let e = Env::new();
+    let out = e.validate_stdin(
+        "name: x\nsteps:\n  - id: sign\n    kind: approval\n    title: \"Ship it?\"\n    instructions: \"Look.\"\n    capture: review\n    output: feedback.md\n",
+    );
+    assert_eq!(out.code(), 0, "{}", out.stdout());
+    assert!(
+        out.stdout()
+            .lines()
+            .any(|l| l.starts_with("warning: ") && l.contains("outside a loop")),
+        "{}",
+        out.stdout()
+    );
+    assert_eq!(out.stdout().lines().last(), Some("ok: x"));
+}
+
+#[test]
+fn validate_resolves_a_workflow_by_name() {
+    let e = Env::new();
+    let init = e.run(&["init", "--storage", "local", "--workflows", "global"]);
+    assert_eq!(init.code(), 0, "{}", init.stderr());
+    let out = e.run(&["validate", "iterate"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert_eq!(out.stdout().lines().last(), Some("ok: iterate"));
+    let out = e.run(&["validate", "global:iterate"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+}
+
+#[test]
+fn validate_a_missing_file_is_a_usage_error() {
+    let e = Env::new();
+    let out = e.run(&["validate", "missing/nope.yaml"]);
+    assert_eq!(out.code(), 2, "{}{}", out.stdout(), out.stderr());
+    assert!(out.stdout().is_empty(), "{}", out.stdout());
+    assert!(out.stderr().contains("not found"), "{}", out.stderr());
+    let out = e.run(&["validate", "nope"]);
+    assert_eq!(out.code(), 2);
+    assert!(
+        out.stderr().contains("'nope' not found"),
+        "{}",
+        out.stderr()
+    );
+}
+
+// ------------------------------------------------------------ workflow-reference
+
+#[test]
+fn workflow_reference_prints_the_compiled_in_reference() {
+    let e = Env::new();
+    // It takes no `-C`: the reference does not depend on a workspace.
+    let out = Out(e.command(&["workflow-reference"], e.ws()).output().unwrap());
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert!(out.stderr().is_empty(), "{}", out.stderr());
+    assert_eq!(out.stdout(), whiphand_core::reference::workflow_reference());
+    assert!(out.stdout().starts_with("# Whiphand workflow format"));
+    assert!(out.stdout().contains("whiphand validate"));
+}
+
+// ------------------------------------------------------- author-workflow template
+
+const STOCK_AUTHOR: &str = include_str!("../../whiphand-core/templates/author-workflow.yaml");
+
+#[test]
+fn restore_workflows_adds_author_workflow_to_a_workspace_set_up_before_it() {
+    let e = Env::new();
+    assert_eq!(e.run(&["init"]).code(), 0);
+    let file = e.ws().join(".whiphand/workflows/author-workflow.yaml");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), STOCK_AUTHOR);
+    // A workspace initialized before the template shipped lacks it.
+    std::fs::remove_file(&file).unwrap();
+    let out = e.run(&["restore-workflows", "author-workflow"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert_eq!(
+        restore_rows(&out),
+        [("author-workflow".into(), "added".into())]
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), STOCK_AUTHOR);
+    let out = e.run(&["validate", "author-workflow"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+}
+
+/// The JSON events `run --dry-run --json` printed, one per line.
+fn events(out: &Out) -> Vec<serde_json::Value> {
+    out.stdout()
+        .lines()
+        .filter(|l| l.starts_with('{'))
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+#[test]
+fn author_workflow_dry_run_points_the_session_at_the_cli_and_the_draft() {
+    let e = Env::new();
+    let wf = e.write("author.yaml", STOCK_AUTHOR);
+    let wf = wf.to_string_lossy().into_owned();
+    let out = e.run(&[
+        "run",
+        &wf,
+        "--dry-run",
+        "--json",
+        "--input",
+        "goal=a test-fix loop",
+        "--input",
+        "name=demo",
+    ]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    let events = events(&out);
+    let run_id = events[0]["runId"].as_str().unwrap().to_string();
+    let spawn = |id: &str| {
+        events
+            .iter()
+            .find(|v| v["type"] == "step:spawn" && v["stepId"] == id)
+            .unwrap_or_else(|| panic!("no spawn of {id}"))["spec"]
+            .clone()
+    };
+    let design = spawn("design");
+    let bin = design["env"]["WHIPHAND_BIN"].as_str().unwrap().to_string();
+    assert!(Path::new(&bin).is_absolute(), "{bin}");
+    let prompt = design["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["path"].as_str().unwrap().ends_with(".design.prompt"))
+        .unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        prompt.contains(&format!("\"{bin}\" workflow-reference")),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains(&format!("\"{bin}\" validate \"")),
+        "{prompt}"
+    );
+    let draft = prompt
+        .lines()
+        .find_map(|l| l.strip_prefix("Keep the draft in exactly one file: "))
+        .unwrap();
+    assert!(Path::new(draft).is_absolute(), "{draft}");
+    assert!(draft.contains(&run_id), "{draft}");
+    assert!(draft.ends_with("draft.yaml"), "{draft}");
+    // The commands reach the CLI and the inputs through variables only.
+    for id in ["check", "save"] {
+        let argv = spawn(id)["argv"].to_string();
+        assert!(argv.contains("${WHIPHAND_BIN}"), "{id}: {argv}");
+        assert!(!argv.contains("{{"), "{id}: {argv}");
+        assert!(!argv.contains(&bin), "{id}: {argv}");
+    }
+    let save = spawn("save")["argv"].to_string();
+    assert!(save.contains(r#"\"${WHIPHAND_INPUT_NAME}\""#), "{save}");
+    assert!(save.contains(r#"\"${WHIPHAND_INPUT_SCOPE}\""#), "{save}");
+}
+
+/// The author-workflow template with everything before `save` replaced by a
+/// command step that writes `draft` where the design session would.
+fn author_save_only(e: &Env, draft: &str) -> String {
+    let steps = STOCK_AUTHOR.find("\nsteps:\n").unwrap();
+    let save = STOCK_AUTHOR.find("\n  - id: save\n").unwrap();
+    let text = format!(
+        "{}\nsteps:\n  - id: draft\n    kind: command\n    env:\n      DRAFT: {draft:?}\n    \
+         run: printf '%s' \"$DRAFT\" > \"$WHIPHAND_RUN_DIR/draft.yaml\"\n{}",
+        &STOCK_AUTHOR[..steps],
+        &STOCK_AUTHOR[save..],
+    );
+    e.write("save-only.yaml", &text)
+        .to_string_lossy()
+        .into_owned()
+}
+
+const DRAFT: &str = "name: draft\nsteps:\n  - id: a\n    kind: command\n    run: echo a\n";
+
+#[test]
+fn author_workflow_save_refuses_an_unknown_scope_and_writes_nothing() {
+    let e = Env::new();
+    let wf = author_save_only(&e, DRAFT);
+    let out = e.run(&[
+        "run",
+        &wf,
+        "--input",
+        "goal=x",
+        "--input",
+        "name=demo",
+        "--input",
+        "scope=team",
+    ]);
+    assert_ne!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    let log = std::fs::read_to_string(e.only_run().join("save.log")).unwrap();
+    assert!(
+        log.contains("scope must be one of project, workspace, global (got 'team')"),
+        "{log}"
+    );
+    assert!(!e.ws().join(".whiphand/workflows").exists());
+    assert!(!e.home.path().join("workflows").exists());
+}
+
+#[test]
+fn author_workflow_save_writes_the_draft_under_the_name_in_the_scope() {
+    let e = Env::new();
+    let wf = author_save_only(&e, DRAFT);
+    let out = e.run(&["run", &wf, "--input", "goal=x", "--input", "name=demo"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    let saved = e.ws().join(".whiphand/workflows/demo.yaml");
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap(),
+        DRAFT.replace("name: draft", "name: demo")
+    );
+    let log = std::fs::read_to_string(e.only_run().join("save.log")).unwrap();
+    assert!(log.contains("demo.yaml"), "{log}");
+    // The draft has its own file: the run's workflow snapshot, which resume
+    // reads, still holds the save-only workflow that ran.
+    let snapshot = std::fs::read_to_string(e.only_run().join("workflow.yaml")).unwrap();
+    // (The draft text also appears there, indented, as the stand-in step's env.)
+    assert_ne!(snapshot, DRAFT);
+    assert!(
+        snapshot.lines().any(|l| l == "name: author-workflow"),
+        "{snapshot}"
+    );
+    assert!(!snapshot.lines().any(|l| l == "name: draft"), "{snapshot}");
+    assert!(snapshot.contains("  - id: save\n"), "{snapshot}");
+
+    let e = Env::new();
+    let wf = author_save_only(&e, DRAFT);
+    let out = e.run(&[
+        "run",
+        &wf,
+        "--input",
+        "goal=x",
+        "--input",
+        "name=demo",
+        "--input",
+        "scope=global",
+    ]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert!(e.home.path().join("workflows/demo.yaml").is_file());
+    assert!(!e.ws().join(".whiphand/workflows").exists());
 }

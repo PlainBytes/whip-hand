@@ -27,7 +27,7 @@ use whiphand_core::node_path;
 use whiphand_core::raw::Raw;
 use whiphand_core::scaffold::{
     InitOptions, InitWorkflows, clone_workflow, create_workflow, delete_workflow, existing_storage,
-    init_workspace, update_workflow,
+    init_workspace, restore_workflows, shipped_workflow_status, update_workflow,
 };
 use whiphand_core::schema::{parse_workflow, shape, validate_workflow_draft};
 use whiphand_core::storage::{Storage, resolve_layout};
@@ -58,6 +58,8 @@ const METHODS: &[&str] = &[
     "cloneWorkflow",
     "validateWorkflow",
     "initWorkspace",
+    "listShippedWorkflows",
+    "restoreWorkflows",
     "doctor",
     "listModels",
     "listMcpServers",
@@ -178,6 +180,33 @@ pub async fn call(agent: &Rc<Agent>, ctx: RequestCtx, method: &str, p: Value) ->
             Ok(json!({ "path": path }))
         }
         "validateWorkflow" => Ok(validate_workflow(&p["draft"])),
+        "listShippedWorkflows" => {
+            let list = shipped_workflow_status(&workdir(&p), &home(), scope(&p))
+                .map_err(|e| e.to_string())?;
+            let workflows: Vec<Value> = list
+                .iter()
+                .map(|w| {
+                    json!({
+                        "name": w.name,
+                        "description": w.description,
+                        "status": w.status.as_str(),
+                    })
+                })
+                .collect();
+            Ok(json!({ "workflows": workflows }))
+        }
+        "restoreWorkflows" => {
+            let names = string_list(&p["names"]);
+            let replace = string_list(&p["replace"]).unwrap_or_default();
+            let results =
+                restore_workflows(&workdir(&p), &home(), scope(&p), names.as_deref(), &replace)
+                    .map_err(|e| e.to_string())?;
+            let results: Vec<Value> = results
+                .iter()
+                .map(|r| json!({ "name": r.name, "outcome": r.outcome.as_str() }))
+                .collect();
+            Ok(json!({ "results": results }))
+        }
         "initWorkspace" => {
             let workdir = workdir(&p);
             let storage = match p["storage"].as_str() {
@@ -397,6 +426,16 @@ fn home() -> PathBuf {
 /// `path.resolve(workdir)`.
 fn workdir(p: &Value) -> String {
     node_path::resolve(s(p, "workdir"))
+}
+
+/// An optional array of strings, already validated: `None` when absent.
+fn string_list(v: &Value) -> Option<Vec<String>> {
+    v.as_array().map(|items| {
+        items
+            .iter()
+            .filter_map(|s| s.as_str().map(String::from))
+            .collect()
+    })
 }
 
 fn scope(p: &Value) -> Scope {
@@ -1153,6 +1192,45 @@ mod catalog_tests {
             }
         }
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod validate_tests {
+    use super::*;
+    use whiphand_core::schema::check_workflow_text;
+
+    /// `validateWorkflow` and `whiphand validate` answer the same broken
+    /// draft with the same problem strings. JSON is YAML, so the CLI's text
+    /// path reads the very draft the handler gets.
+    #[test]
+    fn the_handler_and_the_cli_report_the_same_problems() {
+        let drafts = [
+            json!({
+                "name": "broken",
+                "steps": [
+                    { "id": "a", "kind": "command", "run": "echo a" },
+                    { "id": "a", "kind": "command", "run": "echo b" },
+                    { "id": "l", "kind": "loop", "until": "nowhere",
+                      "steps": [{ "id": "b", "kind": "command", "run": "echo b" }] },
+                ],
+            }),
+            json!({
+                "name": "shape",
+                "steps": [{ "id": "a", "kind": "command", "run": "echo a", "timeout_ms": "soon" }],
+            }),
+            json!({
+                "name": "misplaced",
+                "steps": [{ "id": "a", "kind": "command", "run": "echo a", "prompt": "hi" }],
+            }),
+            json!({ "name": "empty", "steps": [] }),
+        ];
+        for draft in drafts {
+            let handler = validate_workflow(&draft);
+            let cli = check_workflow_text(&draft.to_string());
+            assert!(!cli.problems.is_empty(), "{draft}");
+            assert_eq!(handler["problems"], json!(cli.problems), "{draft}");
+        }
     }
 }
 

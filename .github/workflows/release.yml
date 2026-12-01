@@ -17,12 +17,16 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# Read-only by default; the jobs that create, upload to and publish the
+# release widen it to contents: write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       tag: ${{ steps.draft.outputs.tag }}
       id: ${{ steps.draft.outputs.id }}
@@ -49,10 +53,10 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
 
       - name: The version matches the code
         env:
@@ -88,6 +92,8 @@ jobs:
 
   build:
     needs: prepare
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       # Both legs merge their platform into the same latest.json; one at a time
@@ -105,20 +111,20 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
       - name: Install Tauri Linux deps
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
       # The Linux CLI is built static, for musl (scripts/package/cli.mjs).
       - name: Add the static Linux target
         if: runner.os == 'Linux'
         run: rustup target add x86_64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
             . -> target
@@ -157,7 +163,7 @@ jobs:
       # createUpdaterArtifacts is set here rather than in tauri.conf.json so
       # local and CI builds don't need the signing key.
       - name: Build, sign and upload the desktop bundle
-        uses: tauri-apps/tauri-action@v1
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -172,6 +178,8 @@ jobs:
   publish:
     needs: [prepare, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -209,3 +217,22 @@ jobs:
           release-tag: ${{ needs.prepare.outputs.tag }}
           installers-regex: 'whiphand-windows-x86_64\.exe$'
           token: ${{ secrets.WINGET_TOKEN }}
+
+  # Tells plainbytes.github.io to rebuild from this release. The release is
+  # published above with GITHUB_TOKEN, and events made with that token start no
+  # other workflow, so notify-site.yml never hears about it: the dispatch is
+  # sent from here. Skipped until the repo can read the SITE_DISPATCH_TOKEN
+  # organisation secret; the site's nightly rebuild picks the release up anyway.
+  site:
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    env:
+      HAS_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN != '' }}
+    steps:
+      - name: Tell the site a release was published
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh api repos/PlainBytes/PlainBytes.github.io/dispatches -f event_type=project-released -f "client_payload[repo]=$REPO" -f "client_payload[tag]=$TAG"

@@ -1,0 +1,12 @@
+# gitleaks false positives, by fingerprint (commit:file:rule:line).
+# packages/cli/src/tty.test.ts: made-up marker strings the tests look for in output.
+# parity/fixtures/progress/copilot-jsonl.ndjson: API message ids in a recorded transcript.
+0378ef9b4f310007682f4e53f7e1ccf0e86a4ca5:parity/fixtures/progress/copilot-jsonl.ndjson:generic-api-key:13
+0378ef9b4f310007682f4e53f7e1ccf0e86a4ca5:parity/fixtures/progress/copilot-jsonl.ndjson:generic-api-key:30
+0378ef9b4f310007682f4e53f7e1ccf0e86a4ca5:parity/fixtures/progress/copilot-jsonl.ndjson:generic-api-key:46
+0a6f0f31a46eb8b1c50f09bc4727a7fcfaa6576f:packages/cli/src/tty.test.ts:generic-api-key:29
+b91fd917a2255325ac49ccf285fcad5e4ed4859e:packages/cli/src/tty.test.ts:generic-api-key:37
+b91fd917a2255325ac49ccf285fcad5e4ed4859e:parity/fixtures/progress/copilot-jsonl.ndjson:generic-api-key:13
+b91fd917a2255325ac49ccf285fcad5e4ed4859e:parity/fixtures/progress/copilot-jsonl.ndjson:generic-api-key:30
+b91fd917a2255325ac49ccf285fcad5e4ed4859e:parity/fixtures/progress/copilot-jsonl.ndjson:generic-api-key:46
+d4fa055fa7120cc9b1fefaf1ac45153fb3736616:packages/cli/src/tty.test.ts:generic-api-key:70

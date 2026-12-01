@@ -1,6 +1,8 @@
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { forwardRef, useEffect, useRef, type MouseEvent } from 'react';
 import {
-  Badge, Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, TabList, Text, Tooltip,
+  Badge, Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, Text, Tooltip,
+  renderTabList_unstable, useTabListContextValues_unstable, useTabListStyles_unstable, useTabList_unstable,
+  type TabListProps,
 } from '@fluentui/react-components';
 import { ChevronDown16Regular, Dismiss12Regular, Edit12Regular, MoreHorizontal20Regular } from '@fluentui/react-icons';
 import { useAgentClient } from '../agent/agent-context.tsx';
@@ -18,6 +20,24 @@ import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { RunStatusIcon, stateLabel, type RunStatus } from './OngoingRuns.tsx';
 import { WorkspaceDot } from './WorkspaceDot.tsx';
 import { isTabHere, tabWorkspace, useDiscardDraft } from './use-discard-draft.tsx';
+
+/**
+ * Fluent's TabList with reserveSelectedTabSpace off: the reserved-space copy
+ * would repeat the title and the close button in every tab. Passing the prop
+ * to TabList itself works, but Fluent 9.12.7 also spreads it onto the root
+ * <div>, and React logs "does not recognize the `reserveSelectedTabSpace`
+ * prop" — so this composes TabList the way Fluent does and drops the leaked
+ * attribute. (It skips the customStyleHooks_unstable hook for TabList; the
+ * app installs none.)
+ */
+const TabListWithoutReservedSpace = forwardRef<HTMLDivElement, Omit<TabListProps, 'reserveSelectedTabSpace'>>((props, ref) => {
+  const state = useTabList_unstable({ ...props, reserveSelectedTabSpace: false }, ref);
+  delete (state.root as Record<string, unknown>).reserveSelectedTabSpace;
+  const contextValues = useTabListContextValues_unstable(state);
+  useTabListStyles_unstable(state);
+  return renderTabList_unstable(state, contextValues);
+});
+TabListWithoutReservedSpace.displayName = 'TabListWithoutReservedSpace';
 
 /** TabList values are strings, so the Runs tab (activeTabKey null) needs one that no run key can be. */
 const RUNS_TAB_VALUE = '\u0000runs';
@@ -462,10 +482,8 @@ export function RunTabStrip() {
       <div style={{ display: 'flex', alignItems: 'center', borderBottom: '1px solid var(--colorNeutralStroke2)', flexShrink: 0, paddingInline: 8 }}>
         {/* Scrolls sideways when the tabs do not fit; the menu beside it stays put. */}
         <div ref={scrollRef} style={{ flex: 1, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }}>
-          <TabList
+          <TabListWithoutReservedSpace
             size="small"
-            // The reserved-space copy would repeat the title and the close button in every tab.
-            reserveSelectedTabSpace={false}
             selectedValue={activeTabKey ?? RUNS_TAB_VALUE}
             onTabSelect={(_event, data) => void select(String(data.value))}
             aria-label="Runs"
@@ -485,7 +503,7 @@ export function RunTabStrip() {
                 onPin={() => pinTab(tab.key)}
               />
             )))}
-          </TabList>
+          </TabListWithoutReservedSpace>
         </div>
         {tabs.length > 0 && (
           <Menu>

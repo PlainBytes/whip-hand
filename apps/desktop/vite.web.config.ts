@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { failOnWarn } from './vite-fail-on-warn.ts';
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(appDir, '../..');
@@ -94,28 +95,34 @@ function emitAsIndexHtml(): Plugin {
  * outputs and constraints, and a shared file with three conditionals in it is
  * harder to be sure about than two short ones.
  */
+// Any warning fails `vite build` — see vite-fail-on-warn.ts.
+const warnings = failOnWarn();
+
 export default defineConfig({
-  plugins: [forbidTauri(), react(), emitAsIndexHtml()],
+  plugins: [forbidTauri(), react(), emitAsIndexHtml(), warnings.plugin],
+  customLogger: warnings.customLogger,
   clearScreen: false,
   // Served from the root of the agent's HTTP server.
   base: '/',
   build: {
     outDir: WEB_OUT_DIR,
     emptyOutDir: true,
-    rollupOptions: { input: path.resolve(appDir, 'index.web.html') },
+    rollupOptions: {
+      input: path.resolve(appDir, 'index.web.html'),
+      onwarn: warnings.onwarn,
+    },
     /**
-     * No chunkSizeWarningLimit here, deliberately. vite.config.ts raises it
-     * because the desktop shell reads its bundle off local disk; this one is
-     * served over the network by the agent's remote-access server to a real
-     * browser, possibly a phone, so the 500 kB default is measuring something
-     * true. It currently trips at ~1.7 MB for the entry chunk. Leave it
-     * tripping: it is the standing reminder that the remote path pays for
-     * every dependency the desktop app takes for granted.
+     * A budget, not a silencer: 1600 kB is sized so the largest third-party lazy
+     * chunk we cannot split — mermaid's elk layout engine, ~1.5 MB, fetched only
+     * when a diagram needs it — fits. Pages are lazy-loaded in
+     * components/PageContent.tsx so the entry chunk a browser (possibly a phone)
+     * pays for up front stays well under it. The build must stay warning-free,
+     * and CI enforces that, so a chunk crossing this line is a failure to fix by
+     * splitting, not by raising the number. Same budget as vite.config.ts.
      *
-     * pdf.js is an expected lazy chunk (src/pdf/load-pdfjs.ts), fetched only
-     * when a PDF is opened: ~430 kB, just under the limit, so a pdf.js upgrade
-     * may well trip it — that one is known and fine. Its worker (~1.2 MB) is a
-     * separate .mjs asset, which this warning does not measure at all.
+     * pdf.js's worker (~1.2 MB) is emitted as a separate .mjs asset, which this
+     * check does not measure at all.
      */
+    chunkSizeWarningLimit: 1600,
   },
 });

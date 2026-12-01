@@ -1,0 +1,19 @@
+# Copy to .github/workflows/notify-site.yml in each project shown on plainbytes.github.io.
+# Needs the org secret SITE_DISPATCH_TOKEN (see the site README).
+name: Notify site
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh api repos/PlainBytes/PlainBytes.github.io/dispatches -f event_type=project-released -f "client_payload[repo]=$REPO" -f "client_payload[tag]=$TAG"
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}

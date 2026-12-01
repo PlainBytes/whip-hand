@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/PlainBytes/PlainBytes.Marketplace/main/plugins/plainbytes-site/skills/site-onboard/assets/plainbytes.schema.json
+#
+# plainbytes.yml: how this project appears on https://plainbytes.github.io
+# Put it at the repo root. The site reads it at the latest release tag,
+# so changes show up with the next release.
+
+name: Whiphand
+summary: Structured, repeatable workflows for LLM coding CLIs.
+language: TypeScript · Rust
+mark: apps/desktop/src-tauri/icons/source.png

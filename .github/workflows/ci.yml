@@ -66,6 +66,7 @@ jobs:
               - 'package.json'
               - 'package-lock.json'
               - 'tsconfig.json'
+              - '.nvmrc'
               - '.github/workflows/**'
               - '.gitattributes'
             desktop:
@@ -76,11 +77,13 @@ jobs:
               - 'parity/fixtures/**'
               - 'package.json'
               - 'package-lock.json'
+              - '.nvmrc'
               - '.github/workflows/**'
               - '.gitattributes'
             tauri:
               - 'apps/desktop/src-tauri/**'
               - 'crates/**'
+              - '.nvmrc'
               - '.github/workflows/**'
               - '.gitattributes'
             rust:

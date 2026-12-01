@@ -3,7 +3,7 @@
  * it by kind. Markdown renders rather than showing its source — that's the
  * point of the feature; the raw text is one Edit click away.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
   MessageBar, MessageBarBody, Spinner, Tab, TabList, Text,
@@ -212,6 +212,31 @@ export function FilePreview({
   loadedRef.current = loaded;
 
   /**
+   * The scroll position a reload measured before its swap, waiting for the
+   * swap to commit. The restore's frame is requested from the commit, not
+   * from the reload: React commits on its own scheduler task, which a slow
+   * render pushes past the next frame — and a restore that lands before the
+   * new text does is undone by it, dropping the reader back at the top.
+   */
+  const pendingScrollRef = useRef<{ path: string; wasAtBottom: boolean; previousTop: number } | null>(null);
+  useLayoutEffect(() => {
+    const pending = pendingScrollRef.current;
+    if (!pending) return;
+    pendingScrollRef.current = null;
+    // After the browser has laid out the new text, not just after React put
+    // it in the DOM: the bottom is only where the *new* content ends.
+    requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      // Re-checked here, not just at the commit: `scrollRef` follows the
+      // pane, so by the time the frame comes the ref may point at a newly
+      // opened file's scroll container — which would then be scrolled to an
+      // offset measured in a document nobody is reading.
+      if (!el || loadedRef.current?.path !== pending.path) return;
+      el.scrollTop = pending.wasAtBottom ? el.scrollHeight - el.clientHeight : pending.previousTop;
+    });
+  }, [loaded]);
+
+  /**
    * Re-reads the open file in place: same `loaded` identity semantics as the
    * load effect, but without the spinner, the edit-mode reset or the view
    * reset — this is a document growing under the reader, not a new document.
@@ -260,6 +285,11 @@ export function FilePreview({
       // write below re-checks who it is writing to.
       const stillOpen = loadedRef.current?.path === path;
       const unchanged = stillOpen && loadedRef.current?.text === text;
+      // Nothing moved, so nothing to hold: yanking the scroll for a write
+      // that did not touch this document is exactly the disturbance the
+      // identical-bytes check below exists to avoid. Set before the swap is
+      // queued, so the commit that lands it finds the position waiting.
+      pendingScrollRef.current = unchanged ? null : { path, wasAtBottom, previousTop };
 
       setLoaded(current => {
         if (!current || current.path !== path) return current;
@@ -290,31 +320,13 @@ export function FilePreview({
         setDiskChanged(false);
         setReloadBlocked(null);
       }
-      // Nothing moved, so nothing to hold: yanking the scroll for a write
-      // that did not touch this document is exactly the disturbance the
-      // identical-bytes check above exists to avoid.
-      if (unchanged) return;
     } catch {
       // A file being rewritten can vanish for an instant. Keep showing what
       // is already there rather than surfacing an error; the next event
       // brings the new contents. Retryable: the next attempt may well
       // succeed, so the button stays.
       blocked('It could not be read just now — try again.', true);
-      return;
     }
-
-    // After React has painted the new text, not before: the bottom is only
-    // where the *new* content ends, and restoring against the old layout
-    // would be undone by the swap.
-    requestAnimationFrame(() => {
-      const el = scrollRef.current;
-      // Re-checked here, not just before the swap: `scrollRef` follows the
-      // pane, so by the time a late read gets its frame the ref points at
-      // the *newly opened* file's scroll container — which would then be
-      // scrolled to an offset measured in a document nobody is reading.
-      if (!el || loadedRef.current?.path !== path) return;
-      el.scrollTop = wasAtBottom ? el.scrollHeight - el.clientHeight : previousTop;
-    });
   }, [fs, path]);
 
   /**

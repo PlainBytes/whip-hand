@@ -693,10 +693,35 @@ describe('FilePreview live refresh', () => {
     fs.emitFileChange('/ws/plan.md');
 
     await screen.findByText('more');
-    // waitFor, not a bare assertion: the restore deliberately waits for a
-    // frame, so that it lands after React has painted the new text.
     await waitFor(() => expect(scroller.scrollTop).toBe(300));
     observer.disconnect();
+  });
+
+  it('holds the scroll position even when the frame comes before the commit', async () => {
+    const fs = fsWith({ '/ws/plan.md': '# Draft' });
+    renderLive(fs, '/ws/plan.md');
+    const scroller = await screen.findByTestId('preview-scroll');
+    const layout = fakeLayout(scroller, 1000, 200, 300);
+    const observer = resetScrollOnContentSwap(scroller, layout);
+    // React commits on its own scheduler task, and a slow render (a busy CI
+    // runner, a long document) pushes that past the next frame. Serve frames
+    // immediately to force that order: a restore that only waits for a frame
+    // then lands before the new text does, and the swap undoes it.
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
+      queueMicrotask(() => callback(0));
+      return 0;
+    });
+
+    fs.setFileSilently('/ws/plan.md', '# Draft\n\nmore');
+    fs.emitFileChange('/ws/plan.md');
+
+    try {
+      await screen.findByText('more');
+      await waitFor(() => expect(scroller.scrollTop).toBe(300));
+    } finally {
+      frames.mockRestore();
+      observer.disconnect();
+    }
   });
 
   it('follows the end of a document it was already reading the end of', async () => {

@@ -141,16 +141,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The CLI half of every CLI-vs-agent test, and the golden scenario, is
       # the Rust binary (parity/cli-command.ts).
+      # No RUSTFLAGS here: set at all, it replaces the target rustflags in
+      # .cargo/config.toml, and the Windows build loses +crt-static. Warnings
+      # are already denied on every platform by the clippy jobs.
       - name: Build the CLI
-        env:
-          RUSTFLAGS: -D warnings
         run: cargo build --release -p whiphand-cli
       # parity/agent.test.ts plays every agent scenario against this binary
       # and compares it with the transcripts recorded for the platform
       # (parity/fixtures/agent/{posix,win32}).
       - name: Build the agent
-        env:
-          RUSTFLAGS: -D warnings
         run: cargo build --release -p whiphand-agent
       - run: npm ci
       - run: npm run test:parity
@@ -291,6 +290,6 @@ jobs:
             . -> target
             apps/desktop/src-tauri -> target
       - run: npm ci
+      # No RUSTFLAGS: it would drop +crt-static on Windows (see the parity job),
+      # and smoke.mjs fails a binary that imports VCRUNTIME140.dll.
       - run: npm run package
-        env:
-          RUSTFLAGS: -D warnings

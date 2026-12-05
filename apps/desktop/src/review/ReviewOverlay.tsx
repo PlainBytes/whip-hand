@@ -30,7 +30,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button, Field, MessageBar, MessageBarBody, Spinner, Text, Textarea, Tooltip,
+  Button, Field, MessageBar, MessageBarBody, Text, Textarea, Tooltip,
 } from '@fluentui/react-components';
 import { ArrowLeft20Regular, ArrowClockwise16Regular } from '@fluentui/react-icons';
 import { AttentionBadge } from '../components/AttentionBadge.tsx';
@@ -47,6 +47,7 @@ import { PaneHeader } from '../components/PaneHeader.tsx';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { FileComment, ManualChoice } from '../shared/types.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
 
 /** The rail width the Files browser and the Artifacts tab both use. */
 const RAIL_WIDTH = 320;
@@ -199,7 +200,7 @@ export function ReviewOverlay({
             <PaneHeader title="Changes" actions={refresh} />
             <div style={{ padding: '12px 16px' }}>
               {diffLoading ? (
-                <EmptyState><Spinner size="tiny" /> Reading the working tree…</EmptyState>
+                <EmptyState><PbSpinner label="Reading the working tree…" /></EmptyState>
               ) : diffError !== null ? (
                 <MessageBar intent="error" data-testid="review-diff-error">
                   <MessageBarBody>Could not read the changes: {diffError}</MessageBarBody>
@@ -389,9 +390,10 @@ function DecisionBar({
                 title={choice.hint}
                 style={narrow ? { flex: 1, minWidth: 0 } : undefined}
                 disabled={busy !== null || missingFor(choice.value)}
+                icon={busy === choice.value ? <PbSpinner /> : undefined}
                 onClick={() => void resolve(choice.value)}
               >
-                {busy === choice.value ? <Spinner size="tiny" /> : choice.label}
+                {choice.label}
               </Button>
             ))}
           </div>

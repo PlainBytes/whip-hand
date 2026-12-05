@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import {
   Badge, Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  Field, MessageBar, MessageBarBody, Radio, RadioGroup, Spinner, Text,
+  Field, MessageBar, MessageBarBody, Radio, RadioGroup, Text,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import type { Scope } from '../shared/types.ts';
 import type { ShippedWorkflowEntry, ShippedWorkflowStatus } from '../shared/protocol.gen.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbSpinner } from './PbSpinner.tsx';
 
 export interface RestoreWorkflowsDialogProps {
   workdir: string;
@@ -121,7 +122,7 @@ export function RestoreWorkflowsDialog({ workdir, defaultScope, onRestored, onDi
 
   let list;
   if (entries === null) {
-    list = <Spinner size="tiny" label="Loading starter workflows…" />;
+    list = <PbSpinner label="Loading starter workflows…" />;
   } else if (entries.length === 0) {
     list = error ? null : <Text>No starter workflows to restore.</Text>;
   } else {
@@ -192,7 +193,7 @@ export function RestoreWorkflowsDialog({ workdir, defaultScope, onRestored, onDi
                 <Button
                   appearance="primary"
                   disabled={busy}
-                  icon={busy ? <Spinner size="tiny" /> : undefined}
+                  icon={busy ? <PbSpinner /> : undefined}
                   onClick={() => void restore()}
                 >
                   {busy ? 'Restoring…' : 'Replace and restore'}
@@ -204,7 +205,7 @@ export function RestoreWorkflowsDialog({ workdir, defaultScope, onRestored, onDi
                 <Button
                   appearance="primary"
                   disabled={busy || entries === null || names.length === 0}
-                  icon={busy ? <Spinner size="tiny" /> : undefined}
+                  icon={busy ? <PbSpinner /> : undefined}
                   onClick={() => void restore()}
                 >
                   {busy ? 'Restoring…' : 'Restore'}

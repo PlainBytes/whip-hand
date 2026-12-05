@@ -11,7 +11,7 @@ import {
 import { getEventCoordinates } from '@dnd-kit/utilities';
 import {
   Badge, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  MessageBar, MessageBarBody, Spinner, Text, Tooltip,
+  MessageBar, MessageBarBody, Text, Tooltip,
 } from '@fluentui/react-components';
 import { Add20Regular, Delete20Regular, Dismiss20Regular, Save20Regular, Sparkle20Regular } from '@fluentui/react-icons';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
@@ -36,6 +36,7 @@ import { StepSummary } from '../components/StepSummary.tsx';
 import { projectDrop, type DropProjection } from '../lib/drag-projection.ts';
 import type { EditorRow } from '../lib/editor-model.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
 
 export interface WorkflowEditorProps {
   workflow: Workflow;
@@ -637,7 +638,7 @@ export function WorkflowEditor({
             <Button
               appearance="primary"
               disabled={saving}
-              icon={saving ? <Spinner size="tiny" /> : <Save20Regular />}
+              icon={saving ? <PbSpinner /> : <Save20Regular />}
               onClick={() => void save()}
             >
               {saving ? 'Saving…' : 'Save'}

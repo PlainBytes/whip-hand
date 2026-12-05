@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  MessageBar, MessageBarBody, Spinner, Text,
+  MessageBar, MessageBarBody, Text,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import type { Scope } from '../shared/types.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { DangerButton } from './DangerButton.tsx';
+import { PbSpinner } from './PbSpinner.tsx';
 
 export interface DeleteWorkflowDialogProps {
   /** The list entry's `name` + `source` — the file to delete, never the workflow's own `name:` field. */
@@ -80,8 +81,8 @@ export function DeleteWorkflowDialog({
             </div>
           </DialogContent>
           <DialogActions style={narrowDialog.actions}>
-            <DangerButton disabled={busy} onClick={() => void confirm()}>
-              {busy ? <Spinner size="tiny" /> : 'Delete'}
+            <DangerButton disabled={busy} icon={busy ? <PbSpinner /> : undefined} onClick={() => void confirm()}>
+              {busy ? 'Deleting' : 'Delete'}
             </DangerButton>
             <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
           </DialogActions>

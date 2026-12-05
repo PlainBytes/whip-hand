@@ -8,8 +8,8 @@
 
 /** Fluent `Badge`/`CounterBadge` size name; 24px. */
 export const STATUS_BADGE_SIZE = 'large' as const;
-/** Fluent `Spinner` size name; 24px, matching a large badge. */
-export const STATUS_SPINNER_SIZE = 'extra-small' as const;
+/** `PbSpinner` size; 20px, the PlainBytes size for status marks and step tiles. */
+export const STATUS_SPINNER_SIZE = 'm' as const;
 /** Pixel size for plain glyphs (e.g. the pending circle) matching a large badge. */
 export const STATUS_GLYPH_PX = 24;
 

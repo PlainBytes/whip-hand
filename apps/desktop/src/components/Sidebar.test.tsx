@@ -533,7 +533,7 @@ describe('Sidebar', () => {
       // `failed` is unreachable from the live sidebar list today (see OngoingRuns.tsx),
       // so this is the only place its branch gets exercised.
       const { rerender } = render(<RunStatusIcon status="running" />);
-      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: 'Running' })).toBeInTheDocument();
 
       // Waiting and failed are real filled badges at the shared 24px status
       // size — the fill and the pause/dismiss symbol inside it come from the

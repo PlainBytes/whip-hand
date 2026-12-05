@@ -14,7 +14,6 @@ import { openWorkspace, settlePendingWorkspaceSwitch } from './lib/workspace-swi
 import { useShortcut } from './lib/use-global-shortcut.ts';
 import { useWindowTitle } from './lib/use-window-title.ts';
 import { noopNotificationClicks, noopNotifier, type NotificationClicks, type Notifier } from './lib/notifier.ts';
-import { SPINNER_STYLE_HOOKS } from './lib/spinner-clip.ts';
 import { useCapabilities } from './capabilities.tsx';
 import { NotificationBridge } from './components/NotificationBridge.tsx';
 import { UpdateBanner } from './components/UpdateBanner.tsx';
@@ -200,7 +199,6 @@ export function App({
   return (
     <FluentProvider
       theme={dark ? pbDarkTheme : pbLightTheme}
-      customStyleHooks_unstable={SPINNER_STYLE_HOOKS}
       style={{ height: '100%' }}
     >
       <NotificationBridge notifier={notifier} />

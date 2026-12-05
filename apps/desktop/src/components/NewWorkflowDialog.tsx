@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  Field, Input, MessageBar, MessageBarBody, Radio, RadioGroup, Spinner,
+  Field, Input, MessageBar, MessageBarBody, Radio, RadioGroup,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { useAgentClient } from '../agent/agent-context.tsx';
@@ -9,6 +9,7 @@ import type { Scope } from '../shared/types.ts';
 import type { WorkflowEntry } from './workflow-lane/WorkflowLane.tsx';
 import { workflowNameProblem } from './workflow-name-problem.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbSpinner } from './PbSpinner.tsx';
 
 export interface NewWorkflowDialogProps {
   workdir: string;
@@ -95,7 +96,7 @@ export function NewWorkflowDialog({ workdir, existing, onCreated, onDismiss }: N
             <Button
               appearance="primary"
               disabled={busy || name === '' || problem?.blocking === true}
-              icon={busy ? <Spinner size="tiny" /> : undefined}
+              icon={busy ? <PbSpinner /> : undefined}
               onClick={() => void confirm()}
             >
               {busy ? 'Creating…' : 'Create'}

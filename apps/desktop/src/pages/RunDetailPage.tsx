@@ -22,7 +22,6 @@ import {
   MessageBarBody,
   MessageBarTitle,
   SplitButton,
-  Spinner,
   Tab,
   TabList,
   Text,
@@ -80,6 +79,7 @@ import { DEFAULT_EDITOR, editorLabel, openRunInEditor } from '../lib/editor.ts';
 import { useShortcut } from '../lib/use-global-shortcut.ts';
 import { isModalOpen } from '../lib/tab-shortcuts.ts';
 import { spacerHeights, useVirtualRows, VIRTUAL_SCROLLER_PROPS } from '../lib/use-virtual-rows.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
 
 export interface RunDetailPageProps {
   /** The job whose live event stream to follow, when opened from a just-started run. */
@@ -1240,7 +1240,7 @@ export function RunDetailPage({
                   appearance="secondary"
                   aria-label={endingSession ? 'Ending…' : 'End session'}
                   disabled={endingSession}
-                  icon={endingSession ? <Spinner size="tiny" /> : <PlugDisconnected20Regular />}
+                  icon={endingSession ? <PbSpinner /> : <PlugDisconnected20Regular />}
                   onClick={() => void handleEndSession()}
                 />
               </Tooltip>
@@ -1252,7 +1252,7 @@ export function RunDetailPage({
                     <Button
                       appearance="secondary"
                       disabled={cancelling}
-                      icon={cancelling ? <Spinner size="tiny" /> : <Stop20Regular />}
+                      icon={cancelling ? <PbSpinner /> : <Stop20Regular />}
                     />
                   </Tooltip>
                 </DialogTrigger>
@@ -1288,7 +1288,7 @@ export function RunDetailPage({
                           onClick: () => void handleResume(),
                           'aria-label': resuming ? 'Resuming…' : 'Resume',
                         }}
-                        icon={resuming ? <Spinner size="tiny" /> : <PlayCircle20Regular />}
+                        icon={resuming ? <PbSpinner /> : <PlayCircle20Regular />}
                       />
                     </Tooltip>
                   )}
@@ -1341,9 +1341,10 @@ export function RunDetailPage({
                       <Button
                         appearance="primary"
                         disabled={resuming || parsePositiveInt(extraIterationsRaw) === undefined}
+                        icon={resuming ? <PbSpinner /> : undefined}
                         onClick={() => void handleConfirmExtraIterations()}
                       >
-                        {resuming ? <Spinner size="tiny" /> : 'Resume'}
+                        {resuming ? 'Resuming' : 'Resume'}
                       </Button>
                     </DialogActions>
                   </DialogBody>
@@ -1441,9 +1442,10 @@ export function RunDetailPage({
                       <Button
                         appearance="primary"
                         disabled={renaming}
+                        icon={renaming ? <PbSpinner /> : undefined}
                         onClick={() => void handleConfirmRename()}
                       >
-                        {renaming ? <Spinner size="tiny" /> : 'Save'}
+                        {renaming ? 'Saving' : 'Save'}
                       </Button>
                     </DialogActions>
                   </DialogBody>
@@ -1456,7 +1458,7 @@ export function RunDetailPage({
                   appearance="secondary"
                   checked={!!manifest?.locked}
                   disabled={locking}
-                  icon={locking ? <Spinner size="tiny" /> : manifest?.locked ? <LockClosed20Regular /> : <LockOpen20Regular />}
+                  icon={locking ? <PbSpinner /> : manifest?.locked ? <LockClosed20Regular /> : <LockOpen20Regular />}
                   onClick={() => void handleToggleLock()}
                 />
               </Tooltip>

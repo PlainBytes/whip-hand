@@ -1,4 +1,4 @@
-import { Badge, Button, Spinner, Tooltip } from '@fluentui/react-components';
+import { Badge, Button, Tooltip} from '@fluentui/react-components';
 import { DismissFilled, PauseFilled } from '@fluentui/react-icons';
 import { WorkspaceDot } from './WorkspaceDot.tsx';
 import { RowGlyph, RowTrailing, SIDEBAR_ROW_GAP, SIDEBAR_ROW_STYLE } from './sidebar-row.tsx';
@@ -6,6 +6,7 @@ import { isWaitingJob, type JobState } from '../state/store.ts';
 import { AWAIT_LABEL, manualLabel } from '../lib/await-copy.ts';
 import { STATUS_BADGE_SIZE, STATUS_SPINNER_SIZE, WAITING_BADGE_COLOR } from '../lib/status-style.ts';
 import { basename } from '../lib/workspace-identity.ts';
+import { PbSpinner } from './PbSpinner.tsx';
 
 /** Beyond this, the rest collapse into a single "+N more" row into Activity. */
 const MAX_ROWS = 5;
@@ -64,7 +65,7 @@ export type RunStatus = 'running' | 'waiting' | 'failed';
 export function RunStatusIcon({ status }: { status: RunStatus }) {
   switch (status) {
     case 'running':
-      return <Spinner size={STATUS_SPINNER_SIZE} />;
+      return <PbSpinner size={STATUS_SPINNER_SIZE} aria-label="Running" />;
     case 'waiting':
       return (
         <Badge appearance="filled" shape="circular" color={WAITING_BADGE_COLOR} size={STATUS_BADGE_SIZE} icon={<PauseFilled />} />

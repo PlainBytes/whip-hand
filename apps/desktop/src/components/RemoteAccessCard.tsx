@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
-  Button, Field, MessageBar, MessageBarBody, MessageBarTitle, Spinner, SpinButton, Switch, Text,
+  Button, Field, MessageBar, MessageBarBody, MessageBarTitle, SpinButton, Switch, Text,
 } from '@fluentui/react-components';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore } from '../state/store.ts';
@@ -10,6 +10,7 @@ import { errorMessage } from '../lib/error-message.ts';
 import { remoteUrl } from '../shared/wire.ts';
 import { DismissibleWarning } from './DismissibleWarning.tsx';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
+import { PbSpinner } from './PbSpinner.tsx';
 
 // Only pulled in once the user actually turns remote access on, so the QR
 // renderer stays out of the initial bundle for everyone who never does.
@@ -66,7 +67,7 @@ export function RemoteAccessCard() {
   }
 
   if (!view) {
-    return <Field label="Remote access"><Spinner size="tiny" label="Loading…" /></Field>;
+    return <Field label="Remote access"><PbSpinner label="Loading…" /></Field>;
   }
 
   const url = view.token && view.addresses[0]
@@ -107,7 +108,7 @@ export function RemoteAccessCard() {
         {view.listening && url && (
           <>
             <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <Suspense fallback={<Spinner size="tiny" />}>
+              <Suspense fallback={<PbSpinner aria-label="Loading QR code" />}>
                 <div style={{ background: '#fff', padding: 8, borderRadius: 'var(--radius-s)', lineHeight: 0 }}>
                   <QRCodeSVG value={url} size={180} />
                 </div>

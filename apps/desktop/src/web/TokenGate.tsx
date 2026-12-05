@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import {
-  Button, Field, Input, MessageBar, MessageBarBody, Spinner, Text,
+  Button, Field, Input, MessageBar, MessageBarBody, Text,
 } from '@fluentui/react-components';
+import { PbSpinner } from '../components/PbSpinner.tsx';
 
 /**
  * Stands between the page loading and the app mounting.
@@ -24,7 +25,7 @@ export function TokenGate(
   if (checking) {
     return (
       <div style={{ display: 'grid', placeItems: 'center', height: '100vh' }}>
-        <Spinner label="Connecting…" />
+        <PbSpinner shape="rhombi" size="l" label="Connecting…" />
       </div>
     );
   }

@@ -12,7 +12,6 @@ import {
   MessageBarBody,
   Radio,
   RadioGroup,
-  Spinner,
   Text,
 } from '@fluentui/react-components';
 import { Add20Regular, ArrowReset20Regular, Sparkle20Regular } from '@fluentui/react-icons';
@@ -32,6 +31,7 @@ import { WorkflowEditor } from '../workflow-editor/WorkflowEditor.tsx';
 import { errorMessage } from '../lib/error-message.ts';
 import { AUTHOR_WORKFLOW, findAuthorWorkflow } from '../lib/author-workflow.ts';
 import { refFor } from '../lib/new-run-draft.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
 
 /**
  * Where the restore dialog points first: the scope set-up copied the starter
@@ -364,7 +364,7 @@ export function WorkflowsPage({ onRunWorkflow, onOpenDraft, editRequest, onEditR
                 <Button
                   appearance="primary"
                   disabled={addingAuthor}
-                  icon={addingAuthor ? <Spinner size="tiny" /> : undefined}
+                  icon={addingAuthor ? <PbSpinner /> : undefined}
                   onClick={() => void addAuthorAndStart(authorOffer)}
                 >
                   {addingAuthor ? 'Adding…' : 'Add and continue'}

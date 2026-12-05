@@ -4,7 +4,6 @@ import {
   Popover,
   PopoverSurface,
   PopoverTrigger,
-  Spinner,
   Text,
 } from '@fluentui/react-components';
 import {
@@ -20,6 +19,7 @@ import { STATUS_BADGE_SIZE, STATUS_GLYPH_PX, STATUS_SPINNER_SIZE } from '../../l
 import type { LeafNode } from '../../lib/run-tree.ts';
 import { metaLine, progressSummary, stepDuration, stepStatusColor } from './step-facts.ts';
 import type { StepAwaiting } from './types.ts';
+import { PbSpinner } from '../PbSpinner.tsx';
 
 export function StepStatusIcon({ status }: { status: StepState['status'] }) {
   switch (status) {
@@ -28,7 +28,7 @@ export function StepStatusIcon({ status }: { status: StepState['status'] }) {
     case 'failed':
       return <Badge appearance="filled" shape="circular" color="danger" size={STATUS_BADGE_SIZE} icon={<DismissFilled />} />;
     case 'running':
-      return <Spinner size={STATUS_SPINNER_SIZE} />;
+      return <PbSpinner size={STATUS_SPINNER_SIZE} aria-label="Running" />;
     case 'interrupted':
       // Never a spinner: this step is over, it just never got to say how it
       // ended. A spinner here is what made abandoned runs look alive forever.

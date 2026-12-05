@@ -1156,7 +1156,7 @@ describe('RunDetailPage', () => {
 
     expect(await screen.findByTestId('step-card-implement')).toBeInTheDocument();
     // The bug: an abandoned run used to spin on its in-flight step forever.
-    expect(document.querySelector('.fui-Spinner')).toBeNull();
+    expect(document.querySelector('.pb-spin')).toBeNull();
     // Where the run stopped is marked on the step itself, not restated above it.
     expect(screen.getByTestId('step-ordinal-implement')).toHaveTextContent('2');
     expect(screen.getByTestId('step-card-implement')).toHaveAttribute('data-current', 'true');
@@ -1372,7 +1372,7 @@ describe('RunDetailPage', () => {
     expect(screen.getByTestId('step-card-plan')).toHaveAttribute('data-current', 'true');
     // A genuinely running step does spin — which is what makes the
     // "no spinner" assertion on the interrupted run above meaningful.
-    expect(document.querySelector('.fui-Spinner')).not.toBeNull();
+    expect(document.querySelector('.pb-spin')).not.toBeNull();
   });
 
   it('opens a popover with the details of a step other than the current one', async () => {

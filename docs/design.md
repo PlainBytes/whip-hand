@@ -1669,6 +1669,10 @@ source of truth for how the app looks; this section records only how Whiphand wi
 - `FileTree` is our own `pb-tree`, not Fluent's tree: one tab stop with the usual tree keys,
   F2 and Delete for the row actions, and Shift+F10 or a right click for the row menu. The
   review's changed-files list uses the same rows.
+- Live work shows `PbSpinner`, never Fluent's round `Spinner`: the hexagon for one thing
+  running (a step, a run, a busy button, a loading pane), the rhombi for connecting. It
+  always has a word beside it or in its accessible name, and a busy button says what it is
+  doing ("Deleting", "Saving").
 - Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
   `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
 - One deliberate exception: the System, Light and Dark preference stays. The rules say the

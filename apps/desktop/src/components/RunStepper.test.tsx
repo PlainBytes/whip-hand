@@ -105,7 +105,7 @@ describe('StepStatusIcon', () => {
 
   it('keeps running a spinner', () => {
     const { container } = render(<StepStatusIcon status="running" />);
-    expect(container.querySelector('[role="progressbar"]')).not.toBeNull();
+    expect(container.querySelector('svg.pb-spin-hex[aria-label="Running"]')).not.toBeNull();
     expect(container.querySelector('.fui-Badge')).toBeNull();
   });
 

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  MessageBar, MessageBarBody, Spinner, Text,
+  MessageBar, MessageBarBody, Text,
 } from '@fluentui/react-components';
 import { Copy16Regular, DocumentText48Regular, Edit16Regular, Save16Regular, Dismiss16Regular } from '@fluentui/react-icons';
 import { CodeEditor } from './CodeEditor.tsx';
@@ -29,6 +29,7 @@ import { errorMessage } from '../lib/error-message.ts';
 import { copyText } from '../lib/copy-text.ts';
 import { PaneHeader } from './PaneHeader.tsx';
 import { SegmentedSwitch } from './SegmentedSwitch.tsx';
+import { PbSpinner } from './PbSpinner.tsx';
 
 interface Loaded {
   path: string;
@@ -723,7 +724,7 @@ export function FilePreview({
   } else if (tooLarge !== null) {
     body = note(<Text>Too large to preview ({formatBytes(tooLarge)}).</Text>);
   } else if (!ready) {
-    body = note(<Spinner size="tiny" label="Opening…" style={{ justifyContent: 'flex-start' }} />);
+    body = note(<PbSpinner label="Opening…" />);
   } else if (loaded.kind === 'pdf') {
     // A PDF fills the pane and scrolls inside it. As with the text, there is
     // no Edit and no Ctrl/Cmd-F (`findable` is false) over it.

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  MessageBar, MessageBarBody, Spinner, Text,
+  MessageBar, MessageBarBody, Text,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { useAgentClient } from '../agent/agent-context.tsx';
@@ -9,6 +9,7 @@ import { useAppStore } from '../state/store.ts';
 import type { DeleteRunResult } from '../shared/protocol.gen.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { DangerButton } from './DangerButton.tsx';
+import { PbSpinner } from './PbSpinner.tsx';
 
 export interface DeleteRunDialogProps {
   workdir: string;
@@ -102,8 +103,8 @@ export function DeleteRunDialog({ workdir, runId, name, worktreePath, onDeleted,
             </div>
           </DialogContent>
           <DialogActions style={narrowDialog.actions}>
-            <DangerButton disabled={busy} onClick={() => void confirm()}>
-              {busy ? <Spinner size="tiny" /> : confirmDiscard ? 'Discard changes and delete' : 'Delete'}
+            <DangerButton disabled={busy} icon={busy ? <PbSpinner /> : undefined} onClick={() => void confirm()}>
+              {busy ? 'Deleting' : confirmDiscard ? 'Discard changes and delete' : 'Delete'}
             </DangerButton>
             <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
           </DialogActions>

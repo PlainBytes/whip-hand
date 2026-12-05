@@ -15,7 +15,7 @@
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Button, MessageBar, MessageBarBody, Spinner, Text, ToggleButton, tokens,
+  Button, MessageBar, MessageBarBody, Text, ToggleButton, tokens,
 } from '@fluentui/react-components';
 import { AutoFitWidth20Regular, ZoomIn20Regular, ZoomOut20Regular } from '@fluentui/react-icons';
 import type { PDFDocumentLoadingTask, PDFPageProxy, RenderTask } from 'pdfjs-dist';
@@ -23,6 +23,7 @@ import { loadPdfjs, type PdfJs } from './load-pdfjs.ts';
 import {
   fitWidthScale, formatScale, MAX_SCALE, MIN_SCALE, renderPixelRatio, zoomIn, zoomOut,
 } from './zoom.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
 
 /** Around the pages, and so also what fit-width leaves either side of one. */
 const PANE_PADDING = 16;
@@ -421,7 +422,7 @@ function PdfDocumentView({ path, bytes }: PdfViewProps) {
               ))}
             </div>
           ) : (
-            <Spinner size="tiny" label="Opening…" />
+            <PbSpinner label="Opening…" />
           )}
         </div>
       )}

@@ -15,7 +15,6 @@ import {
   MenuTrigger,
   MessageBar,
   MessageBarBody,
-  Spinner,
   Switch,
   Text,
   Tooltip,
@@ -39,6 +38,7 @@ import { RunCard } from '../components/RunCard.tsx';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { actionLabel } from '../lib/keymap/keymap.ts';
 import { useKeymap } from '../lib/keymap/use-keymap.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
 
 export interface RunsPageProps {
   /** A single click opens a preview tab; a double click (`pin`) a pinned one. */
@@ -130,7 +130,7 @@ export function RunsPage({ onSelectRun, onNewRun }: RunsPageProps) {
             appearance="secondary"
             disabled={lockingId === run.runId}
             icon={
-              lockingId === run.runId ? <Spinner size="tiny" />
+              lockingId === run.runId ? <PbSpinner />
                 : run.locked ? <LockClosed16Regular /> : <LockOpen16Regular />
             }
             onClick={event => { event.stopPropagation(); void handleToggleLock(run); }}

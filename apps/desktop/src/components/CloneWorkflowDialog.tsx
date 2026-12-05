@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  Field, Input, MessageBar, MessageBarBody, Spinner, Text,
+  Field, Input, MessageBar, MessageBarBody, Text,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { Copy20Regular } from '@fluentui/react-icons';
@@ -10,6 +10,7 @@ import type { Scope } from '../shared/types.ts';
 import type { WorkflowEntry } from './workflow-lane/WorkflowLane.tsx';
 import { isWorkflowNameTaken, workflowNameProblem } from './workflow-name-problem.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbSpinner } from './PbSpinner.tsx';
 
 export interface CloneWorkflowDialogProps {
   /** The list entry's `name` + `source` — the workflow being cloned. */
@@ -104,7 +105,7 @@ export function CloneWorkflowDialog({
             <Button
               appearance="primary"
               disabled={busy || problem?.blocking === true}
-              icon={busy ? <Spinner size="tiny" /> : <Copy20Regular />}
+              icon={busy ? <PbSpinner /> : <Copy20Regular />}
               onClick={() => void confirm()}
             >
               {busy ? 'Cloning…' : 'Clone'}

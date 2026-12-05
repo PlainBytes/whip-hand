@@ -47,13 +47,20 @@ body {
 
 /* A stacked split's divider outside a `pb-split--vertical` frame (the run's
    steps panel above its tabs): the same rules, keyed on the separator's own
-   orientation instead of the frame's class. */
-.pb-split__handle[aria-orientation="horizontal"] { width: auto; height: 9px; margin: -4px 0; align-items: center; cursor: row-resize; }
+   orientation instead of the frame's class. It takes its own 9px rather than
+   the package's -4px overlap: above it is the stepper's scrollbar and below
+   it the tabs, and their edges must stay theirs to click. */
+.pb-split__handle[aria-orientation="horizontal"] { width: auto; height: 9px; margin: 0; align-items: center; cursor: row-resize; }
 .pb-split__handle[aria-orientation="horizontal"]::before { width: 100%; height: var(--hairline); }
 .pb-split__handle[aria-orientation="horizontal"] .pb-split__grip { width: 24px; height: 5px; }
 .pb-split__handle[aria-orientation="horizontal"]:hover::before,
 .pb-split__handle[aria-orientation="horizontal"].is-dragging::before,
 .pb-split__handle[aria-orientation="horizontal"]:focus-visible::before { width: 100%; height: 2px; }
+
+/* The side pane's divider reaches 4px into it (the package's grab area).
+   Its scroll area stops short of that, so the tree's scrollbar sits beside
+   the grab area, not under it; the hairline stays where it is. */
+.pb-pane--side:has(+ .pb-split__handle) .pb-pane__scroll { margin-inline-end: 4px; }
 
 /* File tree row actions (FileTree.tsx): at the row's end, shown on hover and
    on the selected row, so the name keeps the width the rest of the time. */

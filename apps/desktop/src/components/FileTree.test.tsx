@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { Switch } from '@fluentui/react-components';
+import {
+  Dialog, DialogBody, DialogContent, DialogSurface, DialogTitle, FluentProvider, Input, Switch, webLightTheme,
+} from '@fluentui/react-components';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FakeFileSystem } from '../files/fake-fs.ts';
 import { FileSystemProvider } from '../files/fs-context.tsx';
@@ -470,5 +472,73 @@ describe('FileTree row menu', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /delete README\.md/i }));
     expect(onDelete).toHaveBeenCalledWith('/ws/README.md');
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  });
+
+  const nextFrame = () => new Promise<void>(resolve => { requestAnimationFrame(() => resolve()); });
+
+  it('leaves focus where a menu action put it, such as the dialog it opened', async () => {
+    // Stands in for the rename dialog: the action moves focus into a field.
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    // The row has focus when the action starts, so a real dialog returns it there on close.
+    let focusedOnAction: Element | null = null;
+    const onRename = vi.fn(() => { focusedOnAction = document.activeElement; field.focus(); });
+    renderTree(workspace(), '/ws', { onRename });
+    await screen.findByText('docs');
+    row('README.md').focus();
+    fireEvent.keyDown(row('README.md'), { key: 'F10', shiftKey: true });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /rename README\.md/i }));
+    expect(onRename).toHaveBeenCalledWith('/ws/README.md');
+    expect(focusedOnAction).toBe(row('README.md'));
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await nextFrame();
+    await nextFrame();
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
+  it('gives focus back to the row when the menu is dismissed with Escape', async () => {
+    renderTree(workspace(), '/ws', { onRename: vi.fn() });
+    await screen.findByText('docs');
+    row('README.md').focus();
+    fireEvent.keyDown(row('README.md'), { key: 'F10', shiftKey: true });
+    const item = await screen.findByRole('menuitem', { name: /rename README\.md/i });
+    fireEvent.keyDown(item, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(row('README.md')));
+  });
+
+  it('returns focus to the row when a dialog opened from its menu closes', async () => {
+    // A real Fluent dialog, opened without a trigger, as the Files page opens rename.
+    function RenameHost() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <Harness root="/ws" onRename={() => setOpen(true)} />
+          <Dialog open={open} onOpenChange={(_e, data) => setOpen(data.open)}>
+            <DialogSurface>
+              <DialogBody>
+                <DialogTitle>Rename</DialogTitle>
+                <DialogContent><Input aria-label="New name" /></DialogContent>
+              </DialogBody>
+            </DialogSurface>
+          </Dialog>
+        </>
+      );
+    }
+    render(
+      <FluentProvider theme={webLightTheme}>
+        <FileSystemProvider fs={workspace()}><RenameHost /></FileSystemProvider>
+      </FluentProvider>,
+    );
+    await screen.findByText('docs');
+    row('README.md').focus();
+    fireEvent.keyDown(row('README.md'), { key: 'F10', shiftKey: true });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /rename README\.md/i }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(row('README.md')));
   });
 });

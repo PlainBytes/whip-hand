@@ -26,7 +26,9 @@
  * never scrolls sideways.
  */
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, Text } from '@fluentui/react-components';
+import {
+  Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, Text, useRestoreFocusTarget,
+} from '@fluentui/react-components';
 import {
   ChevronDown16Regular,
   ChevronRight16Regular,
@@ -138,12 +140,29 @@ function RowMenu({
   node: TreeNode;
   actions: Partial<FileTreeActions>;
   target: HTMLElement;
-  onClose: () => void;
+  /** `restoreFocus` is false when an action ran: it decides where focus goes next. */
+  onClose: (restoreFocus: boolean) => void;
 }) {
   const { onCreateFile, onCreateFolder, onRename, onDelete } = actions;
-  const run = (fn: (path: string) => void) => () => { onClose(); fn(node.path); };
+  // The click that runs an action also closes the menu: Fluent reports that
+  // close after the item's onClick, once the action may have opened a dialog
+  // that owns focus, so this close must not hand focus back to the row too.
+  const acted = useRef(false);
+  const run = (fn: (path: string) => void) => () => {
+    acted.current = true;
+    // The row takes focus before the action runs, so a dialog the action
+    // opens hands focus back to the row when it closes (rows are restore
+    // targets), not to this menu item, which is gone by then.
+    target.focus();
+    onClose(false);
+    fn(node.path);
+  };
   return (
-    <Menu open positioning={{ target, position: 'below', align: 'start' }} onOpenChange={(_e, data) => { if (!data.open) onClose(); }}>
+    <Menu
+      open
+      positioning={{ target, position: 'below', align: 'start' }}
+      onOpenChange={(_e, data) => { if (!data.open && !acted.current) onClose(true); }}
+    >
       <MenuPopover>
         <MenuList>
           {node.kind === 'dir' && onCreateFile && (
@@ -189,7 +208,12 @@ interface RowProps {
 
 function TreeRow({ row, index, selected, open, tabbable, actions, measure, onActivate, onFocusRow, onContextMenu }: RowProps) {
   const value = visibleRowValue(row);
+  // Marks the row as a place focus may return to. Fluent's dialogs hand focus
+  // back through tabster, which only remembers marked elements: without it a
+  // dialog opened from the row menu would leave focus on the page body.
+  const restoreTarget = useRestoreFocusTarget();
   const common = {
+    ...restoreTarget,
     ref: measure,
     role: 'treeitem',
     className: 'pb-tree__row',
@@ -430,11 +454,18 @@ export function FileTree(props: FileTreeProps) {
           node={menu.node}
           actions={actions}
           target={menu.target}
-          onClose={() => {
+          onClose={restoreFocus => {
             const target = menu.target;
             setMenu(null);
-            // The menu has no trigger to hand focus back to: give it to the row.
-            requestAnimationFrame(() => { if (target.isConnected) target.focus(); });
+            if (!restoreFocus) return;
+            // Dismissed without an action. The menu has no trigger to hand
+            // focus back to, so give it to the row, unless focus already
+            // went somewhere (an outside click lands where it was aimed).
+            requestAnimationFrame(() => {
+              const active = document.activeElement;
+              const lost = active === null || active === document.body;
+              if (lost && target.isConnected) target.focus();
+            });
           }}
         />
       )}

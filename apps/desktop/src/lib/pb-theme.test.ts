@@ -36,6 +36,11 @@ describe.each(THEMES)('the PlainBytes %s theme', (mode, theme) => {
     expect(theme.colorNeutralStroke2).toBe(tokens.color.line[mode]);
   });
 
+  it('marks hover and selection with the PlainBytes grounds', () => {
+    expect(theme.colorSubtleBackgroundHover).toBe(tokens.color['surface-sunken'][mode]);
+    expect(theme.colorSubtleBackgroundSelected).toBe(tokens.color['indigo-tint'][mode]);
+  });
+
   it('maps the status palettes onto the signals', () => {
     expect(theme.colorPaletteRedBackground3).toBe(tokens.color['signal-fail'][mode]);
     expect(theme.colorPaletteRedBackground1).toBe(tokens.color['signal-fail-tint'][mode]);

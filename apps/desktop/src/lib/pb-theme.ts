@@ -70,6 +70,16 @@ function build(mode: Mode): Theme {
     colorNeutralForeground1: c('ink'),
     colorNeutralForeground2: c('ink-muted'),
     colorNeutralForeground3: c('ink-muted'),
+    // Hover and selection: Fluent's own greys look muddy on the PlainBytes
+    // surfaces, so hover sinks to surface-sunken and selection takes the
+    // indigo tint.
+    colorNeutralBackground1Hover: c('surface-sunken'),
+    colorNeutralBackground1Pressed: c('indigo-tint'),
+    colorNeutralBackground1Selected: c('indigo-tint'),
+    colorSubtleBackgroundHover: c('surface-sunken'),
+    colorSubtleBackgroundPressed: c('indigo-tint'),
+    colorSubtleBackgroundSelected: c('indigo-tint'),
+
     colorNeutralStroke1: c('line-strong'),
     colorNeutralStroke2: c('line'),
 

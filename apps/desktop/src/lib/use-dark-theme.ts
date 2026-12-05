@@ -30,3 +30,15 @@ export function useDarkTheme(): boolean {
   const themePref = useAppStore(state => state.appState?.theme ?? 'system');
   return themePref === 'system' ? prefersDark : themePref === 'dark';
 }
+
+/**
+ * Puts the resolved theme on <html> as `data-theme`, so the PlainBytes
+ * tokens.css variables (the pb-* classes, the workspace `--cat-*` colours,
+ * the highlight.js colours) match the Fluent theme, including when the user
+ * forces Light or Dark instead of following the system.
+ */
+export function useDocumentTheme(dark: boolean): void {
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  }, [dark]);
+}

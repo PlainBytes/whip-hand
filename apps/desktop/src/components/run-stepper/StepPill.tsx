@@ -1,5 +1,4 @@
 import {
-  Button,
   Popover,
   PopoverSurface,
   PopoverTrigger,
@@ -9,10 +8,15 @@ import type { StepState } from '../../state/store.ts';
 import { AttentionBadge } from '../AttentionBadge.tsx';
 import { GENERATING_ARTIFACT_LABEL, isGeneratingArtifact } from '../../lib/step-phase.ts';
 import type { LeafNode } from '../../lib/run-tree.ts';
-import { metaLine, progressSummary, stepDuration, stepStatusColor } from './step-facts.ts';
+import { metaLine, progressSummary, stepDuration } from './step-facts.ts';
 import type { StepAwaiting } from './types.ts';
 import { StatusMark } from '../StatusMark.tsx';
 import { Tag } from '../Tag.tsx';
+
+/** The tile's state class; `wait` comes from the awaiting prop, not the status. */
+const TILE_TONE: Partial<Record<StepState['status'], string>> = {
+  done: 'ok', failed: 'fail', running: 'running', interrupted: 'interrupted',
+};
 
 export function StepStatusIcon({ status }: { status: StepState['status'] }) {
   switch (status) {
@@ -134,19 +138,25 @@ export function StepPill({
   id, nodeKey, ordinal, step, meta, duration, spend, runCount, iteration, stagesCount, isFocus, awaiting, nodeRef,
   extraKeys, children,
 }: PillProps) {
-  const color = stepStatusColor(step.status);
   const isDisabled = step.status === 'disabled';
+  // The edge says the state (`@plainbytes/ui` Stepper): indigo running,
+  // amber waiting on you, red failed; done and everything else keep the
+  // hairline, so a finished run stays calm.
+  const tone = awaiting !== undefined ? 'wait' : TILE_TONE[step.status] ?? 'pending';
+  const muted = { color: 'var(--ink-muted)' };
   return (
     <Popover>
       <PopoverTrigger disableButtonEnhancement>
-        <Button
-          appearance="subtle"
+        <button
+          type="button"
+          className={`pb-step is-${tone}`}
           data-testid={`step-card-${nodeKey}`}
           data-current={isFocus ? 'true' : undefined}
-          // An aria-label replaces the pill's text outright, so it has to
+          aria-current={isFocus ? 'step' : undefined}
+          // An aria-label replaces the tile's text outright, so it has to
           // carry everything the two lines say: the status, which is only a
-          // colour and a glyph, and the meta line, which is the whole point
-          // of the pill describing itself.
+          // colour and a mark, and the meta line, which is the whole point
+          // of the tile describing itself.
           aria-label={[
             `step ${ordinal}`,
             id,
@@ -164,95 +174,47 @@ export function StepPill({
             extraKeys?.forEach(key => nodeRef?.(key, el));
           }}
           style={{
-            borderRadius: 'var(--radius-m)',
-            // The ring always carries the *status* colour — a focused failed
-            // step has to stay red — so focus is marked by weight instead: a
-            // thicker ring, bold text, filled back.
-            border: `${isFocus ? 2 : 1}px solid ${color}`,
-            // Keep the pill the same height whether or not it has the 2px
-            // focus ring, so the row doesn't jog as a run advances.
-            padding: isFocus ? '4px 9px' : '5px 10px',
-            fontWeight: isFocus ? 600 : 400,
-            background: isFocus ? 'var(--colorNeutralBackground1Selected)' : undefined,
             // Dimming means "this will not run" and nothing more — every
             // other control stays exactly as live as it always was.
             opacity: isDisabled ? 0.55 : 1,
-            display: 'flex',
-            minWidth: 0,
-            // A track scrolls rather than wraps, so a pill keeps its width
+            // A track scrolls rather than wraps, so a tile keeps its width
             // instead of being squeezed to fit the row.
             flexShrink: 0,
           }}
         >
-          <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Text
-                size={200}
-                data-testid={`step-ordinal-${nodeKey}`}
-                style={{ color: 'var(--colorNeutralForeground3)' }}
-              >
-                {ordinal}
-              </Text>
-              <StepStatusIcon status={step.status} />
-              <span>{id}</span>
-              {isDisabled && (
-                <Tag data-testid={`step-disabled-${nodeKey}`}>disabled</Tag>
-              )}
-              {runCount !== undefined && (
-                <Tag data-testid={`step-iterations-${nodeKey}`}>
-                  ×{runCount}
-                </Tag>
-              )}
-              {iteration && (
-                <Tag data-testid={`loop-progress-${nodeKey}`}>
-                  {iteration}
-                </Tag>
-              )}
-              {stagesCount && (
-                <Tag data-testid={`stages-progress-${nodeKey}`}>
-                  {stagesCount}
-                </Tag>
-              )}
-              {isGeneratingArtifact(step) && (
-                <Tag data-testid={`step-phase-${nodeKey}`}>
-                  {GENERATING_ARTIFACT_LABEL}
-                </Tag>
-              )}
-              {awaiting !== undefined && (
-                <AttentionBadge label={awaiting.label} data-testid={`step-awaiting-${nodeKey}`} />
-              )}
-            </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Text
-                size={100}
-                data-testid={`step-meta-${nodeKey}`}
-                style={{ color: 'var(--colorNeutralForeground3)' }}
-              >
-                {meta}
-              </Text>
-              {duration !== null && (
-                <Text
-                  size={100}
-                  data-testid={`step-duration-${nodeKey}`}
-                  style={{ color: 'var(--colorNeutralForeground3)' }}
-                >
-                  {duration}
-                </Text>
-              )}
-              {/* Beside the duration, not behind a click: "how long and how
-                  much" is the pair you check on a run you left running. */}
-              {spend && (
-                <Text
-                  size={100}
-                  data-testid={`step-spend-${nodeKey}`}
-                  style={{ color: 'var(--colorNeutralForeground3)' }}
-                >
-                  {spend}
-                </Text>
-              )}
-            </span>
+          <span className="pb-step__n" data-testid={`step-ordinal-${nodeKey}`}>{ordinal}</span>
+          <StepStatusIcon status={step.status} />
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <span className="pb-step__name">{id}</span>
+            {isDisabled && (
+              <Tag data-testid={`step-disabled-${nodeKey}`}>disabled</Tag>
+            )}
+            {runCount !== undefined && (
+              <Tag data-testid={`step-iterations-${nodeKey}`}>×{runCount}</Tag>
+            )}
+            {iteration && (
+              <Tag data-testid={`loop-progress-${nodeKey}`}>{iteration}</Tag>
+            )}
+            {stagesCount && (
+              <Tag data-testid={`stages-progress-${nodeKey}`}>{stagesCount}</Tag>
+            )}
+            {isGeneratingArtifact(step) && (
+              <Tag data-testid={`step-phase-${nodeKey}`}>{GENERATING_ARTIFACT_LABEL}</Tag>
+            )}
+            {awaiting !== undefined && (
+              <AttentionBadge label={awaiting.label} data-testid={`step-awaiting-${nodeKey}`} />
+            )}
           </span>
-        </Button>
+          <span className="pb-step__meta" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span data-testid={`step-meta-${nodeKey}`}>{meta}</span>
+            {duration !== null && (
+              <span data-testid={`step-duration-${nodeKey}`}>{duration}</span>
+            )}
+            {/* Beside the duration, not behind a click: "how long and how
+                much" is the pair you check on a run you left running. */}
+            {spend && <span data-testid={`step-spend-${nodeKey}`}>{spend}</span>}
+          </span>
+        </button>
       </PopoverTrigger>
       <PopoverSurface data-testid={`step-popover-${nodeKey}`}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 200 }}>

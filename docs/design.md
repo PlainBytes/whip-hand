@@ -1681,6 +1681,11 @@ source of truth for how the app looks; this section records only how Whiphand wi
 - A kind or flag is a `Tag`, lower case: neutral for kinds and counts, indigo for loop,
   stages and ends loop, and ok, fail or wait only when the tag states an outcome. A
   workspace's colour is an 8px `pb-swatch` beside its name.
+- A run's steps are `pb-step` tiles joined by `pb-steps__link` hairlines: mono number,
+  status mark, name, and a caption with what the step uses and how long it took. The edge
+  says the state (indigo running, amber waiting, red failed); a succeeded step keeps the
+  hairline. The current step has `aria-current="step"`, a 2px indigo edge and the indigo
+  tint. Loops and stages are hairline frames.
 - Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
   `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
 - One deliberate exception: the System, Light and Dark preference stays. The rules say the

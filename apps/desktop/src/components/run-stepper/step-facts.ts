@@ -4,24 +4,6 @@ import { activeMs, formatElapsed } from '../../shared/format.ts';
 import { usageParts } from '../../shared/log-rows.ts';
 
 /**
- * The pill outline per status — the same fill the status badge uses, so the
- * ring and the badge always agree. CSS variables (not the `tokens` object) so
- * both webLightTheme and webDarkTheme work with no extra wiring.
- */
-const STEP_STATUS_COLOR: Record<StepState['status'], string> = {
-  done: 'var(--colorPaletteGreenBackground3)',
-  failed: 'var(--colorPaletteRedBackground3)',
-  running: 'var(--colorBrandStroke1)',
-  interrupted: 'var(--colorPaletteDarkOrangeBackground3)',
-  pending: 'var(--colorNeutralStroke2)',
-  disabled: 'var(--colorNeutralStroke2)',
-};
-
-export function stepStatusColor(status: StepState['status']): string {
-  return STEP_STATUS_COLOR[status] ?? 'var(--colorNeutralStroke2)';
-}
-
-/**
  * What a step will use, in the pill itself rather than behind a click. A step
  * that spends no tokens has no runner or model to name, so it says what it is
  * instead — the reader still learns why it has no model.

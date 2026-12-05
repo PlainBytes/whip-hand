@@ -6,7 +6,7 @@ import {
 import { stageLabel } from '../../shared/format.ts';
 import { stageRollup } from '../../lib/stage-rollup.ts';
 import {
-  loopProgress, metaLine, spendSummary, stagesProgress, stepDuration, stepStatusColor,
+  loopProgress, metaLine, spendSummary, stagesProgress, stepDuration,
 } from './step-facts.ts';
 import { defaultExpandedStage, StageRow } from './StageRow.tsx';
 import { IterationHistory, StepDetails, StepPill } from './StepPill.tsx';
@@ -69,7 +69,9 @@ function LoopView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: Nod
     <div
       data-testid={`step-loop-${node.key}`}
       style={{
-        border: `1px dashed ${stepStatusColor(node.loop.status)}`,
+        // A hairline frame, as PlainBytes draws a loop: the tiles inside
+        // carry the state, so the frame stays calm.
+        boxShadow: 'inset 0 0 0 1px var(--line)',
         borderRadius: 'var(--radius-l)', padding: 6,
         // A direct child of a track, which scrolls rather than shrinks: the
         // box keeps its width instead of being squeezed to the window's.
@@ -194,7 +196,7 @@ function StagesView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: N
       data-testid={`step-stages-${node.key}`}
       style={{
         display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4,
-        border: `1px dashed ${stepStatusColor(node.stages.status)}`,
+        boxShadow: 'inset 0 0 0 1px var(--line)',
         borderRadius: 'var(--radius-l)', padding: 6,
         // As for a loop: a `stages` step inside a loop is a direct child of
         // that loop's track, and must not shrink with the window.

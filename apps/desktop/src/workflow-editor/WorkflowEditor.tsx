@@ -758,7 +758,7 @@ export function WorkflowEditor({
                 data-testid="drag-overlay"
                 style={{
                   border: '1px solid var(--colorBrandStroke1)', padding: '6px 10px',
-                  background: 'var(--colorNeutralBackground1)', boxShadow: 'var(--shadow16)', cursor: 'grabbing',
+                  background: 'var(--colorNeutralBackground1)', cursor: 'grabbing',
                 }}
               >
                 <StepSummary

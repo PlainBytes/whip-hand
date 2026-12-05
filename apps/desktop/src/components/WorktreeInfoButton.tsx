@@ -65,7 +65,7 @@ function CopyRow({ title, value, copyLabel, testId }: CopyRowProps) {
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
         <Text
           data-testid={testId}
-          style={{ fontFamily: 'monospace', overflowWrap: 'anywhere', minWidth: 0, flex: 1 }}
+          style={{ fontFamily: 'var(--fontFamilyMonospace)', overflowWrap: 'anywhere', minWidth: 0, flex: 1 }}
         >
           {value}
         </Text>

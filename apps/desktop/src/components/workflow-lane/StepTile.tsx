@@ -71,7 +71,7 @@ function StepPopoverContent({ step, dataFlowEntry }: { step: LeafStep; dataFlowE
           <Text size={200} weight="semibold" style={{ color: 'var(--colorNeutralForeground3)' }}>{row.label}</Text>
           <Text
             as="p"
-            style={row.label === 'Command' ? { fontFamily: 'monospace', margin: 0, whiteSpace: 'pre-wrap' } : { margin: 0, whiteSpace: 'pre-wrap' }}
+            style={row.label === 'Command' ? { fontFamily: 'var(--fontFamilyMonospace)', margin: 0, whiteSpace: 'pre-wrap' } : { margin: 0, whiteSpace: 'pre-wrap' }}
           >
             {row.value}
           </Text>
@@ -178,7 +178,7 @@ export function StepTile({
               size={200}
               style={{
                 whiteSpace: 'normal', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-                overflow: 'hidden', ...(isShell ? { fontFamily: 'monospace' } : {}),
+                overflow: 'hidden', ...(isShell ? { fontFamily: 'var(--fontFamilyMonospace)' } : {}),
               }}
             >
               {purpose}

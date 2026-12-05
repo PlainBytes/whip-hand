@@ -126,7 +126,6 @@
   color: var(--colorNeutralForeground4);
   text-decoration: none;
   opacity: 0;
-  transition: opacity 100ms ease;
 }
 
 .whiphand-markdown h1:hover .whiphand-markdown-anchor,
@@ -150,7 +149,6 @@
   top: 4px;
   right: 4px;
   opacity: 0;
-  transition: opacity 100ms ease;
 }
 
 /* Keyboard users get the bar too — hover alone would strand them. */

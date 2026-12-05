@@ -10,8 +10,9 @@
  * else the selected one, else the first). Up and Down move; Right opens a
  * folder, then steps into it; Left closes it, then steps to the parent; Home
  * and End jump to the ends; Enter or Space opens the row; a letter jumps to
- * the next name starting with it. F2 renames, Delete deletes, and Shift+F10
- * or the context-menu key opens the row's menu, as a right click does.
+ * the next name starting with it. F2 renames, Delete (Cmd+Backspace on a
+ * Mac) deletes, and Shift+F10 or the context-menu key opens the row's menu,
+ * as a right click does.
  *
  * Operations live on the rows rather than in a page toolbar. A toolbar has
  * to answer "which folder does this act on?" with selection state the user
@@ -43,6 +44,7 @@ import {
 import { flattenVisible, visibleRowValue, type TreeNode, type TreeNodes, type VisibleTreeRow } from '../files/tree-model.ts';
 import { spacerHeights, useVirtualRows, VIRTUAL_SCROLLER_PROPS } from '../lib/use-virtual-rows.ts';
 import { DangerButton } from './DangerButton.tsx';
+import { IS_MAC } from '../lib/keymap/chord.ts';
 import { PaneHeader } from './PaneHeader.tsx';
 
 /** Callbacks the row actions fire, each with the path of its own row. */
@@ -129,6 +131,20 @@ function RowActions({ node, actions }: { node: TreeNode; actions: Partial<FileTr
   );
 }
 
+/**
+ * The key that deletes a row. Delete everywhere, and on a Mac, whose laptops
+ * have no forward-delete key, Cmd+Backspace as in Finder. Plain Backspace is
+ * left alone: it is too easy to press by habit.
+ */
+export function isDeleteKey(event: { key: string; metaKey: boolean }, mac = IS_MAC): boolean {
+  return event.key === 'Delete' || (mac && event.key === 'Backspace' && event.metaKey);
+}
+
+/** The delete key as the row menu shows it. */
+export function deleteKeyLabel(mac = IS_MAC): string {
+  return mac ? '⌘⌫' : 'Del';
+}
+
 function hasActions(actions: Partial<FileTreeActions>): boolean {
   return Boolean(actions.onCreateFile || actions.onCreateFolder || actions.onRename || actions.onDelete);
 }
@@ -179,7 +195,7 @@ function RowMenu({
               <MenuDivider />
               <MenuItem
                 icon={<Delete16Regular />}
-                secondaryContent="Del"
+                secondaryContent={deleteKeyLabel()}
                 className="wh-menu-danger"
                 onClick={run(onDelete)}
               >
@@ -354,6 +370,13 @@ export function FileTree(props: FileTreeProps) {
     const node = row.kind === 'node' ? row.node : null;
     const isOpenDir = node?.kind === 'dir' && openSet.has(node.path);
 
+    if (isDeleteKey(event)) {
+      if (!node || !actions.onDelete) return;
+      event.preventDefault();
+      actions.onDelete(node.path);
+      return;
+    }
+
     switch (event.key) {
       case 'ArrowDown': moveTo(index + 1); break;
       case 'ArrowUp': moveTo(index - 1); break;
@@ -376,10 +399,6 @@ export function FileTree(props: FileTreeProps) {
       case 'F2':
         if (!node || !actions.onRename) return;
         actions.onRename(node.path);
-        break;
-      case 'Delete':
-        if (!node || !actions.onDelete) return;
-        actions.onDelete(node.path);
         break;
       case 'ContextMenu':
         openMenu(row, rowElement);

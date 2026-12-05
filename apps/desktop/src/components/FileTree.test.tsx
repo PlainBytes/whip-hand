@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { FakeFileSystem } from '../files/fake-fs.ts';
 import { FileSystemProvider } from '../files/fs-context.tsx';
 import { useFileTree } from '../files/use-file-tree.ts';
-import { FileTree, type FileTreeActions } from './FileTree.tsx';
+import { deleteKeyLabel, FileTree, isDeleteKey, type FileTreeActions } from './FileTree.tsx';
 import type { TreeNodes } from '../files/tree-model.ts';
 import { setVirtualViewportHeight, triggerResize, VIRTUAL_ROW_HEIGHT } from '../test/setup.ts';
 import { hasInjectedStyle } from '../test/badge-style.ts';
@@ -353,6 +353,30 @@ describe('FileTree keyboard', () => {
     fireEvent.keyDown(row('README.md'), { key: 'Delete' });
     expect(onRename).toHaveBeenCalledWith('/ws/README.md');
     expect(onDelete).toHaveBeenCalledWith('/ws/README.md');
+  });
+
+  it('does not delete on plain Backspace', async () => {
+    const onDelete = vi.fn();
+    renderTree(workspace(), '/ws', { onDelete });
+    await screen.findByText('README.md');
+    fireEvent.keyDown(row('README.md'), { key: 'Backspace' });
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  // A Mac laptop has no forward-delete key: Cmd+Backspace deletes there, as in Finder.
+  it.each([
+    ['Delete anywhere', { key: 'Delete', metaKey: false }, false, true],
+    ['Delete on a Mac', { key: 'Delete', metaKey: false }, true, true],
+    ['Cmd+Backspace on a Mac', { key: 'Backspace', metaKey: true }, true, true],
+    ['Cmd+Backspace elsewhere', { key: 'Backspace', metaKey: true }, false, false],
+    ['plain Backspace on a Mac', { key: 'Backspace', metaKey: false }, true, false],
+  ] as const)('treats %s as delete: %s', (_name, event, mac, deletes) => {
+    expect(isDeleteKey(event, mac)).toBe(deletes);
+  });
+
+  it('shows the delete key the platform uses', () => {
+    expect(deleteKeyLabel(false)).toBe('Del');
+    expect(deleteKeyLabel(true)).toBe('⌘⌫');
   });
 
   it('heads the tree with its label and collapses every open folder', async () => {

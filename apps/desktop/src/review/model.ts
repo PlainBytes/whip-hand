@@ -49,6 +49,11 @@ export interface ReviewRequest {
   /** Markdown, already templated by core. */
   instructions: string;
   sources: ReviewSource[];
+  /**
+   * The workspace the artifact paths were resolved against, in the same
+   * native form as those paths: the preview shows them relative to it.
+   */
+  root?: string;
   choices: ReviewChoice[];
   capture?: CaptureSpec;
 }

@@ -217,6 +217,18 @@ describe('ReviewOverlay', () => {
     expect(screen.getByTestId('empty-state')).toHaveTextContent('No changes in the working tree.');
   });
 
+  it('shows an artifact relative to the workspace, not by its absolute path', () => {
+    renderOverlay({
+      request: request({
+        sources: [{ kind: 'artifact', id: 'a', label: 'plan.md', path: '/ws/.whiphand/runs/r1/plan.md' }],
+        root: '/ws',
+      }),
+    });
+    const header = screen.getByTestId('pane-file');
+    expect(header).toHaveTextContent('.whiphand/runs/r1/plan.md');
+    expect(header).not.toHaveTextContent('/ws/');
+  });
+
   it('surfaces a failed diff read instead of showing nothing', () => {
     renderOverlay({
       request: request({ sources: [{ kind: 'diff', id: DIFF_SOURCE_ID, label: 'Changes' }] }),

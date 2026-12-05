@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fromManualRequest } from './from-manual.ts';
+import { displayPath } from '../components/FilePreview.tsx';
 import { DIFF_SOURCE_ID } from './model.ts';
 import type { ManualRequest } from '../shared/types.ts';
 import { fromPosix } from '../../../../packages/test-support/src/paths.ts';
@@ -54,6 +55,24 @@ describe('fromManualRequest', () => {
     expect(fromManualRequest(relative, 'C:\\Proj').sources[0]).toMatchObject({
       path: 'C:\\Proj\\.whiphand\\runs\\r1\\plan.md', label: 'plan.md',
     });
+  });
+
+  // The preview header shows an artifact relative to the workspace, so the
+  // root must be in the same form toNative gave the paths.
+  it.each([
+    ['a POSIX workspace', '/ws/proj'],
+    ['a Windows workspace', 'C:\\Proj'],
+    ['a Windows workspace in POSIX form', '/c/Proj'],
+    ['a root with a trailing separator', '/ws/proj/'],
+  ])('keeps the root so the header can show the path relative to %s', (_name, root) => {
+    const result = fromManualRequest(request({
+      context: { artifacts: [{ id: 'plan', path: '.whiphand/runs/r1/plan.md' }] },
+    }), root);
+    expect(displayPath((result.sources[0] as { path: string }).path, result.root)).toBe('.whiphand/runs/r1/plan.md');
+  });
+
+  it('has no root when none was given', () => {
+    expect(fromManualRequest(request()).root).toBeUndefined();
   });
 
   it('labels a Windows path by its basename too', () => {

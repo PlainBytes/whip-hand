@@ -227,7 +227,7 @@ export function ReviewOverlay({
       <EmptyState>Nothing was attached to this decision — read the instructions above.</EmptyState>
     ) : source.kind === 'artifact' ? (
       <FileSystemProvider fs={fs}>
-        <FilePreview path={source.path} onDirtyChange={() => {}} docContext={docContext} />
+        <FilePreview path={source.path} rootPath={request.root} onDirtyChange={() => {}} docContext={docContext} />
       </FileSystemProvider>
     ) : (
       /*

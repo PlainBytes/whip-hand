@@ -12,30 +12,15 @@ export function basename(path: string): string {
 }
 
 /**
- * Fluent "BorderActive" palette tokens. Both webLightTheme and webDarkTheme
- * define these with separately tuned values (Blue is #0078d4 light,
- * #5caae5 dark), so a dot painted with one stays legible against
- * --colorNeutralBackground1/2 in either theme.
- *
- * Red and Green are deliberately absent: StatusBadge and DoctorPage already
- * spend them on run status and adapter health, and a workspace dot must not
- * read as "this workspace failed". The muted neutrals (Anchor, Platinum,
- * Beige, Mink, Steel) are absent too — against --colorNeutralForeground3
- * they read as "disabled".
+ * The PlainBytes identity colours (`cat-1` … `cat-8` from @plainbytes/ui's
+ * tokens.css). They exist for exactly this, "which workspace", and are tuned
+ * per theme so a square painted with one stays legible on either surface.
+ * They are kept apart from the signal colours, so a workspace never reads as
+ * "this workspace failed".
  */
 const WORKSPACE_COLOR_VARS = [
-  '--colorPaletteBlueBorderActive',
-  '--colorPaletteRoyalBlueBorderActive',
-  '--colorPaletteCornflowerBorderActive',
-  '--colorPaletteTealBorderActive',
-  '--colorPaletteLightTealBorderActive',
-  '--colorPalettePurpleBorderActive',
-  '--colorPaletteGrapeBorderActive',
-  '--colorPaletteLilacBorderActive',
-  '--colorPaletteMagentaBorderActive',
-  '--colorPalettePinkBorderActive',
-  '--colorPaletteMarigoldBorderActive',
-  '--colorPalettePumpkinBorderActive',
+  '--cat-1', '--cat-2', '--cat-3', '--cat-4',
+  '--cat-5', '--cat-6', '--cat-7', '--cat-8',
 ] as const;
 
 /**

@@ -2,7 +2,8 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore } from '../state/store.ts';
 import { decodeBase64ToBytes, encodeToBase64 } from '../lib/base64.ts';
-import { createTerminal, TERMINAL_BACKGROUND, type TerminalHandle } from './xterm-runtime.ts';
+import { createTerminal, TERMINAL_BACKGROUND, terminalTheme, type TerminalHandle } from './xterm-runtime.ts';
+import { useDarkTheme } from '../lib/use-dark-theme.ts';
 import { matchesTerminalPassthrough } from '../lib/keymap/keymap.ts';
 import { useKeymap } from '../lib/keymap/use-keymap.ts';
 import { perfEnabled, perfMark } from '../lib/perf-probe.ts';
@@ -105,6 +106,12 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
 
   useImperativeHandle(ref, () => ({ focus: () => handleRef.current?.term.focus() }), []);
 
+  // The terminal follows the app's light or dark theme. Read through a ref at
+  // mount, and applied live below, so a theme change keeps the terminal.
+  const dark = useDarkTheme();
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
+
   // Read through a ref: the key handler is installed once per terminal, and a rebind must apply to it live.
   const keymap = useKeymap();
   const keymapRef = useRef(keymap);
@@ -124,7 +131,7 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
     const container = containerRef.current;
     if (!container) return;
 
-    const handle = createTerminal({ cols, rows });
+    const handle = createTerminal({ cols, rows, dark: darkRef.current });
     handle.term.open(container);
     if (sizingRef.current === 'fit') handle.fitAddon.fit();
     else adoptPtySize(handle, sizeProps.current.cols, sizeProps.current.rows);
@@ -173,6 +180,15 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
     // Report the size established by the first fit immediately, not debounced.
     if (sizingRef.current === 'fit') onResize(handle.term.cols, handle.term.rows);
 
+    // The bundled mono font can arrive after the terminal opened on its
+    // fallback; xterm measures again then, so the fit must be redone.
+    void handle.fontReady?.then(() => {
+      if (handleRef.current !== handle || sizingRef.current !== 'fit') return;
+      if (container.clientWidth === 0 || container.clientHeight === 0) return;
+      handle.fitAddon.fit();
+      onResize(handle.term.cols, handle.term.rows);
+    });
+
     return () => {
       dataSub.dispose();
       resizeObserver.disconnect();
@@ -188,6 +204,11 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
     // across a panel's lifetime in practice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId]);
+
+  useEffect(() => {
+    const handle = handleRef.current;
+    if (handle) handle.term.options.theme = terminalTheme(dark);
+  }, [dark]);
 
   // A live mode switch (rotation, a window dragged across the breakpoint)
   // keeps the terminal. Entering `fit` fits and reports once, as a mount does;
@@ -332,7 +353,6 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
         minWidth: 0,
         overflowX: follow ? 'auto' : 'hidden',
         background: TERMINAL_BACKGROUND,
-        borderRadius: 4,
       }}
     >
       {/* The padding lives on this frame, never on the element xterm opens
@@ -342,7 +362,6 @@ export const TerminalPanel = forwardRef<TerminalPanelHandle, TerminalPanelProps>
       <div
         data-testid="terminal-frame"
         style={{
-          borderRadius: 4,
           padding: 8,
           background: TERMINAL_BACKGROUND,
           height: '100%',

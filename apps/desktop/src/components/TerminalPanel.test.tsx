@@ -29,7 +29,11 @@ function baseJob(jobId: string, overrides: Partial<JobState> = {}): JobState {
   };
 }
 
-vi.mock('./xterm-runtime.ts', () => ({ createTerminal: vi.fn(), TERMINAL_BACKGROUND: '#1e1e1e' }));
+vi.mock('./xterm-runtime.ts', () => ({
+  createTerminal: vi.fn(),
+  terminalTheme: vi.fn((dark: boolean) => ({ background: dark ? 'dark' : 'light' })),
+  TERMINAL_BACKGROUND: 'var(--surface-sunken)',
+}));
 
 /**
  * Fake xterm Terminal/FitAddon: TerminalPanel talks to xterm-runtime.ts only
@@ -44,7 +48,7 @@ function makeFakeHandle() {
   const term = {
     get cols() { return cols; },
     get rows() { return rows; },
-    options: {} as { disableStdin?: boolean; windowsPty?: { backend: 'conpty'; buildNumber: number } },
+    options: {} as { disableStdin?: boolean; windowsPty?: { backend: 'conpty'; buildNumber: number }; theme?: unknown },
     open: vi.fn(),
     onData: vi.fn((cb: (data: string) => void) => {
       dataCb = cb;

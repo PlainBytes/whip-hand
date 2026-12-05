@@ -1569,9 +1569,10 @@ Three principles hold the desktop shell to the same guarantees as the CLI:
 **Workspace-scoped navigation.** The sidebar is organized by scope, since mixing the two
 was the actual confusion:
 
-- **Top** — the workspace switcher: colour dot, name, path. Pinned workspaces sort first;
-  Ctrl/Cmd+K opens a filter-as-you-type switcher. The colour is an FNV-1a hash of the
-  absolute path, so two workspaces named the same are still tellable apart.
+- **Top** — the workspace switcher: colour square, name, path. Pinned workspaces sort first;
+  Ctrl/Cmd+K opens a filter-as-you-type switcher. The colour is one of the PlainBytes
+  `cat-1` to `cat-8` identity colours, picked by an FNV-1a hash of the absolute path, so
+  two workspaces named the same are still tellable apart.
 - **Upper block** — pages that act on the open workspace: Runs, Workflows, Files, Settings.
   Disabled, not hidden, when no workspace is open.
 - **Lower block** — pages that outlive any workspace: Activity, Doctor, Preferences. These

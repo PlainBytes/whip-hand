@@ -1,7 +1,7 @@
 import { workspaceColorVar } from '../lib/workspace-identity.ts';
 
 /**
- * The workspace's colour chip. aria-hidden because the label beside it
+ * The workspace's colour chip: a square, as PlainBytes draws every mark. aria-hidden because the label beside it
  * already names the workspace, and a colour is not something a screen
  * reader can convey.
  *
@@ -15,7 +15,6 @@ export function WorkspaceDot({ path, identityKey, size = 16 }: { path: string; i
       style={{
         width: size,
         height: size,
-        borderRadius: '50%',
         background: `var(${workspaceColorVar(path, identityKey)})`,
         flexShrink: 0,
       }}

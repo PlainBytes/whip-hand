@@ -21,7 +21,7 @@ describe('workspaceColorVar', () => {
     // Pinned literals: an accidental reorder of the palette silently
     // rebrands every workspace, which a "returns some token" test misses.
     expect(workspaceColorVar('/home/u/proj')).toBe(workspaceColorVar('/home/u/proj'));
-    expect(workspaceColorVar('/home/u/proj')).toMatchInlineSnapshot(`"--colorPalettePinkBorderActive"`);
+    expect(workspaceColorVar('/home/u/proj')).toMatchInlineSnapshot(`"--cat-6"`);
   });
 
   it('follows the identity key, so one workspace is one colour however it was spelled', () => {
@@ -38,7 +38,7 @@ describe('workspaceColorVar', () => {
 
   it('always names a palette custom property', () => {
     for (const p of ['/a', '/b/c', '/x/y/z', '', 'relative/path']) {
-      expect(workspaceColorVar(p)).toMatch(/^--colorPalette[A-Za-z]+BorderActive$/);
+      expect(workspaceColorVar(p)).toMatch(/^--cat-[1-8]$/);
     }
   });
 });

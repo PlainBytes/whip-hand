@@ -102,7 +102,7 @@ function CloseButton({ label, onClose }: { label: string; onClose: () => void })
         // The Tab underneath would otherwise select itself on the same click.
         onClick={event => { event.stopPropagation(); onClose(); }}
         onDoubleClick={event => event.stopPropagation()}
-        style={{ display: 'inline-flex', padding: 2, borderRadius: 4, cursor: 'pointer' }}
+        style={{ display: 'inline-flex', padding: 2, cursor: 'pointer' }}
       >
         <Dismiss12Regular />
       </span>

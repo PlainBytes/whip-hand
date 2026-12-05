@@ -131,7 +131,7 @@ export function DiffFileList({
                   aria-hidden="true"
                   data-testid={`diff-file-commented-${file.path}`}
                   style={{
-                    width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
+                    width: 6, height: 6, flexShrink: 0,
                     background: 'var(--colorBrandBackground)',
                   }}
                 />

@@ -173,7 +173,6 @@ export function StepPill({
             extraKeys?.forEach(key => nodeRef?.(key, el));
           }}
           style={{
-            borderRadius: 12,
             // The ring always carries the *status* colour — a focused failed
             // step has to stay red — so focus is marked by weight instead: a
             // thicker ring, bold text, filled back.

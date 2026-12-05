@@ -297,7 +297,7 @@ export function WorkflowSettingsCard({
   return (
     <div
       data-testid="workflow-settings-card"
-      style={{ border: '1px solid var(--colorNeutralStroke2)', borderRadius: 4 }}
+      style={{ border: '1px solid var(--colorNeutralStroke2)' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', flexWrap: 'wrap' }}>
         <Button

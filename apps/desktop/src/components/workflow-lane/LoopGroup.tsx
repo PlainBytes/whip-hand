@@ -43,7 +43,7 @@ export function LoopGroup({
         data-testid={`loop-disabled-${loop.id}`}
         style={{
           display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px',
-          border: '1px dashed var(--colorNeutralStroke2)', borderRadius: 8, opacity: 0.55,
+          border: '1px dashed var(--colorNeutralStroke2)', opacity: 0.55,
         }}
       >
         <Text size={100} style={{ color: 'var(--colorNeutralForeground3)' }}>{ordinal}</Text>
@@ -60,7 +60,6 @@ export function LoopGroup({
       style={{
         position: 'relative',
         border: '1px dashed var(--colorNeutralStroke2)',
-        borderRadius: 10,
         background: NEST_BACKGROUND[nestLevel % NEST_BACKGROUND.length],
         padding: '18px 14px 16px',
         margin: '10px 0 4px',
@@ -73,7 +72,7 @@ export function LoopGroup({
         data-testid={`loop-label-${loop.id}`}
         style={{
           position: 'absolute', top: -11, left: 10,
-          background: 'var(--colorNeutralBackground1)', borderRadius: 4, padding: '0 6px',
+          background: 'var(--colorNeutralBackground1)', padding: '0 6px',
           display: 'flex', alignItems: 'center', gap: 4,
         }}
       >

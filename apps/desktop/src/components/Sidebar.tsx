@@ -51,7 +51,7 @@ function RemoteAccessIndicator({ collapsed }: { collapsed: boolean }) {
           <span
             aria-hidden
             style={{
-              width: 8, height: 8, borderRadius: '50%',
+              width: 8, height: 8,
               background: 'var(--colorPaletteGreenForeground1)', flexShrink: 0,
             }}
           />
@@ -175,7 +175,7 @@ function NavItem({ def, selected, disabled, collapsed, badge, badgeUrgent, onSel
           aria-hidden
           style={{
             position: 'absolute', left: 0, top: 4, bottom: 4, width: 2,
-            borderRadius: 1, background: 'var(--colorBrandForeground1)',
+            background: 'var(--colorBrandForeground1)',
           }}
         />
       )}

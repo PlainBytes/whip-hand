@@ -12,5 +12,4 @@
 export const RECESSED_SURFACE = {
   background: 'var(--colorNeutralBackground3)',
   padding: 8,
-  borderRadius: 4,
 } as const;

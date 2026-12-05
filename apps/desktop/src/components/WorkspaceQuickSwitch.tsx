@@ -98,7 +98,6 @@ export function WorkspaceQuickSwitch({ onClose }: WorkspaceQuickSwitchProps) {
                         display: 'flex',
                         alignItems: 'center',
                         gap: 4,
-                        borderRadius: 4,
                         background: index === activeIndex ? 'var(--colorNeutralBackground2)' : undefined,
                       }}
                     >

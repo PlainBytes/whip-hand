@@ -262,7 +262,6 @@ export function ResizablePane({
         <div
           style={{
             ...(vertical ? { height: 2, width: '100%' } : { width: 2, height: '100%' }),
-            borderRadius: 1,
             background: lit ? 'var(--colorNeutralStroke1Hover)' : 'transparent',
           }}
         />

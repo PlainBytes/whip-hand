@@ -517,7 +517,7 @@ export function WorkflowEditor({
       >
         {blocked && (
           <span style={{
-            position: 'absolute', right: 0, top: 2, padding: '0 6px', borderRadius: 4, fontSize: 12,
+            position: 'absolute', right: 0, top: 2, padding: '0 6px', fontSize: 12,
             background: 'var(--colorPaletteRedBackground1)', color: 'var(--colorPaletteRedForeground1)',
             border: `1px solid ${color}`, whiteSpace: 'nowrap', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis',
           }}>
@@ -757,7 +757,7 @@ export function WorkflowEditor({
               <div
                 data-testid="drag-overlay"
                 style={{
-                  border: '1px solid var(--colorBrandStroke1)', borderRadius: 4, padding: '6px 10px',
+                  border: '1px solid var(--colorBrandStroke1)', padding: '6px 10px',
                   background: 'var(--colorNeutralBackground1)', boxShadow: 'var(--shadow16)', cursor: 'grabbing',
                 }}
               >

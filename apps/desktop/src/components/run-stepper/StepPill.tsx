@@ -6,40 +6,33 @@ import {
   PopoverTrigger,
   Text,
 } from '@fluentui/react-components';
-import {
-  CheckmarkFilled,
-  CircleRegular,
-  DismissFilled,
-  WarningFilled,
-} from '@fluentui/react-icons';
 import type { StepState } from '../../state/store.ts';
 import { AttentionBadge } from '../AttentionBadge.tsx';
 import { GENERATING_ARTIFACT_LABEL, isGeneratingArtifact } from '../../lib/step-phase.ts';
-import { STATUS_BADGE_SIZE, STATUS_GLYPH_PX, STATUS_SPINNER_SIZE } from '../../lib/status-style.ts';
 import type { LeafNode } from '../../lib/run-tree.ts';
 import { metaLine, progressSummary, stepDuration, stepStatusColor } from './step-facts.ts';
 import type { StepAwaiting } from './types.ts';
-import { PbSpinner } from '../PbSpinner.tsx';
+import { StatusMark } from '../StatusMark.tsx';
 
 export function StepStatusIcon({ status }: { status: StepState['status'] }) {
   switch (status) {
     case 'done':
-      return <Badge appearance="filled" shape="circular" color="success" size={STATUS_BADGE_SIZE} icon={<CheckmarkFilled />} />;
+      return <StatusMark tone="ok" aria-label="Done" />;
     case 'failed':
-      return <Badge appearance="filled" shape="circular" color="danger" size={STATUS_BADGE_SIZE} icon={<DismissFilled />} />;
+      return <StatusMark tone="fail" aria-label="Failed" />;
     case 'running':
-      return <PbSpinner size={STATUS_SPINNER_SIZE} aria-label="Running" />;
+      return <StatusMark tone="running" aria-label="Running" />;
     case 'interrupted':
       // Never a spinner: this step is over, it just never got to say how it
       // ended. A spinner here is what made abandoned runs look alive forever.
-      return <Badge appearance="filled" shape="circular" color="severe" size={STATUS_BADGE_SIZE} icon={<WarningFilled />} />;
+      return <StatusMark tone="interrupted" aria-label="Interrupted" />;
     case 'disabled':
-      // No icon at all — a disabled step never ran, which is not the same
-      // fact a hollow 'pending' circle tells: pending means "not yet",
+      // No mark at all — a disabled step never ran, which is not the same
+      // fact a hollow 'pending' mark tells: pending means "not yet",
       // disabled means "never".
       return null;
     default:
-      return <CircleRegular fontSize={STATUS_GLYPH_PX} style={{ color: 'var(--colorNeutralForeground3)' }} />;
+      return <StatusMark tone="pending" aria-label="Pending" />;
   }
 }
 

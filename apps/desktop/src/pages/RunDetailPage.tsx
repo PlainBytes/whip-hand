@@ -38,7 +38,7 @@ import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore, executionKey, type JobState, type StepState } from '../state/store.ts';
 import type { RunDetail as RunDetailResult } from '../agent/client.ts';
 import { summarizeEvent, parseLogLine, type LogRow } from '../shared/log-rows.ts';
-import { AttentionBadge } from '../components/AttentionBadge.tsx';
+import { StatusMark } from '../components/StatusMark.tsx';
 import { DangerButton } from '../components/DangerButton.tsx';
 import { OpenInEditorButton } from '../components/OpenInEditorButton.tsx';
 import { WorktreeInfoButton } from '../components/WorktreeInfoButton.tsx';
@@ -1751,17 +1751,18 @@ export function RunDetailPage({
         style={{ flexShrink: 0 }}
       >
         <Tab value="terminal">
-          Terminal
-          {/* Where the attention actually is. A badge, not a character spliced
-              into the label: the Artifacts tab beside it already carries a
-              CounterBadge, and a bullet in a string has no accessible name. */}
+          {/* Where the attention actually is: an amber mark before the label,
+              as PlainBytes document tabs carry their status, named so a
+              reader hears it (a bullet in a string would have no name). */}
           {job?.awaiting && job.awaiting.stepId === job.ptyStepId && (
-            <AttentionBadge
-              compact
-              label={AWAIT_LABEL[job.awaiting.reason]}
+            <StatusMark
+              tone="wait"
+              aria-label={AWAIT_LABEL[job.awaiting.reason]}
               data-testid="tab-awaiting"
+              style={{ marginInlineEnd: 6 }}
             />
           )}
+          Terminal
         </Tab>
         <Tab value="artifacts">
           Artifacts

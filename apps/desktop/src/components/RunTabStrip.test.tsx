@@ -84,10 +84,10 @@ describe('RunTabStrip', () => {
     seed([tab('r1', { jobId: 'j1' })], 'r1');
     useAppStore.setState({ jobs: { j1: job('j1', { runId: 'r1', pendingManual: {} as never }) } });
     renderStrip();
-    // The waiting glyph is a badge; a finished, clean run shows none.
-    expect(document.querySelector('.fui-Badge')).not.toBeNull();
+    // Waiting is an amber square; a finished, clean run shows no mark.
+    expect(document.querySelector('.pb-status.is-wait')).not.toBeNull();
     act(() => useAppStore.setState({ jobs: { j1: job('j1', { runId: 'r1', finished: true }) } }));
-    expect(document.querySelector('.fui-Badge')).toBeNull();
+    expect(document.querySelector('.pb-status')).toBeNull();
   });
 
   it('italicises only the preview tab\'s title', () => {

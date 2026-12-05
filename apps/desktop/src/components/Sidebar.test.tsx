@@ -529,28 +529,18 @@ describe('Sidebar', () => {
   });
 
   describe('RunStatusIcon', () => {
-    it('renders a spinner for running, a yellow pause badge for waiting, and a red badge for failed', () => {
+    it('renders a spinner for running, an amber square for waiting, and a red square for failed', () => {
       // `failed` is unreachable from the live sidebar list today (see OngoingRuns.tsx),
       // so this is the only place its branch gets exercised.
-      const { rerender } = render(<RunStatusIcon status="running" />);
-      expect(screen.getByRole('img', { name: 'Running' })).toBeInTheDocument();
+      const { rerender, container } = render(<RunStatusIcon status="running" />);
+      expect(screen.getByRole('img', { name: 'Running' })).toHaveClass('is-running');
+      expect(container.querySelector('svg.pb-spin-hex')).not.toBeNull();
 
-      // Waiting and failed are real filled badges at the shared 24px status
-      // size — the fill and the pause/dismiss symbol inside it come from the
-      // badge itself, so they can't drift apart the way hand-coloured icons
-      // used to.
       rerender(<RunStatusIcon status="waiting" />);
-      const waiting = document.querySelector('.fui-Badge') as HTMLElement;
-      expect(waiting).not.toBeNull();
-      expect(hasInjectedStyle(waiting, 'background-color', 'var(--colorPaletteYellowBackground3)')).toBe(true);
-      expect(hasInjectedStyle(waiting, 'color', 'var(--colorNeutralForeground1Static)')).toBe(true);
-      expect(hasInjectedStyle(waiting, 'height', '24px')).toBe(true);
+      expect(screen.getByRole('img', { name: 'Waiting on you' })).toHaveClass('pb-status', 'is-wait');
 
       rerender(<RunStatusIcon status="failed" />);
-      const failed = document.querySelector('.fui-Badge') as HTMLElement;
-      expect(failed).not.toBeNull();
-      expect(hasInjectedStyle(failed, 'background-color', 'var(--colorPaletteRedBackground3)')).toBe(true);
-      expect(hasInjectedStyle(failed, 'height', '24px')).toBe(true);
+      expect(screen.getByRole('img', { name: 'Failed' })).toHaveClass('pb-status', 'is-fail');
     });
   });
 });

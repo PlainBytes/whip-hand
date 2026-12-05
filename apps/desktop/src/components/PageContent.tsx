@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
-import { Text} from '@fluentui/react-components';
+import { Text } from '@fluentui/react-components';
 import { useAppStore } from '../state/store.ts';
 import { useCapabilities } from '../capabilities.tsx';
 import { requiresWorkspace, type PageId } from '../nav.ts';

@@ -117,7 +117,7 @@ describe('ActivityPage', () => {
       { runId: 'r-b', runDir: '/other/.whiphand/runs/r-b', status: 'running', startedAt: '2026-01-01T00:00:00Z', workspace: '/dev/other' },
     ]);
 
-    expect(await screen.findByText('waiting')).toBeInTheDocument();
+    expect(await screen.findByText('waiting on you')).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Text, Tooltip} from '@fluentui/react-components';
+import { Button, Text, Tooltip } from '@fluentui/react-components';
 import { Open16Regular, Open20Regular } from '@fluentui/react-icons';
 import { useCapabilities } from '../capabilities.tsx';
 import { useAppStore } from '../state/store.ts';

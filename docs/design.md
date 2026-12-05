@@ -1673,6 +1673,11 @@ source of truth for how the app looks; this section records only how Whiphand wi
   running (a step, a run, a busy button, a loading pane), the rhombi for connecting. It
   always has a word beside it or in its accessible name, and a busy button says what it is
   doing ("Deleting", "Saving").
+- A status is a square mark and a word (`StatusWord`, `StatusBadge`): filled for an
+  outcome, hollow for interrupted, cancelled and pending, the hexagon spinner for running.
+  A mark stands alone (`StatusMark`) only on a control whose name or caption already says
+  the state, such as a run tab, a sidebar row or a step tile. "Waiting on you" is amber
+  and may repeat; never circles, never magenta.
 - Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
   `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
 - One deliberate exception: the System, Light and Dark preference stays. The rules say the

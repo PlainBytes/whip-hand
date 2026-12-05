@@ -1,23 +1,25 @@
-import { Badge } from '@fluentui/react-components';
-import { WAITING_BADGE_COLOR } from '../lib/status-style.ts';
+import { StatusWord, type StatusTone } from './StatusMark.tsx';
 
-const STATUS_COLOR: Record<string, 'brand' | 'success' | 'danger' | 'warning' | 'subtle'> = {
-  running: 'brand',
-  succeeded: 'success',
-  failed: 'danger',
-  cancelled: 'subtle',
-  interrupted: 'warning',
+const STATUS_TONE: Record<string, StatusTone> = {
+  running: 'running',
+  succeeded: 'ok',
+  failed: 'fail',
+  cancelled: 'cancelled',
+  interrupted: 'interrupted',
   // Not a run status on disk: the runs list substitutes it for a live run
   // whose session is blocked on the human.
-  waiting: WAITING_BADGE_COLOR,
-  unknown: 'subtle',
+  waiting: 'wait',
+  unknown: 'unknown',
 };
 
-/** Shared run/job status pill: consistent colors for RunsPage and RunDetailPage. */
+/** The word a status reads as; only `waiting` differs from its key. */
+const STATUS_WORD: Record<string, string> = { waiting: 'waiting on you' };
+
+/** A run or job status as a mark and its word, the same in RunsPage and RunDetailPage. */
 export function StatusBadge({ status }: { status: string }) {
   return (
-    <Badge appearance="filled" color={STATUS_COLOR[status] ?? 'subtle'}>
-      {status}
-    </Badge>
+    <StatusWord tone={STATUS_TONE[status] ?? 'unknown'}>
+      {STATUS_WORD[status] ?? status}
+    </StatusWord>
   );
 }

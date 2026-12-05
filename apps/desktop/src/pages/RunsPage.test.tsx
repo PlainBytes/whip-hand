@@ -140,7 +140,7 @@ describe('RunsPage', () => {
       { runId: 'r2', runDir: '/ws/.whiphand/runs/r2', status: 'running', workflow: 'demo', startedAt: '2026-01-01T00:00:00Z' },
     ]);
 
-    expect(await screen.findByText('waiting')).toBeInTheDocument();
+    expect(await screen.findByText('waiting on you')).toBeInTheDocument();
     expect(screen.getByText('running')).toBeInTheDocument();
   });
 

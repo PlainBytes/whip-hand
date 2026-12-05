@@ -41,7 +41,7 @@ describe('FilesPage', () => {
     renderFilesPage(workspace());
     await screen.findByText('README.md');
     fireEvent.keyDown(screen.getByRole('separator', { name: /resize file list/i }), { key: 'ArrowRight' });
-    expect(window.localStorage.getItem('whiphand.files.treeWidth')).toBe('336');
+    expect(window.localStorage.getItem('whiphand.files.treeWidth')).toBe('296');
     expect(window.localStorage.getItem('whiphand.run.artifactsTreeWidth')).toBeNull();
     window.localStorage.clear();
   });

@@ -5,24 +5,38 @@
 import { useSyncExternalStore } from 'react';
 
 export const NARROW_MAX_WIDTH = 720;
-const QUERY = `(max-width: ${NARROW_MAX_WIDTH}px)`;
+/** Where a split view stops splitting (the PlainBytes SplitView rule). */
+export const SPLIT_NARROW_MAX_WIDTH = 600;
+
+const query = (maxWidth: number) => `(max-width: ${maxWidth}px)`;
 
 /** jsdom (vitest) doesn't implement matchMedia, so there it is never narrow. */
 function supported(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function';
 }
 
-function subscribe(onChange: () => void): () => void {
-  if (!supported()) return () => {};
-  const mql = window.matchMedia(QUERY);
-  mql.addEventListener('change', onChange);
-  return () => mql.removeEventListener('change', onChange);
+function subscriber(maxWidth: number) {
+  return (onChange: () => void): (() => void) => {
+    if (!supported()) return () => {};
+    const mql = window.matchMedia(query(maxWidth));
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  };
 }
 
-function getSnapshot(): boolean {
-  return supported() && window.matchMedia(QUERY).matches;
+function snapshot(maxWidth: number) {
+  return (): boolean => supported() && window.matchMedia(query(maxWidth)).matches;
 }
 
-export function useNarrowLayout(): boolean {
-  return useSyncExternalStore(subscribe, getSnapshot, () => false);
+const subscribers = new Map<number, ReturnType<typeof subscriber>>();
+const snapshots = new Map<number, ReturnType<typeof snapshot>>();
+
+/** True at or below `maxWidth` (default: the app-wide phone layout). */
+export function useNarrowLayout(maxWidth: number = NARROW_MAX_WIDTH): boolean {
+  // Stable per width, so useSyncExternalStore does not resubscribe each render.
+  if (!subscribers.has(maxWidth)) {
+    subscribers.set(maxWidth, subscriber(maxWidth));
+    snapshots.set(maxWidth, snapshot(maxWidth));
+  }
+  return useSyncExternalStore(subscribers.get(maxWidth)!, snapshots.get(maxWidth)!, () => false);
 }

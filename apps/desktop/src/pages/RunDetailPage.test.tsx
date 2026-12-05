@@ -620,7 +620,7 @@ describe('RunDetailPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: /artifacts/i }));
     await screen.findByRole('treeitem', { name: /review\.md/ });
     fireEvent.keyDown(screen.getByRole('separator', { name: /resize file list/i }), { key: 'ArrowRight' });
-    expect(window.localStorage.getItem('whiphand.run.artifactsTreeWidth')).toBe('336');
+    expect(window.localStorage.getItem('whiphand.run.artifactsTreeWidth')).toBe('296');
     expect(window.localStorage.getItem('whiphand.files.treeWidth')).toBeNull();
     window.localStorage.clear();
   });

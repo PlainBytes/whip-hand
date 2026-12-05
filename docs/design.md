@@ -1643,6 +1643,23 @@ Reference order is not checked when a step moves. A move that leaves an `inputs:
 pointing at a later step is still reported at Save by the agent's validator, like any
 other broken reference.
 
+### Visual style
+
+The desktop and web app follow the PlainBytes design system, published as
+[`@plainbytes/ui`](https://plainbytes.github.io/PlainBytes.Ui/). Its `rules/apps.md` is the
+source of truth for how the app looks; this section records only how Whiphand wires it in.
+
+- `index.css` loads the package's fonts, tokens and `pb-*` rules, and `<body>` carries
+  `pb pb-app`. The fonts ship in the bundle; nothing is fetched at runtime.
+- Fluent stays. `src/lib/pb-theme.ts` builds the light and dark Fluent themes from the tokens
+  (brand ramp, surfaces, signals, square corners, no shadows, Archivo and JetBrains Mono), so
+  components written against Fluent's tokens pick the style up without change.
+- Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
+  `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
+- One deliberate exception: the System, Light and Dark preference stays. The rules say the
+  theme follows the system with no toggle; Whiphand keeps the preference and mirrors it to
+  `data-theme` on `<html>`, which the token CSS honours.
+
 ## Out of scope
 
 DAG or parallel steps, `codex`/`gemini` adapters, per-step git worktree isolation, merging a run's branch back, and

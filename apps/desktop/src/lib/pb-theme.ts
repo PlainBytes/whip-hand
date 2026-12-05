@@ -14,7 +14,7 @@ import {
   type BrandVariants,
   type Theme,
 } from '@fluentui/react-components';
-import { brandRamp, tokens, type ColorName } from '@plainbytes/ui/tokens';
+import { brandRamp, tokens, type ColorName, type SizeName } from '@plainbytes/ui/tokens';
 
 type Mode = 'light' | 'dark';
 
@@ -51,13 +51,32 @@ function palette(theme: Theme, name: string, signal: ColorName, tint: ColorName,
   return out as Partial<Theme>;
 }
 
+function size(name: SizeName): string {
+  return tokens.size[name];
+}
+
 function build(mode: Mode): Theme {
   const base = mode === 'light' ? createLightTheme(BRAND) : createDarkTheme(BRAND);
   const c = (name: ColorName) => color(name, mode);
+  const overlay = tokens.shadow['shadow-overlay'][mode];
   return {
     ...base,
-    ...allWithPrefix(base, 'borderRadius', '0'),
+    // Corners come from the PlainBytes radius scale. Fluent's steps above
+    // XLarge cap at radius-l, and "circular" (pills, round avatars) drops to
+    // radius-m: no pills or circles.
+    ...allWithPrefix(base, 'borderRadius', size('radius-l')),
+    borderRadiusNone: size('radius-0'),
+    borderRadiusSmall: size('radius-s'),
+    borderRadiusMedium: size('radius-m'),
+    borderRadiusLarge: size('radius-l'),
+    borderRadiusXLarge: size('radius-l'),
+    borderRadiusCircular: size('radius-m'),
+    // Only what floats casts a shadow: shadow16 (menus, popovers, tooltips),
+    // shadow28 and shadow64 (dialogs). Every other shadow goes.
     ...allWithPrefix(base, 'shadow', 'none'),
+    shadow16: overlay,
+    shadow28: overlay,
+    shadow64: overlay,
     ...palette(base, 'Green', 'signal-ok', 'signal-ok-tint', mode),
     ...palette(base, 'Red', 'signal-fail', 'signal-fail-tint', mode),
     ...palette(base, 'Yellow', 'signal-wait', 'signal-wait-tint', mode),
@@ -70,15 +89,12 @@ function build(mode: Mode): Theme {
     colorNeutralForeground1: c('ink'),
     colorNeutralForeground2: c('ink-muted'),
     colorNeutralForeground3: c('ink-muted'),
-    // Hover and selection: Fluent's own greys look muddy on the PlainBytes
-    // surfaces, so hover sinks to surface-sunken and selection takes the
-    // indigo tint.
-    colorNeutralBackground1Hover: c('surface-sunken'),
-    colorNeutralBackground1Pressed: c('indigo-tint'),
-    colorNeutralBackground1Selected: c('indigo-tint'),
-    colorSubtleBackgroundHover: c('surface-sunken'),
-    colorSubtleBackgroundPressed: c('indigo-tint'),
-    colorSubtleBackgroundSelected: c('indigo-tint'),
+    colorNeutralBackground1Hover: c('surface-hover'),
+    colorNeutralBackground1Pressed: c('surface-selected'),
+    colorNeutralBackground1Selected: c('surface-selected'),
+    colorSubtleBackgroundHover: c('surface-hover'),
+    colorSubtleBackgroundPressed: c('surface-selected'),
+    colorSubtleBackgroundSelected: c('surface-selected'),
 
     colorNeutralStroke1: c('line-strong'),
     colorNeutralStroke2: c('line'),

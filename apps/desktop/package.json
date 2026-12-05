@@ -16,7 +16,7 @@
     "@dnd-kit/utilities": "3.2.2",
     "@fluentui/react-components": "^9.75.3",
     "@fluentui/react-icons": "^2.0.347",
-    "@plainbytes/ui": "^0.1.2",
+    "@plainbytes/ui": "^0.2.0",
     "@tanstack/react-virtual": "^3.14.28",
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-dialog": "^2.8.4",

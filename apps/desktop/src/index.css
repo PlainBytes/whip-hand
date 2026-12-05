@@ -33,3 +33,14 @@ body {
      right theme shows before React mounts. */
 }
 
+
+/* What floats sits on surface-raised (rules/apps.md). Fluent paints these
+   surfaces with colorNeutralBackground1, which is plain `surface` and must
+   stay so for the panes, so they are raised here by their static classes.
+   The `.pb` ancestor (<body>, where Fluent portals land) outranks Griffel's
+   single-class rules, which are injected after this sheet. */
+.pb .fui-MenuPopover,
+.pb .fui-PopoverSurface,
+.pb .fui-DialogSurface {
+  background-color: var(--surface-raised);
+}

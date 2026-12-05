@@ -10,16 +10,23 @@ const THEMES = [
 describe.each(THEMES)('the PlainBytes %s theme', (mode, theme) => {
   const entries = Object.entries(theme) as [string, string][];
 
-  it('has square corners everywhere', () => {
+  it('takes its corners from the PlainBytes radius scale, with no pills', () => {
+    const scale = ['radius-0', 'radius-s', 'radius-m', 'radius-l'].map(name => tokens.size[name as 'radius-0']);
     const radii = entries.filter(([key]) => key.startsWith('borderRadius'));
     expect(radii.length).toBeGreaterThan(5);
-    for (const [key, value] of radii) expect({ key, value }).toEqual({ key, value: '0' });
+    for (const [key, value] of radii) expect(scale, key).toContain(value);
+    expect(theme.borderRadiusMedium).toBe(tokens.size['radius-m']);
+    expect(theme.borderRadiusCircular).toBe(tokens.size['radius-m']);
   });
 
-  it('has no shadows', () => {
+  it('casts a shadow only under what floats', () => {
+    const overlay = tokens.shadow['shadow-overlay'][mode];
+    const floating = ['shadow16', 'shadow28', 'shadow64'];
     const shadows = entries.filter(([key]) => key.startsWith('shadow'));
     expect(shadows.length).toBeGreaterThan(5);
-    for (const [key, value] of shadows) expect({ key, value }).toEqual({ key, value: 'none' });
+    for (const [key, value] of shadows) {
+      expect({ key, value }).toEqual({ key, value: floating.includes(key) ? overlay : 'none' });
+    }
   });
 
   it('uses indigo as the brand colour and for focus', () => {
@@ -37,8 +44,10 @@ describe.each(THEMES)('the PlainBytes %s theme', (mode, theme) => {
   });
 
   it('marks hover and selection with the PlainBytes grounds', () => {
-    expect(theme.colorSubtleBackgroundHover).toBe(tokens.color['surface-sunken'][mode]);
-    expect(theme.colorSubtleBackgroundSelected).toBe(tokens.color['indigo-tint'][mode]);
+    expect(theme.colorSubtleBackgroundHover).toBe(tokens.color['surface-hover'][mode]);
+    expect(theme.colorNeutralBackground1Hover).toBe(tokens.color['surface-hover'][mode]);
+    expect(theme.colorSubtleBackgroundSelected).toBe(tokens.color['surface-selected'][mode]);
+    expect(theme.colorNeutralBackground1Selected).toBe(tokens.color['surface-selected'][mode]);
   });
 
   it('maps the status palettes onto the signals', () => {

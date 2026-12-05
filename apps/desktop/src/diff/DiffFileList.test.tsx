@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { DiffFileList } from './DiffFileList.tsx';
 import type { DiffFileEntry } from './types.ts';
 
@@ -44,5 +44,21 @@ describe('DiffFileList', () => {
     expect(screen.getByTestId('diff-file-src/new.ts')).toHaveAccessibleName(/added, commented/);
     expect(screen.getByTestId('diff-file-src/gone.ts')).toHaveAccessibleName(/deleted/);
     expect(screen.getByTestId('diff-file-src/gone.ts')).not.toHaveAccessibleName(/commented/);
+  });
+
+  it('is one tab stop that moves with the arrow keys and opens with Enter', () => {
+    const onSelect = vi.fn();
+    const files = [entry({ path: 'a.ts' }), entry({ path: 'b.ts' }), entry({ path: 'c.ts' })];
+    render(<DiffFileList files={files} selectedPath="b.ts" onSelect={onSelect} />);
+    const rows = screen.getAllByRole('option');
+    expect(rows.map(row => row.tabIndex)).toEqual([-1, 0, -1]);
+    rows[1].focus();
+    fireEvent.keyDown(rows[1], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(rows[2]);
+    expect(rows[2].tabIndex).toBe(0);
+    fireEvent.keyDown(rows[2], { key: 'Home' });
+    expect(document.activeElement).toBe(rows[0]);
+    fireEvent.keyDown(rows[0], { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledWith('a.ts');
   });
 });

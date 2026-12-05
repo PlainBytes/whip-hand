@@ -42,8 +42,7 @@ import { DiffFileList } from '../diff/DiffFileList.tsx';
 import { DiffFileView } from '../diff/DiffFileView.tsx';
 import type { WorkingDiff } from '../diff/types.ts';
 import { DIFF_SOURCE_ID, type ReviewRequest } from './model.ts';
-import { RECESSED_SURFACE } from '../components/recessed-surface.ts';
-import { TreePreviewSplit } from '../components/TreePreviewSplit.tsx';
+import { SplitView } from '../components/SplitView.tsx';
 import { PaneHeader } from '../components/PaneHeader.tsx';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { FileComment, ManualChoice } from '../shared/types.ts';
@@ -128,60 +127,44 @@ export function ReviewOverlay({
 
   const railContent = (
     <>
-    <Text
-      size={200}
-      weight="semibold"
-      style={{ display: 'block', padding: '8px 8px 4px', color: 'var(--colorNeutralForeground3)' }}
-    >
-      TO REVIEW
-    </Text>
-    {request.sources.map(entry => (
-      <div
-        key={entry.id}
-        role="button"
-        tabIndex={0}
-        data-testid={`review-source-${entry.id}`}
-        aria-pressed={entry.id === sourceId}
-        onClick={() => chooseSource(entry)}
-        onKeyDown={event => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            chooseSource(entry);
-          }
-        }}
-        style={{
-          display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
-          padding: '4px 8px',
-          background: entry.id === sourceId ? 'var(--colorNeutralBackground1Selected)' : undefined,
-        }}
-      >
-        <Text size={200}>{entry.label}</Text>
-        {entry.kind === 'diff' && diff !== null && (
-          <Text size={100} style={{ marginLeft: 'auto', color: 'var(--colorNeutralForeground3)' }}>
-            {diff.files.length}
-          </Text>
+      <PaneHeader title="To review" />
+      <div className="pb-pane__scroll">
+        <div className="pb-tree" style={{ paddingBottom: 0 }}>
+          {request.sources.map(entry => (
+            <div
+              key={entry.id}
+              role="button"
+              tabIndex={0}
+              data-testid={`review-source-${entry.id}`}
+              aria-pressed={entry.id === sourceId}
+              className="pb-tree__row"
+              onClick={() => chooseSource(entry)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  chooseSource(entry);
+                }
+              }}
+              style={entry.id === sourceId ? { background: 'var(--surface-selected)' } : undefined}
+            >
+              <span className="pb-tree__name">{entry.label}</span>
+              {entry.kind === 'diff' && diff !== null && (
+                <span className="pb-tree__meta">{diff.files.length}</span>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {source?.kind === 'diff' && diff !== null && (
+          <DiffFileList
+            files={files}
+            selectedPath={activeFile?.path ?? null}
+            onSelect={chooseFile}
+            filesTruncated={diff.filesTruncated}
+            commentedPaths={commentedPaths}
+          />
         )}
       </div>
-    ))}
-
-    {source?.kind === 'diff' && diff !== null && (
-      <div>
-        <Text
-          size={200}
-          weight="semibold"
-          style={{ display: 'block', padding: '8px 8px 4px', color: 'var(--colorNeutralForeground3)' }}
-        >
-          FILES
-        </Text>
-        <DiffFileList
-          files={files}
-          selectedPath={activeFile?.path ?? null}
-          onSelect={chooseFile}
-          filesTruncated={diff.filesTruncated}
-          commentedPaths={commentedPaths}
-        />
-      </div>
-    )}
     </>
   );
   const refresh = (
@@ -297,29 +280,15 @@ export function ReviewOverlay({
         )}
       </div>
 
-      {narrow ? (
-        <TreePreviewSplit
-          tree={railContent}
-          preview={mainContent}
-          hasSelection={detailOpen}
-          onBack={() => setDetailOpen(false)}
-          storageKey="review-overlay-rail"
-        />
-      ) : (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
-          <div style={{ width: RAIL_WIDTH, flexShrink: 0, minHeight: 0, overflow: 'auto' }}>
-            {railContent}
-          </div>
-          <div
-            style={{
-              ...RECESSED_SURFACE,
-              flex: 1, minWidth: 0, minHeight: 0, display: 'flex', overflow: 'hidden',
-            }}
-          >
-            {mainContent}
-          </div>
-        </div>
-      )}
+      <SplitView
+        side={railContent}
+        main={mainContent}
+        storageKey="whiphand.review.railWidth"
+        defaultSize={RAIL_WIDTH}
+        label="Resize review list"
+        showMain={detailOpen}
+        onBack={() => setDetailOpen(false)}
+      />
 
       <DecisionBar request={request} fileComments={fileComments} onResolve={onResolve} narrow={narrow} />
     </div>

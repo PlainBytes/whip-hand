@@ -34,17 +34,19 @@ export interface SplitViewProps {
   onBack: () => void;
   /** Narrow only: the back button's label, after the arrow. */
   backLabel?: string;
+  /** Narrow only: the back button's accessible name, when "Back to <label>" doesn't read well. */
+  backName?: string;
   'data-testid'?: string;
 }
 
 const FILL = { flex: 1, width: '100%', minWidth: 0, minHeight: 0 } as const;
 
 export function SplitView({
-  side, main, storageKey, defaultSize = 280, label, showMain, onBack, backLabel = 'Files',
+  side, main, storageKey, defaultSize = 280, label, showMain, onBack, backLabel = 'Files', backName,
   'data-testid': testId,
 }: SplitViewProps) {
   const narrow = useNarrowLayout(SPLIT_NARROW_MAX_WIDTH);
-  const back = useMemo<PaneBack>(() => ({ label: backLabel, onBack }), [backLabel, onBack]);
+  const back = useMemo<PaneBack>(() => ({ label: backLabel, name: backName, onBack }), [backLabel, backName, onBack]);
 
   // One frame in both layouts, with the main pane always the second child:
   // only its props change when the window crosses the breakpoint, so React

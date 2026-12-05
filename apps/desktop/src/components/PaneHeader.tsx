@@ -18,6 +18,8 @@ import { ArrowLeft16Regular, Document16Regular } from '@fluentui/react-icons';
 
 export interface PaneBack {
   label: string;
+  /** The accessible name, when "Back to <label>" doesn't read well. Keep the label's words in it. */
+  name?: string;
   onBack: () => void;
 }
 
@@ -67,7 +69,7 @@ export function PaneHeader(props: PaneHeaderProps) {
           icon={<ArrowLeft16Regular />}
           onClick={back.onBack}
           // The arrow says "back"; the name keeps the visible word in it.
-          aria-label={`Back to ${back.label.toLowerCase()}`}
+          aria-label={back.name ?? `Back to ${back.label.toLowerCase()}`}
           style={{ flexShrink: 0, minWidth: 0 }}
         >
           {back.label}

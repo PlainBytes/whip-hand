@@ -44,7 +44,7 @@ import type { WorkingDiff } from '../diff/types.ts';
 import { DIFF_SOURCE_ID, type ReviewRequest } from './model.ts';
 import { SplitView } from '../components/SplitView.tsx';
 import { PaneHeader } from '../components/PaneHeader.tsx';
-import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
+import { SPLIT_NARROW_MAX_WIDTH, useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { FileComment, ManualChoice } from '../shared/types.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
@@ -73,6 +73,8 @@ export function ReviewOverlay({
 }: ReviewOverlayProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const narrow = useNarrowLayout();
+  /** The split view shows one pane at a time: the list must then carry the diff's state. */
+  const splitNarrow = useNarrowLayout(SPLIT_NARROW_MAX_WIDTH);
   /** Narrow only: whether the detail (a diff or an artifact) is showing instead of the list. */
   const [detailOpen, setDetailOpen] = useState(false);
 
@@ -104,6 +106,8 @@ export function ReviewOverlay({
     () => files.find(f => f.path === selectedFile) ?? files[0],
     [files, selectedFile],
   );
+  /** Loading, failed, not a repo, or no changes: there is no file to open. */
+  const noDiffFile = diffLoading || diffError !== null || diff === null || activeFile === undefined;
 
   /** Blank drafts don't count as "commented" — they're not going in the artifact either. */
   const fileComments: FileComment[] = useMemo(
@@ -126,6 +130,19 @@ export function ReviewOverlay({
     setSelectedFile(path);
     setDetailOpen(true);
   }
+
+  /** What the diff is doing when there is no file to show: one sentence, the same in either pane. */
+  const diffStatus = diffLoading ? (
+    <EmptyState action={<PbSpinner label="Reading the working tree…" />} />
+  ) : diffError !== null ? (
+    <PbMessageBar intent="error" data-testid="review-diff-error">Could not read the changes: {diffError}</PbMessageBar>
+  ) : diff === null ? (
+    // null means "not a git repo" — and only that. An empty list is
+    // a different sentence, below.
+    <EmptyState title="Not a git repository">This workspace isn&apos;t a git repository, so there is no diff to show.</EmptyState>
+  ) : (
+    <EmptyState>No changes in the working tree.</EmptyState>
+  );
 
   const railContent = (
     <>
@@ -157,6 +174,29 @@ export function ReviewOverlay({
           ))}
         </div>
 
+        {/*
+          On a phone the list is all there is until a file is opened, and
+          these states have no file to open: say what happened here, with
+          Refresh, or the list would just be empty.
+        */}
+        {splitNarrow && source?.kind === 'diff' && noDiffFile && (
+          <div
+            data-testid="review-diff-status"
+            style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}
+          >
+            {diffStatus}
+            <Button
+              appearance="secondary"
+              icon={<ArrowClockwise16Regular />}
+              data-testid="review-diff-refresh"
+              disabled={diffLoading}
+              title="Re-read the working tree"
+              onClick={onRefreshDiff}
+            >
+              Refresh
+            </Button>
+          </div>
+        )}
         {source?.kind === 'diff' && diff !== null && (
           <DiffFileList
             files={files}
@@ -196,22 +236,10 @@ export function ReviewOverlay({
         exactly the states where re-reading is the thing you want.
       */
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }}>
-        {diffLoading || diffError !== null || diff === null || activeFile === undefined ? (
+        {noDiffFile ? (
           <>
             <PaneHeader title="Changes" actions={refresh} />
-            <div style={{ padding: '12px 16px' }}>
-              {diffLoading ? (
-                <EmptyState action={<PbSpinner label="Reading the working tree…" />} />
-              ) : diffError !== null ? (
-                <PbMessageBar intent="error" data-testid="review-diff-error">Could not read the changes: {diffError}</PbMessageBar>
-              ) : diff === null ? (
-                // null means "not a git repo" — and only that. An empty list is
-                // a different sentence, below.
-                <EmptyState title="Not a git repository">This workspace isn&apos;t a git repository, so there is no diff to show.</EmptyState>
-              ) : (
-                <EmptyState>No changes in the working tree.</EmptyState>
-              )}
-            </div>
+            <div style={{ padding: '12px 16px' }}>{diffStatus}</div>
           </>
         ) : (
           <>
@@ -288,6 +316,8 @@ export function ReviewOverlay({
         label="Resize review list"
         showMain={detailOpen}
         onBack={() => setDetailOpen(false)}
+        backLabel="To review"
+        backName="Back to review"
       />
 
       <DecisionBar request={request} fileComments={fileComments} onResolve={onResolve} narrow={narrow} />

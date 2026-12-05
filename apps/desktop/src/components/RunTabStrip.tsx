@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, type MouseEvent } from 'react';
 import {
-  Badge, Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, Text, Tooltip,
+  Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, Text, Tooltip,
   renderTabList_unstable, useTabListContextValues_unstable, useTabListStyles_unstable, useTabList_unstable,
   type TabListProps,
 } from '@fluentui/react-components';
@@ -133,11 +133,17 @@ function RunTabItem({ tab, position, onClose, onPin }: { tab: RunTab; position: 
         <Text
           truncate
           wrap={false}
-          style={{ fontStyle: tab.preview ? 'italic' : undefined, maxWidth: 160 }}
+          // A preview tab is set in regular weight, never italic: PlainBytes
+          // tabs are never italicised, and the weight still tells a tab that
+          // the next opened run replaces from one that stays.
+          style={{ fontWeight: tab.preview ? 400 : undefined, maxWidth: 160 }}
           data-testid={`run-tab-title-${tab.key}`}
         >
           {label}
         </Text>
+        {/* After the label, not before it as PlainBytes Tabs place it: the
+            workspace swatch already leads the tab, and two squares side by
+            side would not say which is which. */}
         {status !== null && <RunStatusIcon status={status} />}
         {/* A span, not a Button: the Tab is already a <button>, and nesting one is invalid. */}
         <CloseButton label={label} onClose={onClose} />
@@ -467,9 +473,14 @@ export function RunTabStrip() {
               </MenuList>
             </MenuPopover>
           </Menu>
-          <Badge appearance="tint" color="informative" aria-label={`${tabs.length} open tabs`} style={{ marginInline: 8, flexShrink: 0 }}>
+          <span
+            className="pb-tab__count"
+            role="img"
+            aria-label={`${tabs.length} open tabs`}
+            style={{ marginInline: 8, flexShrink: 0 }}
+          >
             {tabs.length}
-          </Badge>
+          </span>
         </div>
         {goToShortcuts}
         {discard.dialog}

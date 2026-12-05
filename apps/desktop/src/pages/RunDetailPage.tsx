@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import {
   Button,
-  CounterBadge,
   Dialog,
   DialogActions,
   DialogBody,
@@ -1226,7 +1225,9 @@ export function RunDetailPage({
               </Text>
             </Tooltip>
           )}
-          <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', flexShrink: 0, ...(narrow ? { flexWrap: 'wrap', justifyContent: 'flex-end' } : {}) }}>
+          {/* A PlainBytes toolbar: subtle icon buttons whose tooltips name
+              them, a hairline before the destructive one. */}
+          <div className="pb-toolbar" style={{ marginLeft: 'auto', flexShrink: 0, ...(narrow ? { flexWrap: 'wrap', justifyContent: 'flex-end' } : {}) }}>
             {job?.ptyActive && effectiveJobId && (
               <Tooltip
                 content={
@@ -1237,7 +1238,7 @@ export function RunDetailPage({
                 relationship="description"
               >
                 <Button
-                  appearance="secondary"
+                  appearance="subtle"
                   aria-label={endingSession ? 'Ending…' : 'End session'}
                   disabled={endingSession}
                   icon={endingSession ? <PbSpinner /> : <PlugDisconnected20Regular />}
@@ -1250,7 +1251,7 @@ export function RunDetailPage({
                 <DialogTrigger disableButtonEnhancement>
                   <Tooltip content={cancelling ? 'Cancelling…' : 'Cancel'} relationship="label">
                     <Button
-                      appearance="secondary"
+                      appearance="subtle"
                       disabled={cancelling}
                       icon={cancelling ? <PbSpinner /> : <Stop20Regular />}
                     />
@@ -1366,7 +1367,7 @@ export function RunDetailPage({
             {!narrow && !isRunning && typeof manifest?.workflow === 'string' && (
               <Tooltip content="Run again" relationship="label">
                 <Button
-                  appearance="secondary"
+                  appearance="subtle"
                   icon={<Replay20Regular />}
                   onClick={() => onRunAgain(
                     manifest.workflow as string,
@@ -1379,7 +1380,7 @@ export function RunDetailPage({
             {!narrow && !isRunning && manifest?.worktree && effectiveRunId && (
               <Tooltip content="Continue in worktree" relationship="label">
                 <Button
-                  appearance="secondary"
+                  appearance="subtle"
                   icon={<BranchFork20Regular />}
                   data-testid="continue-in-worktree-button"
                   onClick={() => onContinueInWorktree(
@@ -1415,7 +1416,7 @@ export function RunDetailPage({
                 {(!narrow && (
                   <DialogTrigger disableButtonEnhancement>
                     <Tooltip content="Rename" relationship="label">
-                      <Button appearance="secondary" icon={<Rename20Regular />} />
+                      <Button appearance="subtle" icon={<Rename20Regular />} />
                     </Tooltip>
                   </DialogTrigger>
                 )) as unknown as JSX.Element}
@@ -1455,7 +1456,7 @@ export function RunDetailPage({
             {!narrow && effectiveRunId && (
               <Tooltip content={manifest?.locked ? 'Locked' : 'Lock'} relationship="label">
                 <ToggleButton
-                  appearance="secondary"
+                  appearance="subtle"
                   checked={!!manifest?.locked}
                   disabled={locking}
                   icon={locking ? <PbSpinner /> : manifest?.locked ? <LockClosed20Regular /> : <LockOpen20Regular />}
@@ -1463,6 +1464,7 @@ export function RunDetailPage({
                 />
               </Tooltip>
             )}
+            {!narrow && effectiveRunId && <span aria-hidden className="pb-toolbar__sep" />}
             {!narrow && effectiveRunId && (
               <Tooltip content="Delete" relationship="label">
                 <DangerButton variant="subtle" icon={<Delete20Regular />} onClick={() => setDeleteOpen(true)} />
@@ -1471,7 +1473,7 @@ export function RunDetailPage({
             {narrow && effectiveRunId && (
               <Menu positioning="below-end">
                 <MenuTrigger disableButtonEnhancement>
-                  <Button appearance="secondary" aria-label="More actions" icon={<MoreHorizontal20Regular />} />
+                  <Button appearance="subtle" aria-label="More actions" icon={<MoreHorizontal20Regular />} />
                 </MenuTrigger>
                 <MenuPopover>
                   <MenuList>
@@ -1766,15 +1768,9 @@ export function RunDetailPage({
         </Tab>
         <Tab value="artifacts">
           Artifacts
-          {/* A bare number next to a word could be anything; a counter badge says "how many". */}
+          {/* The PlainBytes tab count: mono on a sunken chip, so it reads as "how many". */}
           {artifacts.length > 0 && (
-            <CounterBadge
-              appearance="filled"
-              color="informative"
-              size="small"
-              count={artifacts.length}
-              style={{ marginInlineStart: 6 }}
-            />
+            <span className="pb-tab__count" style={{ marginInlineStart: 6 }}>{artifacts.length}</span>
           )}
         </Tab>
         <Tab value="logs">Logs</Tab>

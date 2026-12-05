@@ -1691,6 +1691,11 @@ source of truth for how the app looks; this section records only how Whiphand wi
   bar beside it. Counts are mono text (`NavCount`), amber behind the waiting mark when a
   run waits on you. A page head sits on the page's own ground with a hairline under it,
   and its meta, such as a run's elapsed time, is mono.
+- Tabs are 13px/600, muted until selected; a count is `pb-tab__count`. Tabs are never
+  italic: a preview run tab is set in regular weight instead. A run tab's status mark
+  follows its label rather than leading it, because the workspace swatch already leads.
+- A page head's actions are a `pb-toolbar` of subtle icon buttons named by their
+  tooltips, with a `pb-toolbar__sep` hairline before Delete.
 - Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
   `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
 - One deliberate exception: the System, Light and Dark preference stays. The rules say the

@@ -90,11 +90,12 @@ describe('RunTabStrip', () => {
     expect(document.querySelector('.pb-status')).toBeNull();
   });
 
-  it('italicises only the preview tab\'s title', () => {
+  it('sets only the preview tab\'s title in regular weight, never italic', () => {
     seed([tab('r1', { preview: true }), tab('r2')], 'r1');
     renderStrip();
-    expect(screen.getByTestId('run-tab-title-r1')).toHaveStyle({ fontStyle: 'italic' });
-    expect(screen.getByTestId('run-tab-title-r2')).not.toHaveStyle({ fontStyle: 'italic' });
+    expect(screen.getByTestId('run-tab-title-r1').style.fontWeight).toBe('400');
+    expect(screen.getByTestId('run-tab-title-r2').style.fontWeight).not.toBe('400');
+    expect(screen.getByTestId('run-tab-title-r1')).not.toHaveStyle({ fontStyle: 'italic' });
   });
 
   it('pins a preview tab when it is double-clicked', () => {
@@ -102,7 +103,7 @@ describe('RunTabStrip', () => {
     renderStrip();
     fireEvent.doubleClick(screen.getByRole('tab', { name: /r1/ }));
     expect(isPreview(useAppStore.getState().tabs[0]!)).toBe(false);
-    expect(screen.getByTestId('run-tab-title-r1')).not.toHaveStyle({ fontStyle: 'italic' });
+    expect(screen.getByTestId('run-tab-title-r1').style.fontWeight).not.toBe('400');
   });
 
   it('closes a tab from its button without selecting it, and activates the neighbour', () => {
@@ -569,10 +570,10 @@ describe('RunTabStrip', () => {
       expect(screen.getByTestId(`run-tab-title-${id}`)).toHaveTextContent('My run');
     });
 
-    it('is never italic, as a preview is', () => {
+    it('is never set in the preview weight', () => {
       const id = seedDraft();
       renderStrip();
-      expect(screen.getByTestId(`run-tab-title-${id}`)).not.toHaveStyle({ fontStyle: 'italic' });
+      expect(screen.getByTestId(`run-tab-title-${id}`).style.fontWeight).not.toBe('400');
     });
 
     it('closes an untouched draft at once, deleting it', () => {

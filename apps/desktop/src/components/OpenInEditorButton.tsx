@@ -73,7 +73,7 @@ export function OpenInEditorButton({ workdir, worktree, subdir, size, iconOnly, 
           relationship={unavailable ? 'description' : 'label'}
         >
           <Button
-            appearance="secondary"
+            appearance="subtle"
             size={size}
             icon={icon}
             {...(unavailable ? { 'aria-label': label } : {})}

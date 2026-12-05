@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Button, Field, Input, MessageBar, MessageBarBody, Text,
+  Button, Field, Input, Text,
 } from '@fluentui/react-components';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { errorMessage } from '../lib/error-message.ts';
 import { DangerButton } from './DangerButton.tsx';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -97,11 +98,9 @@ export function WorkspaceSecretsSection({ workdir }: { workdir: string }) {
         this workspace fill it in, and neither the workflow file nor the run keeps the value.
       </Text>
       {unavailable && (
-        <MessageBar intent="info">
-          <MessageBarBody>Secrets are managed from the desktop app on the host machine.</MessageBarBody>
-        </MessageBar>
+        <PbMessageBar intent="info">Secrets are managed from the desktop app on the host machine.</PbMessageBar>
       )}
-      {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+      {error && <PbMessageBar intent="error">{error}</PbMessageBar>}
       {names !== null && (
         <>
           {names.length === 0 && (

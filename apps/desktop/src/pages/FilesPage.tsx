@@ -403,10 +403,10 @@ export function FilesPage() {
                 {deleteError ? ` — ${deleteError}` : ''}
               </DialogContent>
               <DialogActions>
+                <Button autoFocus disabled={deleteBusy} onClick={() => setDeleting(null)}>Cancel</Button>
                 <DangerButton disabled={deleteBusy} onClick={() => void confirmDelete()}>
                   Delete
                 </DangerButton>
-                <Button disabled={deleteBusy} onClick={() => setDeleting(null)}>Cancel</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>

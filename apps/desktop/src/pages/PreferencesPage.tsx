@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Checkbox, Dropdown, Field, Input, MessageBar, MessageBarBody, Option, SpinButton, Text,
+  Checkbox, Dropdown, Field, Input, Option, SpinButton, Text,
 } from '@fluentui/react-components';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { Page } from '../components/Page.tsx';
@@ -12,6 +12,7 @@ import type { ConfigGetResult, EditorPreference } from '../shared/protocol.gen.t
 import { errorMessage } from '../lib/error-message.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { CUSTOM_EDITOR, DEFAULT_EDITOR, EDITOR_OPTIONS } from '../lib/editor.ts';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 const THEME_OPTIONS = [
   { value: 'system', label: 'System' },
@@ -208,7 +209,7 @@ export function PreferencesPage() {
           />
         )}
       </Field>
-      {retentionError && <MessageBar intent="error"><MessageBarBody>{retentionError}</MessageBarBody></MessageBar>}
+      {retentionError && <PbMessageBar intent="error">{retentionError}</PbMessageBar>}
 
       <RemoteAccessCard />
 

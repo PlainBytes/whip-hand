@@ -13,12 +13,10 @@ import {
   Input,
   Menu,
   type MenuButtonProps,
-  MenuItem,
+  MenuDivider, MenuItem,
   MenuList,
   MenuPopover,
   MenuTrigger,
-  MessageBar,
-  MessageBarBody,
   MessageBarTitle,
   SplitButton,
   Tab,
@@ -79,6 +77,7 @@ import { useShortcut } from '../lib/use-global-shortcut.ts';
 import { isModalOpen } from '../lib/tab-shortcuts.ts';
 import { spacerHeights, useVirtualRows, VIRTUAL_SCROLLER_PROPS } from '../lib/use-virtual-rows.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 export interface RunDetailPageProps {
   /** The job whose live event stream to follow, when opened from a just-started run. */
@@ -1262,12 +1261,12 @@ export function RunDetailPage({
                     <DialogTitle>Cancel this run?</DialogTitle>
                     <DialogContent>This stops the run in progress. It cannot be resumed.</DialogContent>
                     <DialogActions style={narrowDialog.actions}>
-                      <Button appearance="secondary" onClick={() => setConfirmOpen(false)}>
+                      <Button autoFocus appearance="secondary" onClick={() => setConfirmOpen(false)}>
                         Keep running
                       </Button>
-                      <Button appearance="primary" onClick={() => void handleConfirmCancel()}>
+                      <DangerButton onClick={() => void handleConfirmCancel()}>
                         Confirm cancel
-                      </Button>
+                      </DangerButton>
                     </DialogActions>
                   </DialogBody>
                 </DialogSurface>
@@ -1541,7 +1540,13 @@ export function RunDetailPage({
                     >
                       {manifest?.locked ? 'Unlock' : 'Lock'}
                     </MenuItem>
-                    <MenuItem icon={<Delete20Regular />} onClick={() => setDeleteOpen(true)}>
+                    {/* Destructive last, after a hairline, in signal-fail (PlainBytes Menu). */}
+                    <MenuDivider />
+                    <MenuItem
+                      icon={<Delete20Regular />}
+                      className="wh-menu-danger"
+                      onClick={() => setDeleteOpen(true)}
+                    >
                       Delete
                     </MenuItem>
                   </MenuList>
@@ -1573,24 +1578,18 @@ export function RunDetailPage({
       {(openError || manifestError || runErrorMessage) && (
         <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {openError && (
-            <MessageBar intent="error" data-testid="run-open-error">
-              <MessageBarBody>{openError}</MessageBarBody>
-            </MessageBar>
+            <PbMessageBar intent="error" data-testid="run-open-error">{openError}</PbMessageBar>
           )}
           {manifestError && (
-            <MessageBar intent="error" data-testid="run-detail-error">
-              <MessageBarBody>Could not load run details: {manifestError}</MessageBarBody>
-            </MessageBar>
+            <PbMessageBar intent="error" data-testid="run-detail-error">Could not load run details: {manifestError}</PbMessageBar>
           )}
           {runErrorMessage && (
-            <MessageBar intent="error" data-testid="run-error">
-              <MessageBarBody>
+            <PbMessageBar intent="error" data-testid="run-error">
                 {stageStop !== undefined && (
                   <div data-testid="run-error-stage">Run {stageStop}.</div>
                 )}
                 Run error: {runErrorMessage}
-              </MessageBarBody>
-            </MessageBar>
+              </PbMessageBar>
           )}
         </div>
       )}
@@ -2008,9 +2007,7 @@ export function RunDetailPage({
           </div>
 
           {finishedLogError && (
-            <MessageBar intent="error" data-testid="log-read-error">
-              <MessageBarBody>Could not read run.log: {finishedLogError}</MessageBarBody>
-            </MessageBar>
+            <PbMessageBar intent="error" data-testid="log-read-error">Could not read run.log: {finishedLogError}</PbMessageBar>
           )}
 
           <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>

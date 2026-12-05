@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  MessageBar, MessageBarBody, Text,
+  Text,
 } from '@fluentui/react-components';
 import { Copy16Regular, DocumentText48Regular, Edit16Regular, Save16Regular, Dismiss16Regular } from '@fluentui/react-icons';
 import { CodeEditor } from './CodeEditor.tsx';
@@ -30,6 +30,7 @@ import { copyText } from '../lib/copy-text.ts';
 import { PaneHeader } from './PaneHeader.tsx';
 import { SegmentedSwitch } from './SegmentedSwitch.tsx';
 import { PbSpinner } from './PbSpinner.tsx';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 interface Loaded {
   path: string;
@@ -658,7 +659,7 @@ export function FilePreview({
 
   if (!path) {
     return (
-      <EmptyState icon={<DocumentText48Regular />}>Select a file to preview it.</EmptyState>
+      <EmptyState icon={<DocumentText48Regular />} title="No file selected">Select a file to preview it.</EmptyState>
     );
   }
 
@@ -717,9 +718,7 @@ export function FilePreview({
   let body: React.ReactNode;
   if (error) {
     body = note(
-      <MessageBar intent="error">
-        <MessageBarBody>Could not open this file: {error}</MessageBarBody>
-      </MessageBar>,
+      <PbMessageBar intent="error">Could not open this file: {error}</PbMessageBar>,
     );
   } else if (tooLarge !== null) {
     body = note(<Text>Too large to preview ({formatBytes(tooLarge)}).</Text>);
@@ -749,9 +748,7 @@ export function FilePreview({
         {notices && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 12px 0' }}>
             {saveError && (
-              <MessageBar intent="error">
-                <MessageBarBody>Could not save this file: {saveError}</MessageBarBody>
-              </MessageBar>
+              <PbMessageBar intent="error">Could not save this file: {saveError}</PbMessageBar>
             )}
 
             {diskChanged && (
@@ -879,7 +876,7 @@ export function FilePreview({
                 Overwrite it with your version, or reload theirs and lose your edits?
               </DialogContent>
               <DialogActions>
-                <Button appearance="primary" onClick={() => void applySave(draft)}>Overwrite</Button>
+                <Button onClick={() => setConflict(null)}>Cancel</Button>
                 <Button
                   onClick={() => {
                     if (!conflict) return;
@@ -895,7 +892,7 @@ export function FilePreview({
                 >
                   Reload
                 </Button>
-                <Button onClick={() => setConflict(null)}>Cancel</Button>
+                <Button appearance="primary" onClick={() => void applySave(draft)}>Overwrite</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>

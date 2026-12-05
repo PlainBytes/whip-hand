@@ -9,8 +9,6 @@ import {
   DialogSurface,
   DialogTitle,
   Field,
-  MessageBar,
-  MessageBarBody,
   Radio,
   RadioGroup,
   Text,
@@ -22,6 +20,8 @@ import type { ShippedWorkflowEntry, ShippedWorkflowStatus } from '../shared/prot
 import { errorMessage } from '../lib/error-message.ts';
 import { PbSpinner } from './PbSpinner.tsx';
 import { Tag } from './Tag.tsx';
+import { PbMessageBar } from './PbMessageBar.tsx';
+import { DangerButton } from './DangerButton.tsx';
 
 export interface RestoreWorkflowsDialogProps {
   workdir: string;
@@ -196,25 +196,25 @@ export function RestoreWorkflowsDialog({ workdir, defaultScope, onRestored, onDi
                   <Text size={200}>Global workflows are read by every workspace on this machine.</Text>
                 )}
                 {list}
-                {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+                {error && <PbMessageBar intent="error">{error}</PbMessageBar>}
               </div>
             )}
           </DialogContent>
           <DialogActions style={narrowDialog.actions}>
             {confirming ? (
               <>
-                <Button
-                  appearance="primary"
+                <Button autoFocus disabled={busy} onClick={() => setConfirming(false)}>Back</Button>
+                <DangerButton
                   disabled={busy}
                   icon={busy ? <PbSpinner /> : undefined}
                   onClick={() => void restore()}
                 >
                   {busy ? 'Restoring…' : 'Replace and restore'}
-                </Button>
-                <Button disabled={busy} onClick={() => setConfirming(false)}>Back</Button>
+                </DangerButton>
               </>
             ) : (
               <>
+                <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
                 <Button
                   appearance="primary"
                   disabled={busy || entries === null || names.length === 0}
@@ -223,7 +223,6 @@ export function RestoreWorkflowsDialog({ workdir, defaultScope, onRestored, onDi
                 >
                   {busy ? 'Restoring…' : 'Restore'}
                 </Button>
-                <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
               </>
             )}
           </DialogActions>

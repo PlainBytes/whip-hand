@@ -161,7 +161,7 @@ function RowMenu({
               <MenuItem
                 icon={<Delete16Regular />}
                 secondaryContent="Del"
-                style={{ color: 'var(--signal-fail)' }}
+                className="wh-menu-danger"
                 onClick={run(onDelete)}
               >
                 Delete {node.name}

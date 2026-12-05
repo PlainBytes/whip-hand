@@ -8,8 +8,6 @@ import {
   DialogSurface,
   DialogTitle,
   Field,
-  MessageBar,
-  MessageBarBody,
   Radio,
   RadioGroup,
   Text,
@@ -32,6 +30,7 @@ import { errorMessage } from '../lib/error-message.ts';
 import { AUTHOR_WORKFLOW, findAuthorWorkflow } from '../lib/author-workflow.ts';
 import { refFor } from '../lib/new-run-draft.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 /**
  * Where the restore dialog points first: the scope set-up copied the starter
@@ -313,7 +312,7 @@ export function WorkflowsPage({ onRunWorkflow, onOpenDraft, editRequest, onEditR
           <Button appearance="primary" disabled={settingUp} onClick={() => setSetupOpen(true)}>
             {settingUp ? 'Setting up…' : 'Set up this workspace'}
           </Button>
-          {setupError && <MessageBar intent="error"><MessageBarBody>{setupError}</MessageBarBody></MessageBar>}
+          {setupError && <PbMessageBar intent="error">{setupError}</PbMessageBar>}
         </div>
         {cardList}
       </div>
@@ -344,7 +343,7 @@ export function WorkflowsPage({ onRunWorkflow, onOpenDraft, editRequest, onEditR
       }
     >
       {authorError && (
-        <MessageBar intent="error" style={{ marginBottom: 12 }}><MessageBarBody>{authorError}</MessageBarBody></MessageBar>
+        <PbMessageBar intent="error" style={{ marginBottom: 12 }}>{authorError}</PbMessageBar>
       )}
       {body}
       {authorOffer && (
@@ -361,6 +360,7 @@ export function WorkflowsPage({ onRunWorkflow, onOpenDraft, editRequest, onEditR
                 </Text>
               </DialogContent>
               <DialogActions>
+                <Button disabled={addingAuthor} onClick={() => setAuthorOffer(null)}>Cancel</Button>
                 <Button
                   appearance="primary"
                   disabled={addingAuthor}
@@ -369,7 +369,6 @@ export function WorkflowsPage({ onRunWorkflow, onOpenDraft, editRequest, onEditR
                 >
                   {addingAuthor ? 'Adding…' : 'Add and continue'}
                 </Button>
-                <Button disabled={addingAuthor} onClick={() => setAuthorOffer(null)}>Cancel</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>
@@ -400,8 +399,8 @@ export function WorkflowsPage({ onRunWorkflow, onOpenDraft, editRequest, onEditR
                 </div>
               </DialogContent>
               <DialogActions>
-                <Button appearance="primary" onClick={() => void setUp()}>Set up</Button>
                 <Button onClick={() => setSetupOpen(false)}>Cancel</Button>
+                <Button appearance="primary" onClick={() => void setUp()}>Set up</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>

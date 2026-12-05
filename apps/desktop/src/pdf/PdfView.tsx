@@ -15,7 +15,7 @@
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Button, MessageBar, MessageBarBody, Text, ToggleButton, tokens,
+  Button, Text, ToggleButton, tokens,
 } from '@fluentui/react-components';
 import { AutoFitWidth20Regular, ZoomIn20Regular, ZoomOut20Regular } from '@fluentui/react-icons';
 import type { PDFDocumentLoadingTask, PDFPageProxy, RenderTask } from 'pdfjs-dist';
@@ -24,6 +24,7 @@ import {
   fitWidthScale, formatScale, MAX_SCALE, MIN_SCALE, renderPixelRatio, zoomIn, zoomOut,
 } from './zoom.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 /** Around the pages, and so also what fit-width leaves either side of one. */
 const PANE_PADDING = 16;
@@ -380,13 +381,11 @@ function PdfDocumentView({ path, bytes }: PdfViewProps) {
       </div>
 
       {failure ? (
-        <MessageBar intent={failure.kind === 'password' ? 'warning' : 'error'}>
-          <MessageBarBody>
+        <PbMessageBar intent={failure.kind === 'password' ? 'warning' : 'error'}>
             {failure.kind === 'password'
               ? 'This PDF is password-protected.'
               : `Could not render this PDF: ${failure.message}`}
-          </MessageBarBody>
-        </MessageBar>
+          </PbMessageBar>
       ) : (
         <div
           ref={setScroller}

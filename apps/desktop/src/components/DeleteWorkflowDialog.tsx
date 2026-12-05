@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  MessageBar, MessageBarBody, Text,
+  Text,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { useAgentClient } from '../agent/agent-context.tsx';
@@ -9,6 +9,7 @@ import type { Scope } from '../shared/types.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { DangerButton } from './DangerButton.tsx';
 import { PbSpinner } from './PbSpinner.tsx';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 export interface DeleteWorkflowDialogProps {
   /** The list entry's `name` + `source` — the file to delete, never the workflow's own `name:` field. */
@@ -77,14 +78,14 @@ export function DeleteWorkflowDialog({
               {uncovers && (
                 <Text>{`The ${uncovers} '${name}' workflow will be used in this workspace instead.`}</Text>
               )}
-              {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+              {error && <PbMessageBar intent="error">{error}</PbMessageBar>}
             </div>
           </DialogContent>
           <DialogActions style={narrowDialog.actions}>
+            <Button autoFocus disabled={busy} onClick={onDismiss}>Cancel</Button>
             <DangerButton disabled={busy} icon={busy ? <PbSpinner /> : undefined} onClick={() => void confirm()}>
               {busy ? 'Deleting' : 'Delete'}
             </DangerButton>
-            <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

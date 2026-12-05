@@ -72,3 +72,17 @@ body {
 .pb .fui-Tab:not([aria-selected="true"]) .fui-Tab__content { color: var(--ink-muted); }
 .pb .fui-Tab:not([aria-selected="true"]):hover .fui-Tab__content { color: var(--ink); }
 .pb .fui-Tab[aria-selected="true"] .fui-Tab__content { color: var(--ink); }
+
+/* PlainBytes dialogs on Fluent's: 480px, a hairline edge, radius-l, and the
+   scrim backdrop (translucent ink by day, black by night, never a blur).
+   Phones keep their near-full width from useNarrowDialogStyles' inline style. */
+.pb .fui-DialogSurface {
+  max-width: min(480px, calc(100vw - 24px));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+}
+.pb .fui-DialogSurface__backdrop { background-color: var(--scrim); }
+
+/* A destructive menu item, last after a divider: label and icon in signal-fail. */
+.pb .fui-MenuItem.wh-menu-danger,
+.pb .fui-MenuItem.wh-menu-danger .fui-MenuItem__icon { color: var(--signal-fail); }

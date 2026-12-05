@@ -9,12 +9,10 @@ import {
   DataGridHeaderCell,
   DataGridRow,
   Menu,
-  MenuItem,
+  MenuDivider, MenuItem,
   MenuList,
   MenuPopover,
   MenuTrigger,
-  MessageBar,
-  MessageBarBody,
   Switch,
   Text,
   Tooltip,
@@ -39,6 +37,7 @@ import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { actionLabel } from '../lib/keymap/keymap.ts';
 import { useKeymap } from '../lib/keymap/use-keymap.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 export interface RunsPageProps {
   /** A single click opens a preview tab; a double click (`pin`) a pinned one. */
@@ -198,9 +197,7 @@ export function RunsPage({ onSelectRun, onNewRun }: RunsPageProps) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {error && <Text>Failed to load runs: {error}</Text>}
       {openError && (
-        <MessageBar intent="error" data-testid="runs-open-error">
-          <MessageBarBody>{openError}</MessageBarBody>
-        </MessageBar>
+        <PbMessageBar intent="error" data-testid="runs-open-error">{openError}</PbMessageBar>
       )}
       {filtered.length === 0 ? (
         <Text>No runs match the current filters.</Text>
@@ -231,7 +228,15 @@ export function RunsPage({ onSelectRun, onNewRun }: RunsPageProps) {
                         >
                           {run.locked ? 'Unlock' : 'Lock'}
                         </MenuItem>
-                        <MenuItem icon={<Delete16Regular />} onClick={() => setDeleting(run)}>Delete</MenuItem>
+                        {/* Destructive last, after a hairline, in signal-fail (PlainBytes Menu). */}
+                        <MenuDivider />
+                        <MenuItem
+                          icon={<Delete16Regular />}
+                          className="wh-menu-danger"
+                          onClick={() => setDeleting(run)}
+                        >
+                          Delete
+                        </MenuItem>
                       </MenuList>
                     </MenuPopover>
                   </Menu>

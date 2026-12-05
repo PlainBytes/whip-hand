@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   Button,
-  MessageBar,
-  MessageBarBody,
   Text,
 } from '@fluentui/react-components';
 import {
@@ -17,6 +15,7 @@ import { StepTrack } from './StepTrack.tsx';
 import { DangerButton } from '../DangerButton.tsx';
 import { useNarrowLayout } from '../../lib/use-narrow-layout.ts';
 import { Tag } from '../Tag.tsx';
+import { PbMessageBar } from '../PbMessageBar.tsx';
 
 /** One entry of the listWorkflows result: a parsed workflow, or the error that stopped it parsing. */
 export type WorkflowEntry = ListWorkflowsResult[number];
@@ -160,9 +159,7 @@ export function WorkflowLane({
         )}
 
         {!workflow ? (
-          <MessageBar intent="error">
-            <MessageBarBody>{entry.error ?? 'This workflow could not be read.'}</MessageBarBody>
-          </MessageBar>
+          <PbMessageBar intent="error">{entry.error ?? 'This workflow could not be read.'}</PbMessageBar>
         ) : (
           <StepTrack
             steps={workflow.steps}

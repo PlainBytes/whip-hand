@@ -30,7 +30,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button, Field, MessageBar, MessageBarBody, Text, Textarea, Tooltip,
+  Button, Field, Text, Textarea, Tooltip,
 } from '@fluentui/react-components';
 import { ArrowLeft20Regular, ArrowClockwise16Regular } from '@fluentui/react-icons';
 import { AttentionBadge } from '../components/AttentionBadge.tsx';
@@ -48,6 +48,7 @@ import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { FileComment, ManualChoice } from '../shared/types.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 /** The rail width the Files browser and the Artifacts tab both use. */
 const RAIL_WIDTH = 320;
@@ -200,15 +201,13 @@ export function ReviewOverlay({
             <PaneHeader title="Changes" actions={refresh} />
             <div style={{ padding: '12px 16px' }}>
               {diffLoading ? (
-                <EmptyState><PbSpinner label="Reading the working tree…" /></EmptyState>
+                <EmptyState action={<PbSpinner label="Reading the working tree…" />} />
               ) : diffError !== null ? (
-                <MessageBar intent="error" data-testid="review-diff-error">
-                  <MessageBarBody>Could not read the changes: {diffError}</MessageBarBody>
-                </MessageBar>
+                <PbMessageBar intent="error" data-testid="review-diff-error">Could not read the changes: {diffError}</PbMessageBar>
               ) : diff === null ? (
                 // null means "not a git repo" — and only that. An empty list is
                 // a different sentence, below.
-                <EmptyState>This workspace isn&apos;t a git repository, so there is no diff to show.</EmptyState>
+                <EmptyState title="Not a git repository">This workspace isn&apos;t a git repository, so there is no diff to show.</EmptyState>
               ) : (
                 <EmptyState>No changes in the working tree.</EmptyState>
               )}
@@ -350,9 +349,7 @@ function DecisionBar({
       }}
     >
       {error && (
-        <MessageBar intent="error" data-testid="review-error">
-          <MessageBarBody>{error}</MessageBarBody>
-        </MessageBar>
+        <PbMessageBar intent="error" data-testid="review-error">{error}</PbMessageBar>
       )}
       <div style={narrow ? { display: 'flex', flexDirection: 'column', gap: 8 } : { display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
         {capture && (

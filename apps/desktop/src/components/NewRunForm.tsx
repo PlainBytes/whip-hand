@@ -8,8 +8,6 @@ import {
   InteractionTagPrimary,
   InteractionTagSecondary,
   Link,
-  MessageBar,
-  MessageBarBody,
   Option,
   Switch,
   TagGroup,
@@ -42,6 +40,7 @@ import type { RunSummary } from '../shared/core-types.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { authorInputPlaceholder } from '../lib/author-workflow.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 type WorkflowEntry = ListWorkflowsResult[number];
 
@@ -587,7 +586,7 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
       <Page header={<Text weight="semibold" size={500}>New run</Text>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {loadError && (
-          <MessageBar intent="error" style={fit}><MessageBarBody>{loadError}</MessageBarBody></MessageBar>
+          <PbMessageBar intent="error" style={fit}>{loadError}</PbMessageBar>
         )}
         {anotherRunActive && (
           <DismissibleWarning dismissKey="another-run-active" style={fit}>
@@ -805,7 +804,7 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
             )}
 
             {startError && (
-              <MessageBar intent="error" style={fit}><MessageBarBody>{startError}</MessageBarBody></MessageBar>
+              <PbMessageBar intent="error" style={fit}>{startError}</PbMessageBar>
             )}
           </>
         )}

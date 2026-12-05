@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
-  Button, Field, MessageBar, MessageBarBody, MessageBarTitle, SpinButton, Switch, Text,
+  Button, Field, SpinButton, Switch, Text,
 } from '@fluentui/react-components';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore } from '../state/store.ts';
@@ -11,6 +11,7 @@ import { remoteUrl } from '../shared/wire.ts';
 import { DismissibleWarning } from './DismissibleWarning.tsx';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { PbSpinner } from './PbSpinner.tsx';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 // Only pulled in once the user actually turns remote access on, so the QR
 // renderer stays out of the initial bundle for everyone who never does.
@@ -88,14 +89,14 @@ export function RemoteAccessCard() {
         />
 
         {view.enabled && (
-          <DismissibleWarning dismissKey="remote-access-exposure">
-            <MessageBarTitle>Anyone with this link can run commands on this computer.</MessageBarTitle>
-            {' '}The connection is unencrypted, so use it only on a network you trust.
+          <DismissibleWarning dismissKey="remote-access-exposure" word="Open to your network">
+            Anyone with this link can run commands on this computer. The connection is
+            unencrypted, so use it only on a network you trust.
           </DismissibleWarning>
         )}
 
         {view.error && (
-          <MessageBar intent="error"><MessageBarBody>{view.error}</MessageBarBody></MessageBar>
+          <PbMessageBar intent="error">{view.error}</PbMessageBar>
         )}
 
         {view.enabled && !view.webRootPresent && (
@@ -146,25 +147,29 @@ export function RemoteAccessCard() {
             </div>
 
             {confirmingRotate ? (
-              <MessageBar intent="warning">
-                <MessageBarBody>
-                  Rotating disconnects every device using the current link. Continue?
-                  <Button
-                    size="small"
-                    style={{ marginLeft: 8 }}
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirmingRotate(false);
-                      void act(() => client.request('remoteAccessRotateToken', {}));
-                    }}
-                  >
-                    Rotate
-                  </Button>
-                  <Button size="small" appearance="subtle" onClick={() => setConfirmingRotate(false)}>
-                    Cancel
-                  </Button>
-                </MessageBarBody>
-              </MessageBar>
+              <PbMessageBar
+                intent="warning"
+                word="Rotate token?"
+                actions={
+                  <>
+                    <Button size="small" appearance="subtle" onClick={() => setConfirmingRotate(false)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="small"
+                      disabled={busy}
+                      onClick={() => {
+                        setConfirmingRotate(false);
+                        void act(() => client.request('remoteAccessRotateToken', {}));
+                      }}
+                    >
+                      Rotate
+                    </Button>
+                  </>
+                }
+              >
+                Rotating disconnects every device using the current link.
+              </PbMessageBar>
             ) : (
               <Button size="small" appearance="subtle" onClick={() => setConfirmingRotate(true)}>
                 Rotate token
@@ -188,7 +193,7 @@ export function RemoteAccessCard() {
           />
         </Field>
 
-        {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+        {error && <PbMessageBar intent="error">{error}</PbMessageBar>}
       </div>
     </Field>
   );

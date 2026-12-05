@@ -1696,6 +1696,16 @@ source of truth for how the app looks; this section records only how Whiphand wi
   follows its label rather than leading it, because the workspace swatch already leads.
 - A page head's actions are a `pb-toolbar` of subtle icon buttons named by their
   tooltips, with a `pb-toolbar__sep` hairline before Delete.
+- A message about the whole view is a `PbMessageBar`: tint band, square mark, a bold word,
+  the sentence, and at most two actions on the right. The word defaults per intent (Note,
+  Done, Check, Error) and should be named where the site knows better ("Agent down").
+  `DismissibleWarning` is the same bar with a dismiss button.
+- Dialogs are 480px with a hairline edge over the `scrim`. Actions run safe first,
+  committing last; a destructive dialog focuses its safe action and is the one place a
+  filled danger button appears. In a menu the destructive item comes last, after a
+  divider, in `signal-fail` (`wh-menu-danger`).
+- An empty pane is an `EmptyState`: a 40px `line-strong` glyph, an optional 16px title,
+  one sentence and at most one action, centred.
 - Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
   `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
 - One deliberate exception: the System, Light and Dark preference stays. The rules say the

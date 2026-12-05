@@ -336,8 +336,8 @@ export function WorkspacesPage() {
                 </div>
               </DialogContent>
               <DialogActions>
+                <Button autoFocus onClick={() => setRemoving(null)}>Cancel</Button>
                 <Button appearance="primary" onClick={() => void confirmRemove(removing)}>Remove</Button>
-                <Button onClick={() => setRemoving(null)}>Cancel</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  Field, Input, MessageBar, MessageBarBody, Text,
+  Field, Input, Text,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { Copy20Regular } from '@fluentui/react-icons';
@@ -11,6 +11,7 @@ import type { WorkflowEntry } from './workflow-lane/WorkflowLane.tsx';
 import { isWorkflowNameTaken, workflowNameProblem } from './workflow-name-problem.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { PbSpinner } from './PbSpinner.tsx';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 export interface CloneWorkflowDialogProps {
   /** The list entry's `name` + `source` — the workflow being cloned. */
@@ -98,10 +99,11 @@ export function CloneWorkflowDialog({
               <Text size={200} style={{ color: 'var(--colorNeutralForeground3)' }}>
                 {`Clones into: ${CLONE_TARGET[source]}`}
               </Text>
-              {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+              {error && <PbMessageBar intent="error">{error}</PbMessageBar>}
             </div>
           </DialogContent>
           <DialogActions style={narrowDialog.actions}>
+            <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
             <Button
               appearance="primary"
               disabled={busy || problem?.blocking === true}
@@ -110,7 +112,6 @@ export function CloneWorkflowDialog({
             >
               {busy ? 'Cloning…' : 'Clone'}
             </Button>
-            <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

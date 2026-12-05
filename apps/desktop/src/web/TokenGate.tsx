@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import {
-  Button, Field, Input, MessageBar, MessageBarBody, Text,
+  Button, Field, Input, Text,
 } from '@fluentui/react-components';
 import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 /**
  * Stands between the page loading and the app mounting.
@@ -39,7 +40,7 @@ export function TokenGate(
           <Text>This device needs an access token to connect.</Text>
         </div>
 
-        {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+        {error && <PbMessageBar intent="error">{error}</PbMessageBar>}
 
         <Field
           label="Access token"

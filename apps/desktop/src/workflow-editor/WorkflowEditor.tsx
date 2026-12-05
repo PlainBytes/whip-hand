@@ -17,8 +17,6 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
-  MessageBar,
-  MessageBarBody,
   Text,
   Tooltip,
 } from '@fluentui/react-components';
@@ -47,6 +45,7 @@ import type { EditorRow } from '../lib/editor-model.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
 import { Tag } from '../components/Tag.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 export interface WorkflowEditorProps {
   workflow: Workflow;
@@ -669,20 +668,18 @@ export function WorkflowEditor({
       )}
       <div ref={bodyRef} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {saveError && (
-          <MessageBar intent="error">
+          <PbMessageBar intent="error" word="Not saved">
             {/* A WorkflowError-style server message is several lines, joined with '\n  - '. */}
-            <MessageBarBody style={{ whiteSpace: 'pre-wrap' }}>{saveError}</MessageBarBody>
-          </MessageBar>
+            <span style={{ whiteSpace: 'pre-wrap' }}>{saveError}</span>
+          </PbMessageBar>
         )}
         {showProblems && allProblems.length > 0 && (
-          <MessageBar intent="error">
-            <MessageBarBody>
+          <PbMessageBar intent="error">
               <div>{allProblems.length} problem{allProblems.length === 1 ? '' : 's'}:</div>
               <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
                 {allProblems.map((problem, i) => <li key={`${i}:${problem}`}>{problem}</li>)}
               </ul>
-            </MessageBarBody>
-          </MessageBar>
+            </PbMessageBar>
         )}
         <WorkflowSettingsCard
           workflow={draft}

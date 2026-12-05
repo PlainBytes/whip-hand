@@ -13,10 +13,10 @@
  * and stays wrong, and hiding one leaves the reader with no explanation.
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import {
-  Button, MessageBar, MessageBarActions, MessageBarBody, type MessageBarProps,
-} from '@fluentui/react-components';
+import type { CSSProperties } from 'react';
+import { Button } from '@fluentui/react-components';
 import { Dismiss20Regular } from '@fluentui/react-icons';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 const STORAGE_PREFIX = 'whiphand.dismissed.';
 
@@ -36,8 +36,11 @@ function writePersisted(key: string): void {
   }
 }
 
-type Props = Omit<MessageBarProps, 'intent' | 'children'> & {
+type Props = {
   dismissKey: string;
+  /** The bold word before the sentence; "Check" when the site has none better. */
+  word?: string;
+  style?: CSSProperties;
   persist?: boolean;
   /** Extra buttons, rendered beside the dismiss button. */
   actions?: ReactNode;
@@ -47,7 +50,7 @@ type Props = Omit<MessageBarProps, 'intent' | 'children'> & {
   'data-testid'?: string;
 };
 
-export function DismissibleWarning({ dismissKey, persist = false, actions, onDismiss, children, ...rest }: Props) {
+export function DismissibleWarning({ dismissKey, word, persist = false, actions, onDismiss, children, style, 'data-testid': testId }: Props) {
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const persisted = useMemo(() => persist && readPersisted(dismissKey), [persist, dismissKey]);
 
@@ -60,15 +63,19 @@ export function DismissibleWarning({ dismissKey, persist = false, actions, onDis
   };
 
   return (
-    <MessageBar intent="warning" {...rest}>
-      <MessageBarBody>{children}</MessageBarBody>
-      <MessageBarActions
-        containerAction={
-          <Button appearance="transparent" aria-label="Dismiss" icon={<Dismiss20Regular />} onClick={dismiss} />
-        }
-      >
-        {actions}
-      </MessageBarActions>
-    </MessageBar>
+    <PbMessageBar
+      intent="warning"
+      word={word}
+      style={style}
+      data-testid={testId}
+      actions={
+        <>
+          {actions}
+          <Button appearance="subtle" size="small" aria-label="Dismiss" icon={<Dismiss20Regular />} onClick={dismiss} />
+        </>
+      }
+    >
+      {children}
+    </PbMessageBar>
   );
 }

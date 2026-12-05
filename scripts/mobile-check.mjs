@@ -54,6 +54,13 @@ async function tap(locator) {
  * first. Both shapes go through here, so scenes never care which one is live.
  */
 export async function goTo(page, label) {
+  // A scene may leave a dialog open (it is what that scene measures); it
+  // would block every tap behind it, whichever page the next scene wants.
+  if (await page.getByRole('dialog').count()) {
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.locator('#root:not([aria-hidden])').waitFor({ state: 'attached' });
+  }
   const open = page.getByRole('button', { name: NAV_BUTTON });
   const drawer = await open.first().isVisible();
   if (drawer) await open.first().tap();
@@ -74,12 +81,6 @@ export async function goTo(page, label) {
  * (named for the active tab) whose "All runs" entry is the list.
  */
 async function goToRuns(page) {
-  // A scene may leave a dialog open (it is what that scene measures); it would block every tap behind it.
-  if (await page.getByRole('dialog').count()) {
-    await page.keyboard.press('Escape');
-    await page.getByRole('dialog').waitFor({ state: 'detached' });
-    await page.locator('#root:not([aria-hidden])').waitFor({ state: 'attached' });
-  }
   await goTo(page, 'Runs');
   const strip = page.getByTestId('run-tab-strip-narrow');
   if (await strip.count()) {

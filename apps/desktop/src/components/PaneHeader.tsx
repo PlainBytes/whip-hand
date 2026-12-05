@@ -53,7 +53,13 @@ export function PaneHeader(props: PaneHeaderProps) {
   const back = useContext(PaneBackContext);
   const { meta, actions, status } = props;
   return (
-    <div className="pb-panehead" data-testid={props['data-testid']}>
+    <div
+      className="pb-panehead"
+      data-testid={props['data-testid']}
+      // On a phone ("← Files" leads) the actions wrap under the name rather
+      // than squeezing it out: the name is the one thing never cut.
+      style={back ? { flexWrap: 'wrap', rowGap: 4, paddingBlock: 4 } : undefined}
+    >
       {back && (
         <Button
           appearance="subtle"
@@ -89,7 +95,7 @@ function FileLabel({ path, tooltip }: { path: string; tooltip?: string }) {
     <span className="pb-panehead__file" title={tooltip ?? path} data-testid="pane-file">
       <Document16Regular aria-hidden className="pb-icon" style={{ flexShrink: 0 }} />
       {/* One run of text: the file box's gap would split `src/` from `cart.ts`. */}
-      <span style={{ display: 'flex', minWidth: 0 }}>
+      <span style={{ display: 'flex', minWidth: 0, flex: '0 1 auto' }}>
         {dir && (
           <span className="pb-panehead__dir">
             <bdi dir="ltr">{dir}</bdi>

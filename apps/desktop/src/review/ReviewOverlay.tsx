@@ -32,7 +32,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button, Field, MessageBar, MessageBarBody, Spinner, Text, Textarea, Tooltip,
 } from '@fluentui/react-components';
-import { ArrowLeft20Regular, ArrowClockwise20Regular } from '@fluentui/react-icons';
+import { ArrowLeft20Regular, ArrowClockwise16Regular } from '@fluentui/react-icons';
 import { AttentionBadge } from '../components/AttentionBadge.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { FilePreview, type DocContext } from '../components/FilePreview.tsx';
@@ -44,6 +44,7 @@ import type { WorkingDiff } from '../diff/types.ts';
 import { DIFF_SOURCE_ID, type ReviewRequest } from './model.ts';
 import { RECESSED_SURFACE } from '../components/recessed-surface.ts';
 import { TreePreviewSplit } from '../components/TreePreviewSplit.tsx';
+import { PaneHeader } from '../components/PaneHeader.tsx';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { FileComment, ManualChoice } from '../shared/types.ts';
 import { errorMessage } from '../lib/error-message.ts';
@@ -124,7 +125,6 @@ export function ReviewOverlay({
     setSelectedFile(path);
     setDetailOpen(true);
   }
-  const detailTitle = source?.kind === 'diff' ? activeFile?.path : source?.label;
 
   const railContent = (
     <>
@@ -184,6 +184,18 @@ export function ReviewOverlay({
     )}
     </>
   );
+  const refresh = (
+    <Button
+      appearance="subtle"
+      size="small"
+      icon={<ArrowClockwise16Regular />}
+      data-testid="review-diff-refresh"
+      disabled={diffLoading}
+      aria-label="Refresh"
+      title="Re-read the working tree"
+      onClick={onRefreshDiff}
+    />
+  );
   const mainContent = (
     <>
     {source === undefined ? (
@@ -194,48 +206,42 @@ export function ReviewOverlay({
       </FileSystemProvider>
     ) : (
       /*
-        Refresh sits outside the branch below, not inside the
-        happy path: a failed read, a tree that changed under you, and an
-        empty result are exactly the states where re-reading is the thing
-        you want, and burying the button in the success case put it
-        everywhere except where it was needed.
+        Refresh is in every state's header, not only the happy path's: a
+        failed read, a tree that changed under you, and an empty result are
+        exactly the states where re-reading is the thing you want.
       */
-      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, gap: 8 }}>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-          <Button
-            appearance="subtle"
-            size="small"
-            icon={<ArrowClockwise20Regular />}
-            data-testid="review-diff-refresh"
-            disabled={diffLoading}
-            title="Re-read the working tree"
-            onClick={onRefreshDiff}
-          >
-            Refresh
-          </Button>
-        </div>
-        {diffLoading ? (
-          <EmptyState><Spinner size="tiny" /> Reading the working tree…</EmptyState>
-        ) : diffError !== null ? (
-          <MessageBar intent="error" data-testid="review-diff-error">
-            <MessageBarBody>Could not read the changes: {diffError}</MessageBarBody>
-          </MessageBar>
-        ) : diff === null ? (
-          // null means "not a git repo" — and only that. An empty list is
-          // a different sentence, below.
-          <EmptyState>This workspace isn&apos;t a git repository, so there is no diff to show.</EmptyState>
-        ) : activeFile === undefined ? (
-          <EmptyState>No changes in the working tree.</EmptyState>
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }}>
+        {diffLoading || diffError !== null || diff === null || activeFile === undefined ? (
+          <>
+            <PaneHeader title="Changes" actions={refresh} />
+            <div style={{ padding: '12px 16px' }}>
+              {diffLoading ? (
+                <EmptyState><Spinner size="tiny" /> Reading the working tree…</EmptyState>
+              ) : diffError !== null ? (
+                <MessageBar intent="error" data-testid="review-diff-error">
+                  <MessageBarBody>Could not read the changes: {diffError}</MessageBarBody>
+                </MessageBar>
+              ) : diff === null ? (
+                // null means "not a git repo" — and only that. An empty list is
+                // a different sentence, below.
+                <EmptyState>This workspace isn&apos;t a git repository, so there is no diff to show.</EmptyState>
+              ) : (
+                <EmptyState>No changes in the working tree.</EmptyState>
+              )}
+            </div>
+          </>
         ) : (
           <>
-            <DiffFileView file={activeFile} />
+            <DiffFileView file={activeFile} actions={refresh} />
             {request.capture?.perFile && (
-              <FileCommentBox
-                key={activeFile.path}
-                path={activeFile.path}
-                value={comments[activeFile.path] ?? ''}
-                onChange={body => setComments(current => ({ ...current, [activeFile.path]: body }))}
-              />
+              <div style={{ flexShrink: 0, padding: '8px 12px', borderTop: 'var(--hairline) solid var(--line)' }}>
+                <FileCommentBox
+                  key={activeFile.path}
+                  path={activeFile.path}
+                  value={comments[activeFile.path] ?? ''}
+                  onChange={body => setComments(current => ({ ...current, [activeFile.path]: body }))}
+                />
+              </div>
             )}
           </>
         )}
@@ -297,7 +303,6 @@ export function ReviewOverlay({
           preview={mainContent}
           hasSelection={detailOpen}
           onBack={() => setDetailOpen(false)}
-          detailTitle={detailTitle}
           storageKey="review-overlay-rail"
         />
       ) : (

@@ -88,12 +88,15 @@ function FileLabel({ path, tooltip }: { path: string; tooltip?: string }) {
   return (
     <span className="pb-panehead__file" title={tooltip ?? path} data-testid="pane-file">
       <Document16Regular aria-hidden className="pb-icon" style={{ flexShrink: 0 }} />
-      {dir && (
-        <span className="pb-panehead__dir">
-          <bdi dir="ltr">{dir}</bdi>
-        </span>
-      )}
-      <span className="pb-panehead__name">{name}</span>
+      {/* One run of text: the file box's gap would split `src/` from `cart.ts`. */}
+      <span style={{ display: 'flex', minWidth: 0 }}>
+        {dir && (
+          <span className="pb-panehead__dir">
+            <bdi dir="ltr">{dir}</bdi>
+          </span>
+        )}
+        <span className="pb-panehead__name">{name}</span>
+      </span>
     </span>
   );
 }

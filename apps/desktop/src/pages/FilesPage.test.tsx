@@ -25,11 +25,11 @@ function renderFilesPage(fs: FakeFileSystem) {
 
 /**
  * Operations moved from a page toolbar onto the tree rows, so tests drive
- * them the way a user does: point at the row, click its action. Fluent only
- * renders a row's actions while it is hovered, focused or selected.
+ * them the way a user does: point at the row, click its action. CSS shows a
+ * row's actions on hover and on the selected row.
  */
 function rowAction(rowName: string, action: RegExp) {
-  fireEvent.mouseOver(screen.getByText(rowName));
+  fireEvent.mouseOver(screen.getByRole('treeitem', { name: rowName }));
   fireEvent.click(screen.getByRole('button', { name: action }));
 }
 
@@ -39,7 +39,7 @@ describe('FilesPage', () => {
   it('offers a resize handle that saves under the Files page key only', async () => {
     window.localStorage.clear();
     renderFilesPage(workspace());
-    await screen.findByText('README.md');
+    await screen.findByRole('treeitem', { name: 'README.md' });
     fireEvent.keyDown(screen.getByRole('separator', { name: /resize file list/i }), { key: 'ArrowRight' });
     expect(window.localStorage.getItem('whiphand.files.treeWidth')).toBe('296');
     expect(window.localStorage.getItem('whiphand.run.artifactsTreeWidth')).toBeNull();
@@ -48,7 +48,7 @@ describe('FilesPage', () => {
 
   it('previews the file clicked in the tree', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     expect(await screen.findByRole('heading', { name: 'Readme' })).toBeInTheDocument();
   });
 
@@ -57,7 +57,7 @@ describe('FilesPage', () => {
     // writing the previewed file should show up without a re-select.
     const fs = workspace();
     renderFilesPage(fs);
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     await screen.findByRole('heading', { name: 'Readme' });
 
     fs.setFileSilently('/ws/README.md', '# Readme\n\n## Appended');
@@ -68,19 +68,19 @@ describe('FilesPage', () => {
 
   it('switches preview when another file is clicked', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     await screen.findByRole('heading', { name: 'Readme' });
-    fireEvent.click(screen.getByText('notes.md'));
+    fireEvent.click(screen.getByRole('treeitem', { name: 'notes.md' }));
     expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
   });
 
   it('warns before leaving a file with unsaved edits, and stays put when told to', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'unsaved' } });
 
-    fireEvent.click(screen.getByText('notes.md'));
+    fireEvent.click(screen.getByRole('treeitem', { name: 'notes.md' }));
     expect(await screen.findByText(/unsaved changes/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /keep editing/i }));
@@ -89,17 +89,17 @@ describe('FilesPage', () => {
 
   it('moves on and drops the edits when discard is confirmed', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'unsaved' } });
-    fireEvent.click(screen.getByText('notes.md'));
+    fireEvent.click(screen.getByRole('treeitem', { name: 'notes.md' }));
     fireEvent.click(await screen.findByRole('button', { name: /discard/i }));
     expect(await screen.findByRole('heading', { name: 'Notes' })).toBeInTheDocument();
   });
 
   it('warns before leaving a file with unsaved edits, even when the next click is a directory', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'unsaved' } });
 
@@ -137,7 +137,7 @@ describe('FilesPage markdown navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Findings' })).toBeInTheDocument();
     // The tree expanded to show where the reader landed: docs/ was collapsed
     // (and unlisted) until the link was followed.
-    expect(await screen.findByText('review.md')).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'review.md' })).toBeInTheDocument();
   });
 });
 
@@ -158,7 +158,7 @@ describe('FilesPage file operations', () => {
 
   it('refuses a name that already exists', async () => {
     renderFilesPage(workspace());
-    await screen.findByText('README.md');
+    await screen.findByRole('treeitem', { name: 'README.md' });
     fireEvent.click(screen.getByRole('button', { name: /new file in ws/i }));
     fireEvent.change(screen.getByRole('textbox', { name: /name/i }), { target: { value: 'README.md' } });
     fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
@@ -167,7 +167,7 @@ describe('FilesPage file operations', () => {
 
   it('refuses a name containing a path separator', async () => {
     renderFilesPage(workspace());
-    await screen.findByText('README.md');
+    await screen.findByRole('treeitem', { name: 'README.md' });
     fireEvent.click(screen.getByRole('button', { name: /new file in ws/i }));
     fireEvent.change(screen.getByRole('textbox', { name: /name/i }), { target: { value: '../escape.md' } });
     fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
@@ -177,7 +177,7 @@ describe('FilesPage file operations', () => {
   it('creates a new folder', async () => {
     const fs = workspace();
     renderFilesPage(fs);
-    await screen.findByText('README.md');
+    await screen.findByRole('treeitem', { name: 'README.md' });
     fireEvent.click(screen.getByRole('button', { name: /new folder in ws/i }));
     fireEvent.change(screen.getByRole('textbox', { name: /name/i }), { target: { value: 'ideas' } });
     fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
@@ -187,7 +187,7 @@ describe('FilesPage file operations', () => {
   it('renames the selected file and keeps previewing it under its new name', async () => {
     const fs = workspace();
     renderFilesPage(fs);
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     await screen.findByRole('heading', { name: 'Readme' });
     rowAction('README.md', /rename README\.md/i);
     fireEvent.change(screen.getByRole('textbox', { name: /name/i }), { target: { value: 'GUIDE.md' } });
@@ -196,7 +196,7 @@ describe('FilesPage file operations', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /^rename$/i }));
 
-    expect(await screen.findByText('GUIDE.md')).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'GUIDE.md' })).toBeInTheDocument();
     await waitFor(async () => {
       await expect(fs.exists('/ws/README.md')).resolves.toBe(false);
     });
@@ -204,7 +204,7 @@ describe('FilesPage file operations', () => {
 
   it('renders the delete confirmation button in filled red', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('notes.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'notes.md' }));
     await screen.findByRole('heading', { name: 'Notes' });
     rowAction('notes.md', /delete notes\.md/i);
     const dialog = await screen.findByRole('dialog');
@@ -215,7 +215,7 @@ describe('FilesPage file operations', () => {
   it('deletes the selected file after confirmation and clears the preview', async () => {
     const fs = workspace();
     renderFilesPage(fs);
-    fireEvent.click(await screen.findByText('notes.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'notes.md' }));
     await screen.findByRole('heading', { name: 'Notes' });
     rowAction('notes.md', /delete notes\.md/i);
     const dialog = await screen.findByRole('dialog');
@@ -243,7 +243,7 @@ describe('FilesPage toolbar operations with unsaved edits', () => {
   afterEach(() => useAppStore.setState({ workspacePath: null, filesDirty: false }));
 
   async function editReadme(): Promise<void> {
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     fireEvent.click(await screen.findByRole('button', { name: /^edit$/i }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'unsaved' } });
     await waitFor(() => expect(useAppStore.getState().filesDirty).toBe(true));
@@ -275,7 +275,7 @@ describe('FilesPage toolbar operations with unsaved edits', () => {
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: /^rename$/i }));
 
-    expect(await screen.findByText('GUIDE.md')).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'GUIDE.md' })).toBeInTheDocument();
     // The pre-edit contents move with the file: the draft was discarded, not saved.
     await waitFor(async () => {
       expect(new TextDecoder().decode(await fs.readFile('/ws/GUIDE.md'))).toBe('# Readme');
@@ -321,7 +321,7 @@ describe('FilesPage selection invalidation', () => {
     const fs = workspace();
     fs.setFile('/other/elsewhere.md', '# Elsewhere');
     renderFilesPage(fs);
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     await screen.findByRole('heading', { name: 'Readme' });
 
     // The workspace picker lives in the always-visible header, so this can
@@ -336,7 +336,7 @@ describe('FilesPage selection invalidation', () => {
   it('clears the selection when the selected file vanishes from a refreshed listing', async () => {
     const fs = workspace();
     renderFilesPage(fs);
-    fireEvent.click(await screen.findByText('notes.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'notes.md' }));
     await screen.findByRole('heading', { name: 'Notes' });
 
     // Deleted by something else — the watcher re-lists /ws and the node goes
@@ -347,14 +347,14 @@ describe('FilesPage selection invalidation', () => {
     // The row is gone too, so nothing is left holding the stale path — the
     // toolbar button this used to assert on no longer exists; operations
     // live on the rows.
-    expect(screen.queryByText('notes.md')).not.toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'notes.md' })).not.toBeInTheDocument();
   });
 });
 
 describe('FilesPage editor actions', () => {
   it('offers Edit once, beside the file it acts on', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     await screen.findByRole('heading', { name: 'Readme' });
 
     // Exactly one: the pane owns these controls outright now, and two copies
@@ -367,7 +367,7 @@ describe('FilesPage editor actions', () => {
 
   it('retracts the actions when no file is open', async () => {
     renderFilesPage(workspace());
-    await screen.findByText('README.md');
+    await screen.findByRole('treeitem', { name: 'README.md' });
     expect(screen.queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
   });
 });
@@ -378,7 +378,7 @@ describe('FilesPage actions that do not touch the draft', () => {
   it('deletes an unrelated file without warning about unsaved edits', async () => {
     const fs = workspace();
     renderFilesPage(fs);
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     fireEvent.click(await screen.findByRole('button', { name: /^edit$/i }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'unsaved' } });
 
@@ -397,7 +397,7 @@ describe('FilesPage actions that do not touch the draft', () => {
 
   it('creates a folder without warning about unsaved edits', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     fireEvent.click(await screen.findByRole('button', { name: /^edit$/i }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'unsaved' } });
 
@@ -419,19 +419,19 @@ describe('FilesPage on a narrow screen', () => {
 
   it('shows the tree alone, then only the preview with Back to files', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     expect(await screen.findByRole('heading', { name: 'Readme' })).toBeInTheDocument();
-    expect(screen.queryByText('notes.md')).not.toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'notes.md' })).not.toBeInTheDocument();
     expect(screen.queryByRole('separator')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
-    expect(await screen.findByText('notes.md')).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'notes.md' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Readme' })).not.toBeInTheDocument();
   });
 
   it('raises the unsaved-edits guard on Back, and stays on the file when told to', async () => {
     renderFilesPage(workspace());
-    fireEvent.click(await screen.findByText('README.md'));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'README.md' }));
     fireEvent.click(await screen.findByRole('button', { name: /edit/i }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'unsaved' } });
 
@@ -442,6 +442,6 @@ describe('FilesPage on a narrow screen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
     fireEvent.click(await screen.findByRole('button', { name: /discard/i }));
-    expect(await screen.findByText('notes.md')).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'notes.md' })).toBeInTheDocument();
   });
 });

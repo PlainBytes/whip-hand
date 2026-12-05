@@ -1893,6 +1893,7 @@ export function RunDetailPage({
                 )}
                 preview={(
                   <FilePreview
+                    rootPath={runDir}
                     path={selectedArtifactNode?.kind === 'dir' ? null : selectedArtifactPath}
                     onDirtyChange={setArtifactDirty}
                     docContext={artifactDocContext}

@@ -84,10 +84,56 @@ describe('FilePreview', () => {
   });
 });
 
+describe('FilePreview header', () => {
+  function renderUnder(fs: FakeFileSystem, path: string, rootPath?: string) {
+    return render(
+      <FileSystemProvider fs={fs}>
+        <FilePreview path={path} rootPath={rootPath} onDirtyChange={() => {}} />
+      </FileSystemProvider>,
+    );
+  }
+
+  it('shows the path relative to its root, with the absolute one as the tooltip', async () => {
+    renderUnder(fsWith({ '/ws/docs/a.md': '# Title' }), '/ws/docs/a.md', '/ws');
+    await screen.findByRole('heading', { name: 'Title' });
+    const file = screen.getByTestId('pane-file');
+    expect(file.querySelector('.pb-panehead__dir')).toHaveTextContent(/^docs\/$/);
+    expect(file.querySelector('.pb-panehead__name')).toHaveTextContent(/^a\.md$/);
+    expect(file).toHaveAttribute('title', '/ws/docs/a.md');
+    expect(screen.queryByText('/ws/docs/a.md')).not.toBeInTheDocument();
+  });
+
+  it('copies the absolute path', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    renderUnder(fsWith({ '/ws/a.md': '# Title' }), '/ws/a.md', '/ws');
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy path' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('/ws/a.md'));
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the header when the file cannot be opened', async () => {
+    const fs = new FakeFileSystem();
+    renderUnder(fs, '/ws/gone.md', '/ws');
+    expect(await screen.findByText(/could not open this file/i)).toBeInTheDocument();
+    expect(screen.getByTestId('pane-file')).toHaveTextContent('gone.md');
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('switches Rendered and Source as a pressed pair, not tabs', async () => {
+    renderUnder(fsWith({ '/ws/a.md': '# Title' }), '/ws/a.md', '/ws');
+    const rendered = await screen.findByRole('button', { name: 'Rendered' });
+    expect(rendered).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }));
+    expect(screen.getByRole('button', { name: 'Source' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+  });
+});
+
 describe('FilePreview source toggle', () => {
   it('offers the source without entering edit mode', async () => {
     renderPreview(fsWith({ '/ws/a.md': '# Title' }), '/ws/a.md');
-    fireEvent.click(await screen.findByRole('tab', { name: 'Source' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Source' }));
     // The raw text, highlighted as markdown — and no editable field.
     await waitFor(() => expect(screen.getByTestId('preview-source').textContent).toBe('# Title'));
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
@@ -96,20 +142,20 @@ describe('FilePreview source toggle', () => {
 
   it('goes back to the rendered document', async () => {
     renderPreview(fsWith({ '/ws/a.md': '# Title' }), '/ws/a.md');
-    fireEvent.click(await screen.findByRole('tab', { name: 'Source' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Source' }));
     // Confirms the Source click actually did something — without this, a
     // no-op Source click would still leave the heading in the document
     // throughout and the test below would pass for the wrong reason.
     await screen.findByTestId('preview-source');
-    fireEvent.click(screen.getByRole('tab', { name: 'Rendered' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rendered' }));
     expect(await screen.findByRole('heading', { name: 'Title' })).toBeInTheDocument();
     expect(screen.queryByTestId('preview-source')).not.toBeInTheDocument();
   });
 
   it('offers no source toggle for a non-markdown file', async () => {
     renderPreview(fsWith({ '/ws/a.yaml': 'name: x' }), '/ws/a.yaml');
-    await screen.findByText('/ws/a.yaml');
-    expect(screen.queryByRole('tab', { name: 'Source' })).not.toBeInTheDocument();
+    await screen.findByTestId('preview-source');
+    expect(screen.queryByRole('button', { name: 'Source' })).not.toBeInTheDocument();
   });
 
   it('scrolls the document rather than the page', async () => {
@@ -117,7 +163,8 @@ describe('FilePreview source toggle', () => {
     // The style contract, not just presence: this is what makes the
     // container the one that scrolls instead of the host page — a bare
     // existence check would still pass with `overflow: auto` removed.
-    expect(await screen.findByTestId('preview-scroll')).toHaveStyle({ overflow: 'auto' });
+    // `overflow: auto` comes from the pane body class (pb-pane__scroll).
+    expect(await screen.findByTestId('preview-scroll')).toHaveClass('pb-pane__scroll');
   });
 });
 
@@ -323,16 +370,14 @@ describe('FilePreview images', () => {
     expect(await blobTypeFor('/ws/attachments/bug.png', 'x'.repeat(2 * 1024 * 1024 + 1))).toBe('image/png');
   });
 
-  // Regression test: FilePreview's early returns (this one included) are the
-  // sole child of a `display: flex` pane on both host pages (Task 9). A flex
-  // item's default `align-self: stretch` would otherwise stretch the <img>
-  // to the pane's full height and distort it. jsdom has no layout engine, so
-  // this asserts the style contract that prevents the stretch rather than
-  // rendered geometry — the same pattern as "FilePreview editor sizing" below.
+  // jsdom has no layout engine, so this asserts the style contract that
+  // keeps the image's aspect ratio rather than rendered geometry — the same
+  // pattern as "FilePreview editor sizing" below. A block, not a flex item,
+  // so nothing stretches it.
   it('does not stretch or distort a rendered image', async () => {
     renderPreview(fsWith({ '/ws/shot.png': 'not really a png' }), '/ws/shot.png');
     const img = await screen.findByRole('img');
-    expect(img).toHaveStyle({ alignSelf: 'flex-start', maxHeight: '100%', objectFit: 'contain' });
+    expect(img).toHaveStyle({ display: 'block', maxHeight: '100%', objectFit: 'contain' });
   });
 });
 
@@ -568,7 +613,7 @@ describe('FilePreview live refresh', () => {
   it('refreshes the source view too, not only the rendered one', async () => {
     const fs = fsWith({ '/ws/plan.md': '# Draft' });
     const { container } = renderLive(fs, '/ws/plan.md');
-    fireEvent.click(await screen.findByRole('tab', { name: 'Source' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Source' }));
     await waitFor(() => expect(container.querySelector('code.hljs')?.textContent).toBe('# Draft'));
 
     fs.setFileSilently('/ws/plan.md', '# Draft\n\nappended');

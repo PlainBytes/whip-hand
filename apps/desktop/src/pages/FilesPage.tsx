@@ -325,6 +325,7 @@ export function FilesPage() {
         preview={(
           <FilePreview
             path={selectedNode?.kind === 'dir' ? null : selectedPath}
+            rootPath={workspacePath}
             onDirtyChange={noteDirty}
             startInEditMode={openInEditMode}
             docContext={docContext}

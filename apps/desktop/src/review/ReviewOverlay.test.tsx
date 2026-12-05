@@ -369,7 +369,8 @@ describe('ReviewOverlay on a phone', () => {
     expect(screen.queryByRole('listbox', { name: 'Changed files' })).toBeNull();
     expect(screen.getAllByTestId('diff-file-path')).toHaveLength(1);
     expect(screen.getByTestId('diff-file-path')).toHaveTextContent('src/y.ts');
-    expect(screen.getByTestId('tree-preview-title')).toHaveTextContent('src/y.ts');
+    // The diff's own header starts with "← Files".
+    expect(screen.getByRole('button', { name: 'Back to files' }).closest('.pb-panehead')).toBe(screen.getByTestId('diff-file-path'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
     expect(screen.getByRole('listbox', { name: 'Changed files' })).toBeInTheDocument();
@@ -383,7 +384,7 @@ describe('ReviewOverlay on a phone', () => {
       diff: DIFF,
     });
     fireEvent.click(screen.getByTestId('review-source-a'));
-    expect(screen.getByTestId('tree-preview-title')).toHaveTextContent('review.md');
+    expect(screen.getByTestId('pane-file')).toHaveTextContent('review.md');
     expect(screen.queryByRole('listbox', { name: 'Changed files' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
     expect(screen.getByTestId('review-source-a')).toBeInTheDocument();

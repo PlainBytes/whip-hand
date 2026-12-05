@@ -144,6 +144,7 @@ export function StepTile({
             gap: 0,
             opacity: disabled ? 0.55 : 1,
             background: highlight ? HIGHLIGHT_BACKGROUND[highlight] : undefined,
+            borderRadius: 'var(--radius-m)',
             overflow: 'hidden',
           }}
         >

@@ -45,7 +45,7 @@ export function StagesGroup({
         data-testid={`stages-disabled-${stages.id}`}
         style={{
           display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px',
-          border: '1px dashed var(--colorNeutralStroke2)', opacity: 0.55,
+          border: '1px dashed var(--colorNeutralStroke2)', borderRadius: 'var(--radius-m)', opacity: 0.55,
         }}
       >
         <Text size={100} style={{ color: 'var(--colorNeutralForeground3)' }}>{ordinal}</Text>
@@ -62,6 +62,7 @@ export function StagesGroup({
       style={{
         position: 'relative',
         border: '1px dashed var(--colorNeutralStroke2)',
+        borderRadius: 'var(--radius-l)',
         background: NEST_BACKGROUND[nestLevel % NEST_BACKGROUND.length],
         padding: '18px 14px 12px',
         margin: '10px 0 4px',
@@ -74,7 +75,7 @@ export function StagesGroup({
         data-testid={`stages-label-${stages.id}`}
         style={{
           position: 'absolute', top: -11, left: 10,
-          background: 'var(--colorNeutralBackground1)', padding: '0 6px',
+          background: 'var(--colorNeutralBackground1)', borderRadius: 'var(--radius-s)', padding: '0 6px',
           display: 'flex', alignItems: 'center', gap: 4,
         }}
       >

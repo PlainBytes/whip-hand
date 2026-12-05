@@ -58,6 +58,7 @@ export function StepSummary({
         display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0,
         opacity: disabled ? 0.55 : 1,
         background: highlight ? HIGHLIGHT_BACKGROUND[highlight] : undefined,
+        borderRadius: 'var(--radius-s)',
       }}
     >
       <Text size={200} style={{ minWidth: 18, textAlign: 'right', color: 'var(--colorNeutralForeground3)' }}>

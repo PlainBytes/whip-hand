@@ -38,7 +38,7 @@ export function RunCard({ run, waiting, stages, workspace, onOpen, actions }: Ru
       data-testid={`run-card-${run.runId}`}
       style={{
         display: 'flex', alignItems: 'stretch', gap: 4,
-        border: `1px solid ${tokens.colorNeutralStroke2}`,
+        border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: 'var(--radius-m)',
         background: tokens.colorNeutralBackground1,
       }}
     >

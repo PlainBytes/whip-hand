@@ -278,7 +278,7 @@ export function ReviewOverlay({
           <span
             tabIndex={0}
             data-testid="review-instructions"
-            style={{ display: 'inline-flex' }}
+            style={{ display: 'inline-flex', borderRadius: 'var(--radius-s)' }}
           >
             <AttentionBadge label={request.badge} />
           </span>

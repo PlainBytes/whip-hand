@@ -69,7 +69,7 @@ function LoopView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: Nod
       data-testid={`step-loop-${node.key}`}
       style={{
         border: `1px dashed ${stepStatusColor(node.loop.status)}`,
-        padding: 6,
+        borderRadius: 'var(--radius-l)', padding: 6,
         // A direct child of a track, which scrolls rather than shrinks: the
         // box keeps its width instead of being squeezed to the window's.
         flexShrink: 0,
@@ -194,7 +194,7 @@ function StagesView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: N
       style={{
         display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4,
         border: `1px dashed ${stepStatusColor(node.stages.status)}`,
-        padding: 6,
+        borderRadius: 'var(--radius-l)', padding: 6,
         // As for a loop: a `stages` step inside a loop is a direct child of
         // that loop's track, and must not shrink with the window.
         flexShrink: 0,

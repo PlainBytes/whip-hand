@@ -108,7 +108,7 @@ export function RemoteAccessCard() {
           <>
             <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
               <Suspense fallback={<Spinner size="tiny" />}>
-                <div style={{ background: '#fff', padding: 8, lineHeight: 0 }}>
+                <div style={{ background: '#fff', padding: 8, borderRadius: 'var(--radius-s)', lineHeight: 0 }}>
                   <QRCodeSVG value={url} size={180} />
                 </div>
               </Suspense>

@@ -51,7 +51,7 @@ function RemoteAccessIndicator({ collapsed }: { collapsed: boolean }) {
           <span
             aria-hidden
             style={{
-              width: 8, height: 8,
+              width: 8, height: 8, borderRadius: 'var(--radius-xs)',
               background: 'var(--colorPaletteGreenForeground1)', flexShrink: 0,
             }}
           />

@@ -84,7 +84,7 @@ function WorkspaceCard({ w, actions }: { w: WorkspaceDetails; actions: ColumnAct
     <div
       data-testid={`workspace-card-${w.path}`}
       style={{
-        display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 12px',
+        display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 12px', borderRadius: 'var(--radius-m)',
         border: '1px solid var(--colorNeutralStroke2)', background: 'var(--colorNeutralBackground1)',
       }}
     >

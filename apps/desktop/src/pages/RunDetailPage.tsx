@@ -1968,7 +1968,7 @@ export function RunDetailPage({
                 data-testid="log-filter-step"
                 value={logStepFilter}
                 onChange={e => setLogStepFilter(e.target.value)}
-                style={{ height: 32 }}
+                style={{ height: 32, borderRadius: 'var(--radius-s)' }}
               >
                 <option value="">All steps</option>
                 {logStepIds.map(id => <option key={id} value={id}>{id}</option>)}

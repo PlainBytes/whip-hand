@@ -17,7 +17,6 @@ import {
   MenuList,
   MenuPopover,
   MenuTrigger,
-  MessageBarTitle,
   SplitButton,
   Tab,
   TabList,
@@ -1599,9 +1598,9 @@ export function RunDetailPage({
         <div style={{ flexShrink: 0, paddingTop: 8 }}>
           <DismissibleWarning
             dismissKey={`degraded:${degradations.map(d => `${d.capability}:${d.stepId ?? ''}`).join(',')}`}
+            word="Degraded"
             data-testid="run-degraded"
           >
-            <MessageBarTitle>Degraded</MessageBarTitle>
             {degradations.map(d => (
               <div key={`${d.capability}:${d.stepId ?? ''}`} data-testid="run-degradation">{degradationLine(d)}</div>
             ))}

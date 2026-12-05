@@ -1179,7 +1179,9 @@ describe('RunDetailPage', () => {
       });
 
       const panel = await screen.findByTestId('run-degraded');
-      expect(panel).toHaveTextContent('Degraded');
+      // The bar's own bold word, not the default "Check" plus a second title.
+      expect(panel.querySelector('.pb-msg__word')).toHaveTextContent(/^Degraded$/);
+      expect(panel.querySelector('.fui-MessageBarTitle')).toBeNull();
       const lines = within(panel).getAllByTestId('run-degradation');
       expect(lines).toHaveLength(2);
       expect(lines[0]).toHaveTextContent('Read-only tree guard off (not a git repository) — not a git repository');

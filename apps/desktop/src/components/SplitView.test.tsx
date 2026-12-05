@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PaneHeader } from './PaneHeader.tsx';
 import { SplitView } from './SplitView.tsx';
 
@@ -61,5 +62,39 @@ describe('SplitView', () => {
       fireEvent.click(back);
       expect(onBack).toHaveBeenCalledOnce();
     });
+  });
+
+  it('keeps the main pane, and its draft, when the window crosses the breakpoint', () => {
+    // A matchMedia whose width can change, as a resized window's does.
+    let narrowNow = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (q: string) => ({
+      get matches() { return q === '(max-width: 600px)' && narrowNow; },
+      addEventListener: (_type: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn),
+    }));
+    const resize = (narrow: boolean) => act(() => {
+      narrowNow = narrow;
+      listeners.forEach(fn => fn());
+    });
+    function Draft() {
+      const [text, setText] = useState('');
+      return <textarea aria-label="Draft" value={text} onChange={event => setText(event.target.value)} />;
+    }
+    render(
+      <SplitView side={<div>the side</div>} main={<Draft />} storageKey="test.splitWidth" showMain onBack={vi.fn()} />,
+    );
+    const draft = screen.getByRole('textbox', { name: 'Draft' });
+    fireEvent.change(draft, { target: { value: 'unsaved' } });
+
+    resize(true);
+    expect(screen.queryByText('the side')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(draft);
+    expect(draft).toHaveValue('unsaved');
+
+    resize(false);
+    expect(screen.getByText('the side')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(draft);
+    expect(draft).toHaveValue('unsaved');
   });
 });

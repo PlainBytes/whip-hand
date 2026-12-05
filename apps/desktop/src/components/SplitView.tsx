@@ -9,7 +9,8 @@
  * Narrow (600px and under) there is no split: the side pane fills the width
  * until `showMain`, then the main pane replaces it and its PaneHeader starts
  * with "← Files" (provided through PaneBackContext). The main pane is
- * unmounted rather than hidden while the side pane shows, and Back is the
+ * unmounted rather than hidden while the side pane shows, but it is kept
+ * when the window crosses the breakpoint while it shows. Back is the
  * parent's `onBack`: the parent owns the selection and any unsaved-draft
  * guard, so it decides whether Back goes back now or asks first.
  */
@@ -45,9 +46,13 @@ export function SplitView({
   const narrow = useNarrowLayout(SPLIT_NARROW_MAX_WIDTH);
   const back = useMemo<PaneBack>(() => ({ label: backLabel, onBack }), [backLabel, onBack]);
 
-  if (!narrow) {
-    return (
-      <div className="pb-split" data-testid={testId} style={FILL}>
+  // One frame in both layouts, with the main pane always the second child:
+  // only its props change when the window crosses the breakpoint, so React
+  // keeps it, and an unsaved draft in it survives the resize.
+  const mainShown = !narrow || showMain;
+  return (
+    <div className="pb-split" data-testid={testId} style={FILL}>
+      {!narrow ? (
         <ResizablePane
           storageKey={storageKey}
           defaultSize={defaultSize}
@@ -56,26 +61,20 @@ export function SplitView({
         >
           {side}
         </ResizablePane>
-        <div className="pb-pane pb-pane--main">{main}</div>
-      </div>
-    );
-  }
-
-  if (!showMain) {
-    return (
-      <div className="pb-split" data-testid={testId} style={FILL}>
+      ) : showMain ? null : (
         <div className="pb-pane pb-pane--side" data-testid="tree-preview-tree" style={FILL}>
           {side}
         </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="pb-split" data-testid={testId} style={FILL}>
-      <div className="pb-pane pb-pane--main" data-testid="tree-preview-detail" style={FILL}>
-        <PaneBackContext.Provider value={back}>{main}</PaneBackContext.Provider>
-      </div>
+      )}
+      {mainShown && (
+        <div
+          className="pb-pane pb-pane--main"
+          data-testid={narrow ? 'tree-preview-detail' : undefined}
+          style={narrow ? FILL : undefined}
+        >
+          <PaneBackContext.Provider value={narrow ? back : null}>{main}</PaneBackContext.Provider>
+        </div>
+      )}
     </div>
   );
 }

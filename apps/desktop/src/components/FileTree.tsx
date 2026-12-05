@@ -295,6 +295,16 @@ export function FileTree(props: FileTreeProps) {
   })();
 
   /**
+   * The tree keeps one tab stop, and it must be a row that is in the DOM. When
+   * the focused or selected row has scrolled out of the rendered window, the
+   * first rendered row takes it, or Tab would skip the whole tree.
+   */
+  const virtualItems = virtual.getVirtualItems();
+  const renderedTabStop = virtualItems.some(item => item.index === tabbableIndex)
+    ? tabbableIndex
+    : virtualItems[0]?.index;
+
+  /**
    * The row renders a frame or more after the scroll that brings it in; focus
    * it once it has. Bounded by time rather than frames, so a busy main thread
    * delays the focus instead of dropping it.
@@ -426,7 +436,7 @@ export function FileTree(props: FileTreeProps) {
         ) : (
           <div role="tree" aria-label={label} className="pb-tree" onKeyDown={onKeyDown}>
             <div role="none" aria-hidden="true" style={{ height: before }} />
-            {virtual.getVirtualItems().map(item => {
+            {virtualItems.map(item => {
               const row = rows[item.index];
               const value = visibleRowValue(row);
               return (
@@ -436,7 +446,7 @@ export function FileTree(props: FileTreeProps) {
                   index={item.index}
                   selected={row.kind === 'node' && row.node.path === selectedPath}
                   open={openSet.has(value)}
-                  tabbable={item.index === tabbableIndex}
+                  tabbable={item.index === renderedTabStop}
                   actions={actions}
                   measure={virtual.measureElement}
                   onActivate={activate}

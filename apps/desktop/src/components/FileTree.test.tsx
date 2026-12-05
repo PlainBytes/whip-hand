@@ -434,6 +434,26 @@ describe('FileTree: a long listing', () => {
     expect((tree.firstElementChild as HTMLElement).style.height).toMatch(/^0(px)?$|^$/);
   });
 
+  it('keeps a tab stop in the DOM when the focused row scrolls out', () => {
+    setVirtualViewportHeight(300);
+    const { container } = renderBig();
+    const tabStops = () => [...container.querySelectorAll('[role=treeitem][tabindex="0"]')];
+    const third = screen.getAllByRole('treeitem')[2];
+    fireEvent.focus(third);
+    expect(tabStops()).toEqual([third]);
+
+    const scroller = container.querySelector('[data-virtual-scroller]') as HTMLElement;
+    scroller.scrollTop = 5000;
+    fireEvent.scroll(scroller);
+    expect(third.isConnected).toBe(false);
+    const first = screen.getAllByRole('treeitem')[0];
+    expect(tabStops()).toEqual([first]);
+
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    expect(tabStops()).toEqual([screen.getAllByRole('treeitem')[2]]);
+  });
+
   // Home and ArrowLeft to a parent scrolled out of the window take the same
   // path, and all three were checked by hand in Chromium. jsdom's focus is
   // too timing-dependent under a loaded suite to chain a second jump.

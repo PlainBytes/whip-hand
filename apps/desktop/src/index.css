@@ -54,3 +54,10 @@ body {
 .pb-split__handle[aria-orientation="horizontal"]:hover::before,
 .pb-split__handle[aria-orientation="horizontal"].is-dragging::before,
 .pb-split__handle[aria-orientation="horizontal"]:focus-visible::before { width: 100%; height: 2px; }
+
+/* File tree row actions (FileTree.tsx): at the row's end, shown on hover and
+   on the selected row, so the name keeps the width the rest of the time. */
+.wh-tree__actions { display: none; flex: none; margin-left: auto; gap: 2px; }
+.pb-tree__row:hover .wh-tree__actions,
+.pb-tree__row[aria-selected="true"] .wh-tree__actions { display: inline-flex; }
+.pb-tree__row .wh-tree__actions .fui-Button { min-width: 0; height: 22px; padding: 0 2px; }

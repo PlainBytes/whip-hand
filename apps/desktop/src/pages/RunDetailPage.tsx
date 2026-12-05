@@ -1887,6 +1887,8 @@ export function RunDetailPage({
                       current.includes(path) ? current.filter(p => p !== path) : [...current, path]
                     ))}
                     onSelect={setSelectedArtifactPath}
+                    label="Artifacts"
+                    count={artifacts.length}
                   />
                 )}
                 preview={(

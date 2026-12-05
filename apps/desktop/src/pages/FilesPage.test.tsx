@@ -304,7 +304,7 @@ describe('FilesPage toolbar operations with unsaved edits', () => {
     renderFilesPage(workspace());
     await editReadme();
 
-    fireEvent.click(screen.getByRole('button', { name: /new file/i }));
+    fireEvent.click(screen.getByRole('button', { name: /new file in ws/i }));
     expect(await screen.findByText(/unsaved changes/i)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /name/i })).not.toBeInTheDocument();
   });

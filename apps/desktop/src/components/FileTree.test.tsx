@@ -72,10 +72,16 @@ describe('FileTree', () => {
     expect(screen.queryByText('node_modules')).not.toBeInTheDocument();
   });
 
-  it('keeps row labels on one line so deep names scroll instead of wrapping', async () => {
-    renderTree(workspace());
-    const label = await screen.findByText('README.md');
-    expect(label).toHaveStyle({ whiteSpace: 'nowrap' });
+  it('cuts a long file name in the middle, keeping its end, with the full name as the tooltip', async () => {
+    const fs = workspace();
+    fs.setFile('/ws/a-very-long-implementation-notes.md', 'x');
+    renderTree(fs);
+    const row = await screen.findByRole('treeitem', { name: 'a-very-long-implementation-notes.md' });
+    expect(row).toHaveAttribute('title', 'a-very-long-implementation-notes.md');
+    expect(row.querySelector('.pb-tree__head')).toHaveTextContent(/^a-very-long-implementatio$/);
+    expect(row.querySelector('.pb-tree__tail')).toHaveTextContent(/^n-notes\.md$/);
+    // Short names and folders stay whole.
+    expect(screen.getByRole('treeitem', { name: 'README.md' }).querySelector('.pb-tree__name--split')).toBeNull();
   });
 
   it('loads a directory lazily, only when it is expanded', async () => {
@@ -280,6 +286,86 @@ describe('FileTree row actions', () => {
   });
 });
 
+describe('FileTree keyboard', () => {
+  const row = (name: string) => screen.getByRole('treeitem', { name });
+
+  it('is one tab stop: only the first row is tabbable until another is focused', async () => {
+    renderTree(workspace());
+    await screen.findByText('README.md');
+    const rows = screen.getAllByRole('treeitem');
+    expect(rows.filter(r => r.tabIndex === 0)).toHaveLength(1);
+    expect(rows[0].tabIndex).toBe(0);
+  });
+
+  it('moves with Up, Down, Home and End, keeping the tab stop on the focused row', async () => {
+    renderTree(workspace());
+    await screen.findByText('README.md');
+    const rows = screen.getAllByRole('treeitem');
+    rows[0].focus();
+    fireEvent.keyDown(rows[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(rows[1]);
+    expect(rows[1].tabIndex).toBe(0);
+    expect(rows[0].tabIndex).toBe(-1);
+    fireEvent.keyDown(rows[1], { key: 'End' });
+    expect(document.activeElement).toBe(rows[rows.length - 1]);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(rows[rows.length - 2]);
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(document.activeElement).toBe(rows[0]);
+  });
+
+  it('opens a folder with Right, steps into it, and comes back out with Left', async () => {
+    renderTree(workspace());
+    await screen.findByText('docs');
+    row('docs').focus();
+    fireEvent.keyDown(row('docs'), { key: 'ArrowRight' });
+    await screen.findByText('design.md');
+    expect(row('docs')).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.keyDown(row('docs'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(row('design.md'));
+    fireEvent.keyDown(row('design.md'), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(row('docs'));
+    fireEvent.keyDown(row('docs'), { key: 'ArrowLeft' });
+    await waitFor(() => expect(screen.queryByText('design.md')).not.toBeInTheDocument());
+    expect(row('docs')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('selects with Enter and jumps to a name by its first letter', async () => {
+    renderTree(workspace());
+    await screen.findByText('README.md');
+    const first = screen.getAllByRole('treeitem')[0];
+    first.focus();
+    fireEvent.keyDown(first, { key: 'r' });
+    expect(document.activeElement).toBe(row('README.md'));
+    fireEvent.keyDown(row('README.md'), { key: 'Enter' });
+    expect(row('README.md')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('renames with F2 and deletes with Delete', async () => {
+    const onRename = vi.fn();
+    const onDelete = vi.fn();
+    renderTree(workspace(), '/ws', { onRename, onDelete });
+    await screen.findByText('README.md');
+    row('README.md').focus();
+    fireEvent.keyDown(row('README.md'), { key: 'F2' });
+    fireEvent.keyDown(row('README.md'), { key: 'Delete' });
+    expect(onRename).toHaveBeenCalledWith('/ws/README.md');
+    expect(onDelete).toHaveBeenCalledWith('/ws/README.md');
+  });
+
+  it('heads the tree with its label and collapses every open folder', async () => {
+    renderTree(workspace());
+    await screen.findByText('docs');
+    expect(screen.getByRole('tree', { name: 'Files' })).toBeInTheDocument();
+    const collapse = screen.getByRole('button', { name: 'Collapse all folders' });
+    expect(collapse).toBeDisabled();
+    fireEvent.click(screen.getByText('docs'));
+    await screen.findByText('design.md');
+    fireEvent.click(collapse);
+    await waitFor(() => expect(screen.queryByText('design.md')).not.toBeInTheDocument());
+  });
+});
+
 describe('FileTree: a long listing', () => {
   const COUNT = 500;
   const name = (i: number) => `file-${String(i).padStart(3, '0')}.txt`;
@@ -339,6 +425,7 @@ describe('FileTree: a long listing', () => {
 
     scroller.scrollTop = 0; // silently, as display: none does
     act(() => triggerResize(scroller));
+    console.log('DBG', scroller.scrollTop, [...scroller.querySelectorAll('[data-index]')].slice(0,3).map(e => e.getAttribute('data-index')), (scroller.querySelector('[role=tree]')!.firstElementChild as HTMLElement).style.height);
 
     expect(screen.getByText(name(0))).toBeInTheDocument();
     const tree = scroller.querySelector('[role=tree]')!;
@@ -356,5 +443,32 @@ describe('FileTree: a long listing', () => {
     fireEvent.keyDown(first, { key: 'End' });
     await waitFor(() => expect(document.activeElement).toHaveTextContent(name(COUNT - 1)), { timeout: 3000 });
     expect(screen.queryByText(name(0))).toBeNull();
+  });
+});
+
+/**
+ * Last in the file on purpose: once a Fluent Menu has opened in jsdom, the
+ * long listing's "resyncs the window" test above no longer sees its resize,
+ * whatever the order of cleanup. The menu works; the harness carries
+ * something over, so nothing windowed runs after it.
+ */
+describe('FileTree row menu', () => {
+  const row = (name: string) => screen.getByRole('treeitem', { name });
+
+  it('opens the row menu with Shift+F10 and on a right click', async () => {
+    const onCreateFile = vi.fn();
+    const onDelete = vi.fn();
+    renderTree(workspace(), '/ws', { onCreateFile, onDelete });
+    await screen.findByText('docs');
+    row('docs').focus();
+    fireEvent.keyDown(row('docs'), { key: 'F10', shiftKey: true });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /new file in docs/i }));
+    expect(onCreateFile).toHaveBeenCalledWith('/ws/docs');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+
+    fireEvent.contextMenu(row('README.md'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /delete README\.md/i }));
+    expect(onDelete).toHaveBeenCalledWith('/ws/README.md');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
   });
 });

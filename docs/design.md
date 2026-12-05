@@ -1658,6 +1658,17 @@ source of truth for how the app looks; this section records only how Whiphand wi
   `index.css` by their `fui-*` classes, since Fluent paints them with the pane background.
 - Inline styles that set a corner use the radius tokens (`var(--radius-s)` and so on), never
   raw pixels.
+- A list beside its detail is one pattern everywhere (the Files page, a run's Artifacts tab,
+  the review overlay): `SplitView` frames a sunken side pane and the main pane in one
+  hairline border with a draggable divider (`ResizablePane`, width stored per view), and
+  each pane starts with a `PaneHeader`. A file's header shows its path relative to the
+  workspace or run; the absolute path is only in the tooltip and Copy path. Views of the
+  same content (Rendered/Source, Unified/Side by side) are a `SegmentedSwitch` in that
+  header. Under 600px the split becomes list then detail, and the detail's header starts
+  with "← Files".
+- `FileTree` is our own `pb-tree`, not Fluent's tree: one tab stop with the usual tree keys,
+  F2 and Delete for the row actions, and Shift+F10 or a right click for the row menu. The
+  review's changed-files list uses the same rows.
 - Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
   `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
 - One deliberate exception: the System, Light and Dark preference stays. The rules say the

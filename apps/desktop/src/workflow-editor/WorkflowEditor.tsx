@@ -10,8 +10,17 @@ import {
 } from '@dnd-kit/core';
 import { getEventCoordinates } from '@dnd-kit/utilities';
 import {
-  Badge, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  MessageBar, MessageBarBody, Text, Tooltip,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  MessageBar,
+  MessageBarBody,
+  Text,
+  Tooltip,
 } from '@fluentui/react-components';
 import { Add20Regular, Delete20Regular, Dismiss20Regular, Save20Regular, Sparkle20Regular } from '@fluentui/react-icons';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
@@ -37,6 +46,7 @@ import { projectDrop, type DropProjection } from '../lib/drag-projection.ts';
 import type { EditorRow } from '../lib/editor-model.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
+import { Tag } from '../components/Tag.tsx';
 
 export interface WorkflowEditorProps {
   workflow: Workflow;
@@ -605,8 +615,8 @@ export function WorkflowEditor({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <Text weight="semibold" size={500}>
             Edit workflow: {name}
-            {source === 'workspace' && <Badge appearance="tint" color="informative" style={{ marginLeft: 8 }}>Workspace</Badge>}
-            {source === 'global' && <Badge appearance="tint" color="brand" style={{ marginLeft: 8 }}>Global</Badge>}
+            {source === 'workspace' && <Tag style={{ marginLeft: 8 }}>workspace</Tag>}
+            {source === 'global' && <Tag style={{ marginLeft: 8 }}>global</Tag>}
           </Text>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <DangerButton

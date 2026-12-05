@@ -413,13 +413,14 @@ describe('Sidebar', () => {
       const buttons = within(section).getAllByRole('button');
       // The leading glyph slot is the first aria-hidden span in the row, ahead
       // of the trailing status icon; the colour dot, when there is one, is
-      // the circular span nested inside it.
+      // the PlainBytes swatch nested inside it.
       const glyphOf = (i: number) => buttons[i].querySelector('span[aria-hidden]') as HTMLElement;
       const dotOf = (i: number) => glyphOf(i).querySelector('span');
+      const colourOf = (i: number) => dotOf(i)!.style.getPropertyValue('--cat');
 
-      expect(dotOf(0)!.style.background).toBe(`var(${workspaceColorVar('/repos/alpha')})`);
-      expect(dotOf(1)!.style.background).toBe(`var(${workspaceColorVar('/repos/beta')})`);
-      expect(dotOf(0)!.style.background).not.toBe(dotOf(1)!.style.background);
+      expect(colourOf(0)).toBe(`var(${workspaceColorVar('/repos/alpha')})`);
+      expect(colourOf(1)).toBe(`var(${workspaceColorVar('/repos/beta')})`);
+      expect(colourOf(0)).not.toBe(colourOf(1));
 
       // No workdir: no dot, but the slot itself is still the same 20×20
       // footprint, so the name below still lines up on the label column.

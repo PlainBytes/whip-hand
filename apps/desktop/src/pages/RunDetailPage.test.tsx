@@ -387,7 +387,7 @@ describe('RunDetailPage', () => {
     fireEvent.click(pill);
     const popover = await screen.findByTestId('step-popover-review');
     expect(popover).toHaveTextContent('exit 0');
-    expect(popover).toHaveTextContent('VERDICT: PASS');
+    expect(popover).toHaveTextContent('verdict: pass');
     expect(screen.queryByRole('button', { name: /cancel run/i })).not.toBeInTheDocument();
   });
 
@@ -419,7 +419,7 @@ describe('RunDetailPage', () => {
     fireEvent.click(await screen.findByTestId('step-card-lint'));
     const popover = await screen.findByTestId('step-popover-lint');
     expect(popover).toHaveTextContent('exit 1');
-    expect(popover).toHaveTextContent('VERDICT: FAIL');
+    expect(popover).toHaveTextContent('verdict: fail');
   });
 
   it('shows Cancel while the job is running, and calls cancelRun with the jobId after confirming the dialog', async () => {

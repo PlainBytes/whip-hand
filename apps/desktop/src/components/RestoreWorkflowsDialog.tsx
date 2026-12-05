@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
 import {
-  Badge, Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  Field, MessageBar, MessageBarBody, Radio, RadioGroup, Text,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Field,
+  MessageBar,
+  MessageBarBody,
+  Radio,
+  RadioGroup,
+  Text,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { useAgentClient } from '../agent/agent-context.tsx';
@@ -9,6 +21,7 @@ import type { Scope } from '../shared/types.ts';
 import type { ShippedWorkflowEntry, ShippedWorkflowStatus } from '../shared/protocol.gen.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { PbSpinner } from './PbSpinner.tsx';
+import { Tag } from './Tag.tsx';
 
 export interface RestoreWorkflowsDialogProps {
   workdir: string;
@@ -24,10 +37,10 @@ const SCOPE_LABEL: Record<Scope, string> = {
   global: 'Global (every workspace)',
 };
 
-const STATUS_BADGE: Record<ShippedWorkflowStatus, { label: string; color: 'danger' | 'success' | 'warning' }> = {
-  missing: { label: 'Missing', color: 'danger' },
-  stock: { label: 'Up to date', color: 'success' },
-  modified: { label: 'Modified', color: 'warning' },
+const STATUS_BADGE: Record<ShippedWorkflowStatus, { label: string; tone: 'fail' | 'ok' | 'wait' }> = {
+  missing: { label: 'missing', tone: 'fail' },
+  stock: { label: 'up to date', tone: 'ok' },
+  modified: { label: 'modified', tone: 'wait' },
 };
 
 /** Missing ones are ticked, up-to-date and modified ones are not. */
@@ -142,9 +155,9 @@ export function RestoreWorkflowsDialog({ workdir, defaultScope, onRestored, onDi
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, paddingTop: 6 }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                   <Text weight="semibold" style={{ overflowWrap: 'anywhere' }}>{entry.name}</Text>
-                  <Badge appearance="tint" color={badge.color}>{badge.label}</Badge>
+                  <Tag tone={badge.tone}>{badge.label}</Tag>
                   {entry.status === 'modified' && isTicked && (
-                    <Badge appearance="filled" color="danger">Will be replaced</Badge>
+                    <Tag tone="fail">will be replaced</Tag>
                   )}
                 </div>
                 {entry.description && (

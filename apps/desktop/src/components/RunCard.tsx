@@ -79,7 +79,7 @@ export function RunCard({ run, waiting, stages, workspace, onOpen, actions }: Ru
         </span>
         {workspace !== undefined && (
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            <WorkspaceDot path={workspace.path} identityKey={workspace.identityKey} size={12} />
+            <WorkspaceDot path={workspace.path} identityKey={workspace.identityKey} />
             <Text size={200} truncate wrap={false} style={{ minWidth: 0 }}>{basename(workspace.path)}</Text>
           </span>
         )}

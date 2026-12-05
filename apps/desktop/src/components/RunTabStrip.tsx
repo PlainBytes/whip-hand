@@ -127,7 +127,7 @@ function RunTabItem({ tab, position, onClose, onPin }: { tab: RunTab; position: 
       value={tab.key}
       onDoubleClick={onPin}
       {...middleClick(onClose)}
-      icon={<WorkspaceDot path={tab.workdir} identityKey={tab.identityKey} size={12} />}
+      icon={<WorkspaceDot path={tab.workdir} identityKey={tab.identityKey} />}
     >
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         <Text
@@ -172,7 +172,7 @@ function DraftTabItem({ tab, position, onClose }: { tab: DraftTab; position: num
     <Tab
       value={tab.key}
       {...middleClick(onClose)}
-      icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} size={12} />}
+      icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} />}
     >
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         <Edit12Regular aria-hidden data-testid={`draft-tab-glyph-${tab.key}`} />
@@ -201,7 +201,7 @@ function OverflowItem({ tab, onPick }: { tab: AnyTab; onPick: () => void }) {
   });
   const [workdir = '', identityKey = ''] = workspace.split('\u0000');
   return (
-    <MenuItem icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} size={12} />} onClick={onPick}>
+    <MenuItem icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} />} onClick={onPick}>
       {title}
     </MenuItem>
   );
@@ -233,7 +233,7 @@ function NarrowTabItems({ tab, active, onPick, onClose }: {
   return (
     <>
       <MenuItem
-        icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} size={12} />}
+        icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} />}
         secondaryContent={state}
         aria-current={active ? 'true' : undefined}
         onClick={onPick}

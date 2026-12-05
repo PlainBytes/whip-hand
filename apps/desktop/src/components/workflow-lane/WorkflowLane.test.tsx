@@ -88,13 +88,13 @@ describe('WorkflowLane header', () => {
 
   it('shows a Global badge and "Overridden by this project" for a shadowed global entry', () => {
     renderLane({ ...FEATURE, source: 'global', shadowed: true });
-    expect(screen.getByText('Global')).toBeInTheDocument();
+    expect(screen.getByText('global')).toBeInTheDocument();
     expect(screen.getByText(/overridden by this project/i)).toBeInTheDocument();
   });
 
   it('shows no Global badge or note for an ordinary project entry', () => {
     renderLane(FEATURE);
-    expect(screen.queryByText('Global')).not.toBeInTheDocument();
+    expect(screen.queryByText('global')).not.toBeInTheDocument();
     expect(screen.queryByText(/overridden by this project/i)).not.toBeInTheDocument();
   });
 

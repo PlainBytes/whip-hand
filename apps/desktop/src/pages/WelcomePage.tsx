@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Badge, Button, Card, CardHeader, Text } from '@fluentui/react-components';
+import { Button, Card, CardHeader, Text } from '@fluentui/react-components';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { useCapabilities } from '../capabilities.tsx';
 import { Page } from '../components/Page.tsx';
@@ -9,6 +9,7 @@ import { openWorkspace } from '../lib/workspace-switch.ts';
 import { basename } from '../lib/workspace-identity.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { RecentWorkspace } from '../shared/protocol.gen.ts';
+import { Tag } from '../components/Tag.tsx';
 
 // Stable reference so the zustand selector below doesn't produce a fresh
 // array on every render when appState is null — an inline `?? []` fallback
@@ -89,8 +90,8 @@ export function WelcomePage() {
           <div key={r.id} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <Text>{r.label}</Text>
             {r.installed
-              ? <Badge color="success" appearance="tint">{r.version ?? 'installed'}</Badge>
-              : <Badge color="danger" appearance="tint">not installed</Badge>}
+              ? <Tag tone="ok" mono={r.version !== undefined}>{r.version ?? 'installed'}</Tag>
+              : <Tag tone="fail">not installed</Tag>}
           </div>
         ))}
       </div>

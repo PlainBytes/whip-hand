@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import {
-  Badge, Button, Popover, PopoverSurface, PopoverTrigger, Text,
+  Button,
+  Popover,
+  PopoverSurface,
+  PopoverTrigger,
+  Text,
 } from '@fluentui/react-components';
 import {
   BotRegular, ChatRegular, CodeRegular, Diamond12Filled, Edit12Regular, PersonQuestionMarkRegular,
@@ -8,6 +12,7 @@ import {
 import type { LeafStep } from '../../lib/step-describe.ts';
 import { actorOf, purposeOf, type Actor, type DataFlowEntry } from '../../lib/step-describe.ts';
 import { isAgentStep, isManualStep } from '../../shared/steps.ts';
+import { Tag } from '../Tag.tsx';
 
 const ACTOR_ICON: Record<Actor, ReactNode> = {
   chat: <ChatRegular />,
@@ -194,7 +199,7 @@ export function StepTile({
           )}
           {disabled && (
             <span style={{ padding: '0 6px 4px', textAlign: 'left' }}>
-              <Badge appearance="tint" color="subtle" size="small">disabled</Badge>
+              <Tag>disabled</Tag>
             </span>
           )}
         </Button>

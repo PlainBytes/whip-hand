@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Badge } from '@fluentui/react-components';
+import {  } from '@fluentui/react-components';
 import {
   flattenNodes, type LeafNode, type LoopNode, type StageGroup, type StagesNode, type StepNode,
 } from '../../lib/run-tree.ts';
@@ -12,6 +12,7 @@ import { defaultExpandedStage, StageRow } from './StageRow.tsx';
 import { IterationHistory, StepDetails, StepPill } from './StepPill.tsx';
 import { StepTrack } from './StepTrack.tsx';
 import type { NodeProps } from './types.ts';
+import { Tag } from '../Tag.tsx';
 
 function LeafView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: NodeProps & { node: LeafNode }) {
   return (
@@ -232,17 +233,14 @@ function StagesView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: N
                 data-testid={`stage-attempt-group-${group.key}`}
                 style={{ display: 'flex', alignItems: 'center', gap: 8 }}
               >
-                <Badge
-                  appearance="tint"
-                  color="informative"
-                  size="small"
+                <Tag
                   data-testid={`stage-attempt-${group.key}`}
                   style={{ flexShrink: 0 }}
                 >
                   {group.maxAttempts === undefined
                     ? `attempt ${group.attempt}`
                     : `attempt ${group.attempt} of ${group.maxAttempts}`}
-                </Badge>
+                </Tag>
                 <StepTrack testid={`stage-track-${group.key}`}>{children(group.children)}</StepTrack>
               </div>
             ) : (

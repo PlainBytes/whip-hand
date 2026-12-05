@@ -1,5 +1,4 @@
 import {
-  Badge,
   Button,
   Popover,
   PopoverSurface,
@@ -13,6 +12,7 @@ import type { LeafNode } from '../../lib/run-tree.ts';
 import { metaLine, progressSummary, stepDuration, stepStatusColor } from './step-facts.ts';
 import type { StepAwaiting } from './types.ts';
 import { StatusMark } from '../StatusMark.tsx';
+import { Tag } from '../Tag.tsx';
 
 export function StepStatusIcon({ status }: { status: StepState['status'] }) {
   switch (status) {
@@ -54,9 +54,7 @@ export function StepDetails({ step }: { step: StepState }) {
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         {step.exitCode !== undefined && <Text>exit {step.exitCode}</Text>}
         {step.verdict && (
-          <Badge color={step.verdict === 'pass' ? 'success' : 'danger'} appearance="filled">
-            VERDICT: {step.verdict.toUpperCase()}
-          </Badge>
+          <Tag tone={step.verdict === 'pass' ? 'ok' : 'fail'}>verdict: {step.verdict}</Tag>
         )}
       </div>
     </div>
@@ -198,49 +196,27 @@ export function StepPill({
               <StepStatusIcon status={step.status} />
               <span>{id}</span>
               {isDisabled && (
-                <Badge appearance="tint" color="subtle" size="small" data-testid={`step-disabled-${nodeKey}`}>
-                  disabled
-                </Badge>
+                <Tag data-testid={`step-disabled-${nodeKey}`}>disabled</Tag>
               )}
               {runCount !== undefined && (
-                <Badge
-                  appearance="tint"
-                  color="informative"
-                  size="small"
-                  data-testid={`step-iterations-${nodeKey}`}
-                >
+                <Tag data-testid={`step-iterations-${nodeKey}`}>
                   ×{runCount}
-                </Badge>
+                </Tag>
               )}
               {iteration && (
-                <Badge
-                  appearance="tint"
-                  color="informative"
-                  size="small"
-                  data-testid={`loop-progress-${nodeKey}`}
-                >
+                <Tag data-testid={`loop-progress-${nodeKey}`}>
                   {iteration}
-                </Badge>
+                </Tag>
               )}
               {stagesCount && (
-                <Badge
-                  appearance="tint"
-                  color="informative"
-                  size="small"
-                  data-testid={`stages-progress-${nodeKey}`}
-                >
+                <Tag data-testid={`stages-progress-${nodeKey}`}>
                   {stagesCount}
-                </Badge>
+                </Tag>
               )}
               {isGeneratingArtifact(step) && (
-                <Badge
-                  appearance="tint"
-                  color="informative"
-                  size="small"
-                  data-testid={`step-phase-${nodeKey}`}
-                >
+                <Tag data-testid={`step-phase-${nodeKey}`}>
                   {GENERATING_ARTIFACT_LABEL}
-                </Badge>
+                </Tag>
               )}
               {awaiting !== undefined && (
                 <AttentionBadge label={awaiting.label} data-testid={`step-awaiting-${nodeKey}`} />

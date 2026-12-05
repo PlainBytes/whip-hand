@@ -1678,6 +1678,9 @@ source of truth for how the app looks; this section records only how Whiphand wi
   A mark stands alone (`StatusMark`) only on a control whose name or caption already says
   the state, such as a run tab, a sidebar row or a step tile. "Waiting on you" is amber
   and may repeat; never circles, never magenta.
+- A kind or flag is a `Tag`, lower case: neutral for kinds and counts, indigo for loop,
+  stages and ends loop, and ok, fail or wait only when the tag states an outcome. A
+  workspace's colour is an 8px `pb-swatch` beside its name.
 - Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
   `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
 - One deliberate exception: the System, Light and Dark preference stays. The rules say the

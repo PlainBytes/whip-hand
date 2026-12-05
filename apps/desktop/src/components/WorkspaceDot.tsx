@@ -1,22 +1,22 @@
 import { workspaceColorVar } from '../lib/workspace-identity.ts';
 
 /**
- * The workspace's colour chip: a square, as PlainBytes draws every mark. aria-hidden because the label beside it
- * already names the workspace, and a colour is not something a screen
- * reader can convey.
+ * The workspace's identity square (`@plainbytes/ui` `pb-swatch`): 8px with
+ * `radius-xs` corners in its categorical colour, always beside the
+ * workspace's name. aria-hidden because that name already says which
+ * workspace it is, and a colour is not something a reader can convey.
  *
- * 16px by default — big enough to read as a colour at a glance, while still
- * centring inside the 20px `RowGlyph` slot so it stays on the nav icon column.
+ * `size` is only for the collapsed sidebar, where the square stands in for
+ * the name on an icon-only button that carries it as its label.
  */
-export function WorkspaceDot({ path, identityKey, size = 16 }: { path: string; identityKey?: string | undefined; size?: number }) {
+export function WorkspaceDot({ path, identityKey, size }: { path: string; identityKey?: string | undefined; size?: number }) {
   return (
     <span
       aria-hidden
+      className="pb-swatch"
       style={{
-        width: size,
-        height: size,
-        background: `var(${workspaceColorVar(path, identityKey)})`,
-        flexShrink: 0,
+        ['--cat' as string]: `var(${workspaceColorVar(path, identityKey)})`,
+        ...(size ? { width: size, height: size } : {}),
       }}
     />
   );

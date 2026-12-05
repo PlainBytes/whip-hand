@@ -15,15 +15,16 @@ describe('Page', () => {
     expect(header.nextElementSibling).toBe(body);
   });
 
-  it('fills the available height and pins a distinct, bordered header', () => {
+  it('fills the available height and pins a header with a hairline under it', () => {
     render(<Page header="Title">x</Page>);
 
     expect(screen.getByTestId('page')).toHaveStyle({ display: 'flex', flexDirection: 'column', height: '100%' });
     const header = screen.getByTestId('page-header');
     expect(header).toHaveStyle({ flexShrink: '0' });
     // Compared as strings: jsdom lower-cases custom-property names in computed styles.
-    expect(header.style.background.toLowerCase()).toBe('var(--colorneutralbackground2)');
-    expect(header.style.borderBottom.toLowerCase()).toBe('1px solid var(--colorneutralstroke2)');
+    // The PlainBytes page head sits on the page's own ground: no fill, a hairline.
+    expect(header.style.background).toBe('');
+    expect(header.style.borderBottom.toLowerCase()).toBe('1px solid var(--line)');
     expect(header.style.position).not.toBe('sticky');
   });
 

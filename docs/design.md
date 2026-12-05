@@ -1686,6 +1686,11 @@ source of truth for how the app looks; this section records only how Whiphand wi
   says the state (indigo running, amber waiting, red failed); a succeeded step keeps the
   hairline. The current step has `aria-current="step"`, a 2px indigo edge and the indigo
   tint. Loops and stages are hairline frames.
+- The shell is the PlainBytes app shell: a `surface-sunken` sidebar with one hairline to
+  the main column. The current nav item has `surface-selected` and an indigo icon, with no
+  bar beside it. Counts are mono text (`NavCount`), amber behind the waiting mark when a
+  run waits on you. A page head sits on the page's own ground with a hairline under it,
+  and its meta, such as a run's elapsed time, is mono.
 - Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
   `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
 - One deliberate exception: the System, Light and Dark preference stays. The rules say the

@@ -65,8 +65,9 @@ export function Page({
           flexShrink: 0,
           boxSizing: 'border-box',
           padding: narrow ? '8px 12px' : '12px 16px',
-          background: 'var(--colorNeutralBackground2)',
-          borderBottom: '1px solid var(--colorNeutralStroke2)',
+          // The PlainBytes page head: on the page's own ground, a hairline under.
+          minHeight: narrow ? undefined : 56,
+          borderBottom: '1px solid var(--line)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'flex-end',

@@ -1212,9 +1212,9 @@ export function RunDetailPage({
             </Text>
           )}
           {runElapsed !== null && (
-            <Text data-testid="run-elapsed" style={{ color: 'var(--colorNeutralForeground3)', flexShrink: 0 }}>
+            <span className="pb-pagehead__meta" data-testid="run-elapsed" style={{ flexShrink: 0 }}>
               {runElapsed}
-            </Text>
+            </span>
           )}
           {/* Narrow: the info and the actions take a second line. */}
           {narrow && <div aria-hidden style={{ flexBasis: '100%', height: 0 }} />}

@@ -1652,8 +1652,12 @@ source of truth for how the app looks; this section records only how Whiphand wi
 - `index.css` loads the package's fonts, tokens and `pb-*` rules, and `<body>` carries
   `pb pb-app`. The fonts ship in the bundle; nothing is fetched at runtime.
 - Fluent stays. `src/lib/pb-theme.ts` builds the light and dark Fluent themes from the tokens
-  (brand ramp, surfaces, signals, square corners, no shadows, Archivo and JetBrains Mono), so
-  components written against Fluent's tokens pick the style up without change.
+  (brand ramp, surfaces, signals, the radius scale, `shadow-overlay` only on what floats,
+  Archivo and JetBrains Mono), so components written against Fluent's tokens pick the style
+  up without change. Menus, popovers and dialogs are raised onto `surface-raised` in
+  `index.css` by their `fui-*` classes, since Fluent paints them with the pane background.
+- Inline styles that set a corner use the radius tokens (`var(--radius-s)` and so on), never
+  raw pixels.
 - Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
   `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
 - One deliberate exception: the System, Light and Dark preference stays. The rules say the

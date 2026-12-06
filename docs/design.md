@@ -187,6 +187,20 @@ fractional or not a number is left out rather than failing anything. Copilot and
 report no tokens, and older runs have none, so those summaries read as they always did.
 A claude `result` with `is_error` also hands its `result` text back as the failure reason.
 
+A step can spend in more than one spawn: an interactive step's session (its usage read from
+the runner's own record, see "The interactive handoff"), then its harvest. Each report is its
+*spawn's* running total, so a later report of the same spawn replaces the one before it (a
+headless claude step's one `result`, opencode's counts that grow turn by turn), while a new
+spawn's reports *add* to what the step's earlier spawns spent: every counter, and
+`modelUsage` per model and per field. `step:spawn` marks where one spawn ends and the next
+begins, and `step:start` starts the sum over, so a retry, a resumed step or the next loop
+iteration records its own spend. A retry can land on the row an earlier attempt filled (same
+id, iteration, loops and stage): the new execution's first `usage` report clears that row's
+counters before it lays its own over them (its `lastAction` stays), so two attempts' figures
+never mix, even when the retry's session fails and no harvest follows. The journal (`SpawnUsage` in `log_rows.rs`),
+the desktop store (`reportUsage` in `shared/log-rows.ts`) and the CLI's summary line, now
+printed for interactive agent steps too, fold the same way.
+
 The normalized reports ride the `WhiphandEvent` stream as `step:progress`, so the CLI and the
 desktop render from one source. `RunJournal` treats them as its one **ephemeral** event
 class: their counters and last action fold into the in-memory manifest, but they are
@@ -244,7 +258,7 @@ headlessly, after the human has left:
    The real claude harvest also passes `--output-format json`: the artifact arrives
    through the Write tool, so stdout is free to carry the one `result` event, which is
    parsed as `claude-json` progress and records the harvest's cost and tokens on the
-   step. An interactive session reports no spend of its own, so the harvest's is the step's.
+   step, added to the session's own (below).
    Its `result` text (the reply, such as why it could not write the file) is logged as
    stdout, since a `json` run has no assistant events to show it otherwise, and a missing or
    empty artifact's failure quotes it, flattened to one line and cut at 300 characters, so
@@ -253,6 +267,35 @@ headlessly, after the human has left:
    one is skipped.
 5. `whiphand` asserts the artifact file exists and is non-empty. If not, the step fails loudly —
    it does not silently pass an empty artifact downstream.
+
+**The session's own spend.** An interactive session prints nothing whiphand parses, so
+once it exits (and before the harvest spawns) core reads its usage from the runner's own
+record of it (`engine/session_usage.rs`) and emits it as the main spawn's `usage` report;
+the harvest's then adds to it. Before the session starts, whiphand notes how long those files
+already are, so a session resumed from an earlier run counts only what this one added.
+
+- **claude** writes `<config>/projects/<cwd>/<session id>.jsonl` (`$CLAUDE_CONFIG_DIR`, else
+  `~/.claude`; the cwd with every character that is not an ASCII letter or digit, `/`, `.`,
+  `\` and `:` included, turned into `-`; failing that folder, any project folder holding the
+  id), and a subagent's turns to `<session id>/subagents/*.jsonl` beside it. Every assistant
+  record's `message.usage` counts once per `message.id` (claude writes one message as several
+  records) under its `message.model`, into `inputTokens`, `cacheReadTokens`,
+  `cacheWriteTokens`, `outputTokens` and `modelUsage`. `<synthetic>` messages (an API error
+  shown as a reply) and malformed lines are skipped. A transcript has no cost: `costUsd` is
+  the harvest's alone, and no price is guessed.
+- **copilot** (1.0.83 and later) writes `<home>/session-state/<session id>/events.jsonl`
+  (`$COPILOT_HOME`, else `~/.copilot`), ending every clean exit with a `session.shutdown`
+  whose `modelMetrics[<model>].tokenDetails` (`input`, `cache_read`, `cache_write`, `output`)
+  and `totalPremiumRequests` are the session's totals across its resumes so far. The last one
+  the session wrote, less the last one before it, is the session's usage, `premiumRequests`
+  included.
+- **opencode** is not read.
+
+When the usage cannot be read (opencode, no home directory and no runner folder set, a
+record that is missing, unreadable, not JSON lines, or for copilot has no summary with token
+counts) the session records nothing, the step keeps whatever its harvest reports (nothing,
+when the session failed and no harvest ran), and the run gets a `run:degraded` with capability `usage`
+and the step's id. It never fails the step. Headless steps read nothing.
 
 **The capture variant (opencode).** opencode cannot be handed a session id in step 2 — there
 is no flag and no API call that mints one — so steps 1–2 invert: opencode spawns with no

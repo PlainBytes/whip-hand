@@ -22,7 +22,8 @@ use crate::active_time::{add_waited, close_wait, open_wait};
 use crate::execution_key::same_loop_refs;
 use crate::jsval::{self, JsObject, JsValue, ObjExt};
 use crate::log_rows::{
-    format_log_line, format_note_line, merge_usage, progress_action_text, summarize_event,
+    SpawnUsage, format_log_line, format_note_line, merge_usage, progress_action_text,
+    summarize_event, without_usage,
 };
 use crate::obj;
 use crate::path_form::{to_fwd_abs, to_native, to_run_rel};
@@ -112,6 +113,8 @@ struct Inner {
     lease_lost: bool,
     /// The row each step id's events currently apply to, by index into `steps`.
     current: HashMap<String, usize>,
+    /// Each step id's usage in its current execution, spawn by spawn.
+    spawn_usage: HashMap<String, SpawnUsage>,
     seq: u64,
     cap: u64,
     run_log_bytes: u64,
@@ -362,7 +365,15 @@ impl Inner {
         let next = if p.str_prop("kind") == Some("tool") {
             existing.spread(&obj! { "lastAction" => progress_action_text(p) })
         } else {
-            merge_usage(&existing, p)
+            let spawns = self.spawn_usage.entry(step_id.to_string()).or_default();
+            // A reused row (a stage retry, a resumed step) still holds the
+            // last execution's figures: its first report starts them over.
+            let base = if spawns.is_empty() {
+                without_usage(&existing)
+            } else {
+                existing
+            };
+            merge_usage(&base, &spawns.report(p))
         };
         self.row_mut(i).set("progress", next);
     }
@@ -522,9 +533,13 @@ impl Inner {
                     &p("stage"),
                     &patch,
                 );
+                self.spawn_usage.remove(&id_of("stepId"));
             }
             "step:spawn" => {
                 let id = id_of("stepId");
+                if let Some(usage) = self.spawn_usage.get_mut(&id) {
+                    usage.next_spawn();
+                }
                 let interactive = self
                     .find_step(&id)
                     .is_some_and(|i| self.row(i).str_prop("mode") == Some("interactive"));
@@ -898,6 +913,7 @@ impl RunJournal {
             workdir,
             lease_lost: false,
             current: HashMap::new(),
+            spawn_usage: HashMap::new(),
             seq: 0,
             cap: opts.run_log_cap_bytes,
             run_log_bytes: 0,
@@ -1162,5 +1178,81 @@ mod tests {
         r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "usage", "turns" => 2u32 } });
         r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "usage", "premiumRequests" => 1u32 } });
         assert_eq!(progress_of(&r), r#"{"turns":2,"premiumRequests":1}"#);
+    }
+
+    fn usage(r: &Rig, json: &str) {
+        let mut p = jsval::parse(json).unwrap().as_obj().unwrap().clone();
+        p.set("kind", "usage");
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => p });
+    }
+
+    fn spawn(r: &Rig, phase: &str) {
+        r.event(
+            obj! { "type" => "step:spawn", "stepId" => "s", "phase" => phase, "spec" => obj! {} },
+        );
+    }
+
+    #[test]
+    fn a_later_report_of_one_spawn_replaces_and_a_new_spawns_adds() {
+        let r = rig();
+        r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "interactive" });
+        spawn(&r, "main");
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "tool", "tool" => "Read" } });
+        // The session's usage, read from its transcript once it ended.
+        usage(
+            &r,
+            r#"{"inputTokens":10,"outputTokens":20,"modelUsage":{"a":{"inputTokens":10,"outputTokens":20}}}"#,
+        );
+        spawn(&r, "harvest");
+        // Two reports of the harvest: running totals, so the second replaces the first.
+        usage(&r, r#"{"turns":1,"costUsd":0.5,"outputTokens":1}"#);
+        usage(
+            &r,
+            r#"{"turns":2,"costUsd":0.75,"inputTokens":1,"outputTokens":2,"modelUsage":{"a":{"outputTokens":2,"costUsd":0.75},"b":{"inputTokens":1}}}"#,
+        );
+        assert_eq!(
+            progress_of(&r),
+            r#"{"lastAction":"Read","inputTokens":11,"outputTokens":22,"modelUsage":{"a":{"inputTokens":10,"outputTokens":22,"costUsd":0.75},"b":{"inputTokens":1}},"turns":2,"costUsd":0.75}"#
+        );
+    }
+
+    #[test]
+    fn a_new_execution_of_the_step_starts_its_usage_over() {
+        let r = rig();
+        for attempt in 0..2 {
+            r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "headless" });
+            spawn(&r, "main");
+            usage(
+                &r,
+                &format!(r#"{{"turns":{},"outputTokens":5}}"#, attempt + 1),
+            );
+        }
+        // The retry's spend replaces the first attempt's, as it always has.
+        assert_eq!(progress_of(&r), r#"{"turns":2,"outputTokens":5}"#);
+    }
+
+    #[test]
+    fn a_retry_whose_session_alone_reports_keeps_none_of_the_last_attempts_figures() {
+        let r = rig();
+        r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "interactive" });
+        spawn(&r, "main");
+        usage(
+            &r,
+            r#"{"inputTokens":10,"outputTokens":20,"modelUsage":{"a":{"outputTokens":20}}}"#,
+        );
+        spawn(&r, "harvest");
+        usage(&r, r#"{"turns":1,"costUsd":0.5,"outputTokens":1}"#);
+        // The same row again (a stage retry); its session exits non-zero, so no harvest.
+        r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "interactive" });
+        spawn(&r, "main");
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "tool", "tool" => "Edit" } });
+        usage(
+            &r,
+            r#"{"cacheReadTokens":7,"modelUsage":{"b":{"cacheReadTokens":7}}}"#,
+        );
+        assert_eq!(
+            progress_of(&r),
+            r#"{"lastAction":"Edit","cacheReadTokens":7,"modelUsage":{"b":{"cacheReadTokens":7}}}"#
+        );
     }
 }

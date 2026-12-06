@@ -39,6 +39,7 @@ use crate::engine::progress::{
 };
 use crate::engine::restrictions;
 use crate::engine::resume::{DoneExecution, ResumePlan, stage_budget_key};
+use crate::engine::session_usage::{self, SessionMark, UsageHomes};
 use crate::engine::spec::{self, redact_spawn_event, write_spec_files};
 use crate::engine::stages::{DEFAULT_STAGE_RETRIES, discover_stages, next_stage, odd_stage_names};
 use crate::engine::step_files::{
@@ -1670,11 +1671,15 @@ impl<F: Frontend> Run<'_, F> {
                 Ok(spec) => spec,
                 Err(failed) => return Ok(failed),
             };
+            let usage_mark = self.session_usage_mark(step, &main);
             self.emit(obj! { "type" => "step:spawn", "stepId" => step.id.as_str(), "spec" => main.clone(), "phase" => "main" });
             let session_exit = self
                 .frontend
                 .run_interactive(&main, self.signal.child_token(), Box::new(|e| self.emit(e)))
                 .await?;
+            if !self.aborted() {
+                self.record_session_usage(step, &main, &usage_mark);
+            }
             let capture_fresh =
                 adapter.capabilities().session_id_capture && !self.ctx().is_resumed(&step.id);
             if self.aborted() || session_exit != 0 {
@@ -1763,6 +1768,43 @@ impl<F: Frontend> Run<'_, F> {
         }
         self.finish_step(&as_step, before, None, harvest_reply.as_deref())
             .await
+    }
+
+    /// Where the session's own record ends before it runs, so only what this
+    /// session adds to it is counted (see `session_usage`).
+    fn session_usage_mark(&self, step: &AgentStep, spec: &JsObject) -> SessionMark {
+        let Some(sid) = self.st.borrow().ctx.session_ids.get(&step.id).cloned() else {
+            return SessionMark::default();
+        };
+        let cwd = spec.str_prop("cwd").unwrap_or_default();
+        session_usage::mark(&step.runner, &sid, cwd, &UsageHomes::live())
+    }
+
+    /// An interactive session reports no spend of its own: once it has
+    /// ended, its tokens are read from the runner's record of it and folded
+    /// in as that spawn's usage, which the harvest's then adds to. When they
+    /// cannot be read the step keeps whatever its harvest reports, and the
+    /// run says so.
+    fn record_session_usage(&self, step: &AgentStep, spec: &JsObject, mark: &SessionMark) {
+        let sid = self.st.borrow().ctx.session_ids.get(&step.id).cloned();
+        let cwd = spec.str_prop("cwd").unwrap_or_default();
+        let read = session_usage::read(
+            &step.runner,
+            sid.as_deref().unwrap_or_default(),
+            cwd,
+            &UsageHomes::live(),
+            mark,
+        );
+        match read {
+            Ok(Some(usage)) => {
+                self.emit(obj! { "type" => "step:progress", "stepId" => step.id.as_str(), "progress" => usage });
+            }
+            Ok(None) => {}
+            Err(reason) => self.emit(obj! {
+                "type" => "run:degraded", "capability" => "usage", "stepId" => step.id.as_str(),
+                "reason" => format!("{reason}; the session's own usage is not recorded"),
+            }),
+        }
     }
 
     async fn record_capture(&self, adapter: Adapter, step: &AgentStep) -> Option<String> {

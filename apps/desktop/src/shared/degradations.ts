@@ -38,6 +38,8 @@ export const DEGRADATION_IDS = [
   'worktree-sync',
   /** An MCP or plugin restriction the step's runner cannot enforce. */
   'agent-restrictions',
+  /** An interactive session's token usage could not be read; the step keeps its harvest's. */
+  'usage',
 ] as const;
 
 export type DegradationId = (typeof DEGRADATION_IDS)[number];
@@ -58,6 +60,7 @@ export const DEGRADATION_LABELS: Record<DegradationId, string> = {
   'long-path': 'Workspace path leaves little headroom under 260 characters',
   'worktree-sync': 'Worktree started from the local base, not its upstream',
   'agent-restrictions': 'Agent restriction not enforceable for this runner',
+  usage: 'Session usage unavailable',
 };
 
 export function isDegradationId(value: string): value is DegradationId {

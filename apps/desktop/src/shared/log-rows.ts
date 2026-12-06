@@ -120,6 +120,84 @@ export function mergeUsage<T extends UsageCounters>(base: T, usage: UsageCounter
 }
 
 /**
+ * `base` without any usage counter: what a step's summary keeps of an earlier
+ * execution of the same row once a new one reports (its last action), so two
+ * attempts' figures never mix. Mirrors core's `without_usage`.
+ */
+export function withoutUsage<T extends UsageCounters>(base: T): T {
+  const next = { ...base };
+  for (const key of USAGE_KEYS) delete next[key];
+  return next;
+}
+
+const MODEL_USAGE_KEYS = [...TOKEN_KEYS, 'costUsd'] as const;
+
+function sumCounter(a: number | undefined, b: number | undefined): number | undefined {
+  return a === undefined ? b : b === undefined ? a : a + b;
+}
+
+/**
+ * Two spawns' usage added up: every counter, and `modelUsage` per model and
+ * per field. Only the counters are kept. Mirrors core's `sum_usage`.
+ */
+export function sumUsage(a: UsageCounters, b: UsageCounters): UsageCounters {
+  const out: UsageCounters = {};
+  for (const key of USAGE_KEYS) {
+    if (key === 'modelUsage') continue;
+    const n = sumCounter(a[key], b[key]);
+    if (n !== undefined) out[key] = n;
+  }
+  if (a.modelUsage === undefined || b.modelUsage === undefined) {
+    const models = a.modelUsage ?? b.modelUsage;
+    if (models !== undefined) out.modelUsage = models;
+    return out;
+  }
+  const models: NonNullable<UsageCounters['modelUsage']> = {};
+  for (const model of new Set([...Object.keys(a.modelUsage), ...Object.keys(b.modelUsage)])) {
+    const x = a.modelUsage[model] ?? {};
+    const y = b.modelUsage[model] ?? {};
+    const one: NonNullable<UsageCounters['modelUsage']>[string] = {};
+    for (const key of MODEL_USAGE_KEYS) {
+      const n = sumCounter(x[key], y[key]);
+      if (n !== undefined) one[key] = n;
+    }
+    models[model] = one;
+  }
+  out.modelUsage = models;
+  return out;
+}
+
+/**
+ * One step execution's usage across its spawns (an interactive step's
+ * session, then its harvest): `earlier` is what its finished spawns spent,
+ * added up, and `current` the running total of the spawn in progress. A
+ * later report of the same spawn replaces `current`'s counters; a new spawn
+ * adds to `earlier`. Mirrors core's `SpawnUsage`.
+ */
+export interface SpawnUsage {
+  earlier: UsageCounters;
+  current: UsageCounters;
+}
+
+/** A new spawn begins: the one before it is done counting. */
+export function nextSpawn(spawns: SpawnUsage | undefined): SpawnUsage | undefined {
+  if (spawns === undefined) return undefined;
+  return { earlier: sumUsage(spawns.earlier, spawns.current), current: {} };
+}
+
+/**
+ * Folds one report of the spawn in progress: the new per-spawn state, and
+ * the execution's total so far to lay over the step's summary with mergeUsage.
+ */
+export function reportUsage(
+  spawns: SpawnUsage | undefined, usage: UsageCounters,
+): { spawns: SpawnUsage; total: UsageCounters } {
+  const earlier = spawns?.earlier ?? {};
+  const current = mergeUsage(spawns?.current ?? {}, usage);
+  return { spawns: { earlier, current }, total: sumUsage(earlier, current) };
+}
+
+/**
  * The present counters as labelled parts, turns first, absent ones omitted
  * rather than shown as zeroes. Only the cost's spelling differs by surface —
  * run.log keeps the raw figure (`$0.0358`) because it is a record, the UIs

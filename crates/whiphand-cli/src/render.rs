@@ -13,7 +13,9 @@ use whiphand_core::degradations::degradation_line;
 use whiphand_core::format::{format_bytes, format_elapsed};
 use whiphand_core::js::to_fixed;
 use whiphand_core::jsval::{self, JsObject, JsValue, ObjExt};
-use whiphand_core::log_rows::{merge_usage, nested_prefix, progress_action_text, usage_parts};
+use whiphand_core::log_rows::{
+    SpawnUsage, merge_usage, nested_prefix, progress_action_text, usage_parts,
+};
 use whiphand_core::node_path;
 use whiphand_core::types::ATTACHMENTS_REF;
 
@@ -77,8 +79,10 @@ impl Wait {
 
 #[derive(Default)]
 struct State {
-    /// Headless steps only: the usage counters so far plus `startedMs`.
-    tallies: HashMap<String, JsObject>,
+    /// Agent steps only: the usage counters so far plus `startedMs`, and the
+    /// same counters spawn by spawn (an interactive step's session, then its
+    /// harvest), which add up.
+    tallies: HashMap<String, (JsObject, SpawnUsage)>,
     /// Per step, the time spent waiting on the human, from the events seen.
     waits: HashMap<String, Wait>,
     stage_positions: HashMap<String, (String, String)>,
@@ -288,16 +292,27 @@ impl Renderer {
             }
             "step:start" => {
                 self.state.borrow_mut().waits.remove(&s(e.prop("stepId")));
-                if e.str_prop("mode") == Some("headless") {
+                if matches!(e.str_prop("mode"), Some("headless" | "interactive")) {
                     let started = (self.sinks.now)();
                     self.state.borrow_mut().tallies.insert(
                         s(e.prop("stepId")),
-                        whiphand_core::obj! { "startedMs" => started },
+                        (
+                            whiphand_core::obj! { "startedMs" => started },
+                            SpawnUsage::default(),
+                        ),
                     );
                 }
                 self.out(&step_line(e));
             }
             "step:spawn" => {
+                if let Some((_, spawns)) = self
+                    .state
+                    .borrow_mut()
+                    .tallies
+                    .get_mut(&s(e.prop("stepId")))
+                {
+                    spawns.next_spawn();
+                }
                 let spec = e.prop("spec");
                 let argv: Vec<String> = spec
                     .get("argv")
@@ -341,9 +356,8 @@ impl Renderer {
                     Some("usage") => {
                         let id = s(e.prop("stepId"));
                         let mut state = self.state.borrow_mut();
-                        if let Some(tally) = state.tallies.get(&id) {
-                            let merged = merge_usage(tally, progress);
-                            state.tallies.insert(id, merged);
+                        if let Some((tally, spawns)) = state.tallies.get_mut(&id) {
+                            *tally = merge_usage(tally, &spawns.report(progress));
                         }
                     }
                     // Prose is deliberately dropped: it would drown the terminal.
@@ -360,7 +374,7 @@ impl Renderer {
                         .map_or(0.0, |w| w.total((self.sinks.now)()));
                     (state.tallies.remove(&id), waited)
                 };
-                if let Some(tally) = tally {
+                if let Some((tally, _)) = tally {
                     self.out(&self.summary(&tally, waited));
                 }
             }
@@ -627,6 +641,21 @@ mod tests {
         c.clock.set(45_000.0);
         c.render(json!({ "type": "step:done", "stepId": "impl", "exitCode": 0 }));
         assert_eq!(c.last(), "  2 turns · 45s · 0.33 premium requests");
+    }
+
+    #[test]
+    fn an_interactive_step_sums_its_session_and_its_harvest() {
+        let c = capture();
+        c.render(with(start_headless(), "mode", "interactive"));
+        c.render(json!({ "type": "step:spawn", "stepId": "impl", "phase": "main", "spec": { "argv": ["claude"] } }));
+        c.render(json!({ "type": "step:progress", "stepId": "impl", "progress": { "kind": "usage", "inputTokens": 100, "outputTokens": 50 } }));
+        c.render(json!({ "type": "step:spawn", "stepId": "impl", "phase": "harvest", "spec": { "argv": ["claude", "-p"] } }));
+        // A spawn's reports are running totals: the second replaces the first.
+        c.render(json!({ "type": "step:progress", "stepId": "impl", "progress": { "kind": "usage", "turns": 1, "costUsd": 0.1, "outputTokens": 3 } }));
+        c.render(json!({ "type": "step:progress", "stepId": "impl", "progress": { "kind": "usage", "turns": 1, "costUsd": 0.2, "outputTokens": 5 } }));
+        c.clock.set(5_000.0);
+        c.render(json!({ "type": "step:done", "stepId": "impl", "exitCode": 0 }));
+        assert_eq!(c.last(), "  1 turns · 5s · $0.20 · 155 tokens");
     }
 
     #[test]

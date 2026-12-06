@@ -15,6 +15,7 @@ pub mod progress;
 pub mod restrictions;
 pub mod resume;
 pub mod runner;
+pub mod session_usage;
 pub mod spec;
 pub mod stages;
 pub mod step_files;

@@ -1,6 +1,9 @@
 //! A claude spawn's closing `result`, end to end through the runner's line
 //! sink: its spend lands on the step, an error becomes the failure reason,
-//! and a harvest's reply is logged. `claude` is a shell stub.
+//! and a harvest's reply is logged; an interactive session's own usage is
+//! read from its transcript and added to its harvest's. `claude` is a shell
+//! stub.
+// The stubs are `sh` scripts.
 #![cfg(unix)]
 
 mod common;
@@ -12,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use whiphand_core::engine::frontend::{EventSink, Frontend, LocalFuture};
 use whiphand_core::engine::manual::ManualResponse;
 use whiphand_core::engine::runner::{RunOptions, RunResult, run_workflow};
+use whiphand_core::engine::session_usage::claude_project_name;
 use whiphand_core::js::Record;
 use whiphand_core::jsval::{self, JsObject, JsValue, ObjExt};
 use whiphand_core::process::launch::LineSink;
@@ -19,10 +23,25 @@ use whiphand_core::schema::parse_workflow;
 use whiphand_core::types::Scope;
 
 /// Runs every headless spawn as `sh -c <script> claude <args…>` and keeps
-/// every event; an interactive session ends at once, as if the human quit.
+/// every event; an interactive session writes `transcript` where claude
+/// would, if there is one, and ends at once, as if the human quit.
 struct Stub {
     script: String,
+    transcript: Option<String>,
     events: Mutex<Vec<JsObject>>,
+}
+
+/// Every test here shares one claude config dir, set once before anything
+/// reads it; each session has an id of its own in it.
+fn claude_config_dir() -> std::path::PathBuf {
+    static DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        // SAFETY: only this initializer writes it, before the first read in this binary.
+        unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", dir.path()) };
+        dir
+    });
+    dir.path().to_path_buf()
 }
 
 static PLAIN: Plain = Plain;
@@ -51,10 +70,26 @@ impl Frontend for Stub {
 
     fn run_interactive<'a>(
         &'a self,
-        _spec: &'a JsObject,
+        spec: &'a JsObject,
         _cancel: CancellationToken,
         _emit: EventSink<'a>,
     ) -> LocalFuture<'a, Result<i32, String>> {
+        if let Some(text) = &self.transcript {
+            let argv: Vec<&str> = spec
+                .prop("argv")
+                .as_arr()
+                .unwrap()
+                .iter()
+                .filter_map(|a| a.as_str())
+                .collect();
+            let at = argv.iter().position(|a| *a == "--session-id").unwrap();
+            let cwd = spec.str_prop("cwd").unwrap();
+            let dir = claude_config_dir()
+                .join("projects")
+                .join(claude_project_name(cwd).unwrap());
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("{}.jsonl", argv[at + 1])), text).unwrap();
+        }
         Box::pin(async { Ok(0) })
     }
 
@@ -80,12 +115,23 @@ const WRITE_ARTIFACT: &str = r#"out=$(sed -n 's/.* to \([^ ]*\)\. Write only the
 const USAGE: &str = r#""num_turns":2,"total_cost_usd":0.02,"usage":{"input_tokens":3,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":5},"modelUsage":{"claude-haiku-4-5":{"outputTokens":5,"costUSD":0.02}}"#;
 
 fn run(workflow: &str, script: String) -> (RunResult, Vec<JsObject>) {
+    run_with(workflow, script, None)
+}
+
+fn run_with(
+    workflow: &str,
+    script: String,
+    transcript: Option<&str>,
+) -> (RunResult, Vec<JsObject>) {
+    claude_config_dir();
     let workflow = workflow.to_string();
+    let transcript = transcript.map(str::to_string);
     let out = Arc::new(Mutex::new(None));
     let sink = out.clone();
     big_stack(move || async move {
         let stub = Stub {
             script,
+            transcript,
             events: Mutex::new(Vec::new()),
         };
         let d = repo();
@@ -235,4 +281,75 @@ fn an_error_result_is_the_failure_reason_and_still_records_its_spend() {
     // A headless step's reply is its assistant text; the result is not logged twice.
     assert!(logs(events, "stdout").is_empty());
     assert_eq!(progress_of(manifest), format!("{{{TOKENS}}}"));
+}
+
+fn degradations<'a>(events: &'a [JsObject], capability: &str) -> Vec<&'a str> {
+    events
+        .iter()
+        .filter(|e| {
+            e.str_prop("type") == Some("run:degraded")
+                && e.str_prop("capability") == Some(capability)
+        })
+        .filter_map(|e| e.str_prop("reason"))
+        .collect()
+}
+
+#[test]
+fn an_interactive_sessions_transcript_adds_its_tokens_to_the_harvests() {
+    let script = format!(
+        r#"{WRITE_ARTIFACT} printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"done",{USAGE}}}'"#
+    );
+    let transcript = include_str!("fixtures/session-usage/claude.jsonl");
+    let (result, events) = run_with(INTERACTIVE, script, Some(transcript));
+    let (manifest, events) = split(&events);
+    assert!(result.ok, "{:?}", run_error(events));
+    assert!(degradations(events, "usage").is_empty());
+    // The session's own (each message once, no cost), then the harvest's on top.
+    assert_eq!(
+        progress_of(manifest),
+        r#"{"inputTokens":10,"cacheReadTokens":2100,"cacheWriteTokens":1010,"outputTokens":205,"modelUsage":{"claude-opus-4-5":{"inputTokens":7,"cacheReadTokens":2000,"cacheWriteTokens":1000,"outputTokens":200},"claude-haiku-4-5":{"outputTokens":5,"costUsd":0.02}},"turns":2,"costUsd":0.02}"#
+    );
+    let session = events
+        .iter()
+        .position(|e| e.str_prop("type") == Some("step:progress"))
+        .unwrap();
+    let harvest = events
+        .iter()
+        .position(|e| {
+            e.str_prop("type") == Some("step:spawn") && e.str_prop("phase") == Some("harvest")
+        })
+        .unwrap();
+    assert!(session < harvest, "the session's usage is its own spawn's");
+}
+
+#[test]
+fn a_missing_transcript_degrades_and_keeps_the_harvests_usage() {
+    let script = format!(
+        r#"{WRITE_ARTIFACT} printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"done",{USAGE}}}'"#
+    );
+    let (result, events) = run(INTERACTIVE, script);
+    let (manifest, events) = split(&events);
+    assert!(result.ok, "{:?}", run_error(events));
+    assert_eq!(
+        degradations(events, "usage"),
+        [
+            "claude's transcript of the session was not found; the session's own usage is not recorded"
+        ]
+    );
+    assert_eq!(progress_of(manifest), format!("{{{TOKENS}}}"));
+    let recorded = manifest.prop("degradations").as_arr().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].get("capability").as_str(), Some("usage"));
+    assert_eq!(recorded[0].get("stepId").as_str(), Some("plan"));
+}
+
+#[test]
+fn a_headless_step_reads_no_transcript() {
+    let script = format!(
+        r#"cat >/dev/null; printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"done",{USAGE}}}'"#
+    );
+    let (_, events) = run(HEADLESS, script);
+    let (manifest, events) = split(&events);
+    assert!(degradations(events, "usage").is_empty());
+    assert!(manifest.prop("degradations").is_undefined());
 }

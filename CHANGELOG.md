@@ -8,7 +8,15 @@
   the same per model, beside its turns and cost in `run.json`. Step pills, stage rollups, the
   CLI and `run.log` show them as one `N tokens` figure. An interactive Claude step's artifact
   harvest now reports its cost and tokens too, so those steps no longer show no spend at all.
-  Copilot and opencode steps, and runs recorded before this, look as they did.
+- An interactive Claude step also records the tokens its session spent, read from Claude
+  Code's own transcript of the session once it ends, per model and each message once; the
+  harvest's spend is added to it rather than replacing it. An interactive Copilot step
+  records its session's tokens and premium requests the same way, from the session's own
+  usage summary (Copilot 1.0.83 and later). When the session's usage cannot be read (an
+  opencode step, or a transcript that is missing or unreadable), the step keeps the harvest's
+  spend and the run shows a "Session usage unavailable" notice; the step still succeeds. The
+  CLI now prints the spend line for interactive steps too.
+- Copilot and opencode headless steps, and runs recorded before this, look as they did.
 
 ### Security policy
 

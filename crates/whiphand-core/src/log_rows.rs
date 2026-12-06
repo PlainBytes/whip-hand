@@ -163,6 +163,109 @@ pub fn merge_usage(base: &JsObject, usage: &JsObject) -> JsObject {
     next
 }
 
+/// `base` without any usage counter: what a step's summary keeps of an
+/// earlier execution of the same row once a new one reports (its last
+/// action), so two attempts' figures never mix.
+pub fn without_usage(base: &JsObject) -> JsObject {
+    let mut next = base.clone();
+    for key in USAGE_KEYS {
+        next.remove(key);
+    }
+    next
+}
+
+/// The fields of one `modelUsage` entry, in the order they are written.
+const MODEL_USAGE_KEYS: [&str; 5] = [
+    TOKEN_KEYS[0],
+    TOKEN_KEYS[1],
+    TOKEN_KEYS[2],
+    TOKEN_KEYS[3],
+    "costUsd",
+];
+
+/// `a + b` for one counter: absent on both sides is absent, absent on one is
+/// the other, and a value that is not a number gives way to `b`.
+fn sum_counter(a: &JsValue, b: &JsValue) -> JsValue {
+    match (a, b) {
+        (JsValue::Undefined, _) => b.clone(),
+        (_, JsValue::Undefined) => a.clone(),
+        (JsValue::Num(x), JsValue::Num(y)) => JsValue::Num(x + y),
+        _ => b.clone(),
+    }
+}
+
+fn sum_fields(a: &JsObject, b: &JsObject, keys: &[&str]) -> JsObject {
+    let mut out = JsObject::new();
+    for key in keys {
+        let v = sum_counter(a.prop(key), b.prop(key));
+        if !v.is_undefined() {
+            out.set(key, v);
+        }
+    }
+    out
+}
+
+/// Two spawns' usage added up: every counter, and `modelUsage` per model and
+/// per field. Only the usage counters are kept.
+pub fn sum_usage(a: &JsObject, b: &JsObject) -> JsObject {
+    let mut out = sum_fields(a, b, &USAGE_KEYS[..USAGE_KEYS.len() - 1]);
+    let (am, bm) = (a.prop("modelUsage"), b.prop("modelUsage"));
+    if let (Some(am), Some(bm)) = (am.as_obj(), bm.as_obj()) {
+        let mut models = JsObject::new();
+        for model in am.keys().chain(bm.keys().filter(|m| !am.contains_key(m))) {
+            let one = |m: &JsObject| m.prop(model).as_obj().cloned().unwrap_or_default();
+            models.set(model, sum_fields(&one(am), &one(bm), &MODEL_USAGE_KEYS));
+        }
+        out.set("modelUsage", models);
+    } else {
+        let v = sum_counter(am, bm);
+        if !v.is_undefined() {
+            out.set("modelUsage", v);
+        }
+    }
+    out
+}
+
+/// One step execution's usage across its spawns (an interactive step's
+/// session, then its harvest). A runner's reports are each its spawn's
+/// running total, so a later report from the same spawn replaces the one
+/// before it; a new spawn's reports add to everything earlier spawns of the
+/// same execution spent. A new execution of the step (a retry, a resume, the
+/// next loop iteration) starts a new `SpawnUsage`.
+#[derive(Clone, Debug, Default)]
+pub struct SpawnUsage {
+    /// What the execution's finished spawns spent, added up.
+    earlier: JsObject,
+    /// The running total of the spawn in progress.
+    this: JsObject,
+}
+
+impl SpawnUsage {
+    /// Nothing reported yet in this execution: its first report replaces
+    /// whatever an earlier execution of the same row left.
+    pub fn is_empty(&self) -> bool {
+        self.earlier.is_empty() && self.this.is_empty()
+    }
+
+    /// A new spawn begins: the one before it is done counting.
+    pub fn next_spawn(&mut self) {
+        if !self.this.is_empty() {
+            self.earlier = sum_usage(&self.earlier, &self.this);
+            self.this = JsObject::new();
+        }
+    }
+
+    /// Folds one report of the spawn in progress and returns the execution's
+    /// total so far, to lay over the step's summary with `merge_usage`.
+    pub fn report(&mut self, usage: &JsObject) -> JsObject {
+        self.this = merge_usage(&self.this, usage);
+        if self.earlier.is_empty() {
+            return self.this.clone();
+        }
+        sum_usage(&self.earlier, &self.this)
+    }
+}
+
 /// The present counters as labelled parts, turns first.
 pub fn usage_parts(usage: &JsObject, format_cost: impl Fn(&JsValue) -> String) -> Vec<String> {
     let mut parts = Vec::new();

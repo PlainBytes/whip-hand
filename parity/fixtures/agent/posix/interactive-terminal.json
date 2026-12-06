@@ -114,6 +114,14 @@
                 "sessionStarted": true
               }
             ],
+            "degradations": [
+              {
+                "capability": "usage",
+                "reason": "claude's transcript of the session was not found; the session's own usage is not recorded",
+                "stepId": "chat",
+                "at": "<TS>"
+              }
+            ],
             "runDir": "<WS>/ws/.whiphand/runs/<RUN>",
             "locked": false
           }
@@ -264,6 +272,19 @@
           "type": "session:ended",
           "stepId": "chat",
           "via": "exit"
+        },
+        "ts": "<TS>"
+      },
+      {
+        "jobId": "<UUID>",
+        "workdir": "<WS>/ws",
+        "identityKey": "/<WS>/ws",
+        "runId": "<RUN>",
+        "event": {
+          "type": "run:degraded",
+          "capability": "usage",
+          "stepId": "chat",
+          "reason": "claude's transcript of the session was not found; the session's own usage is not recorded"
         },
         "ts": "<TS>"
       },

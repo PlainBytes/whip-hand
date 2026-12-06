@@ -451,7 +451,6 @@ describe('FileTree: a long listing', () => {
 
     scroller.scrollTop = 0; // silently, as display: none does
     act(() => triggerResize(scroller));
-    console.log('DBG', scroller.scrollTop, [...scroller.querySelectorAll('[data-index]')].slice(0,3).map(e => e.getAttribute('data-index')), (scroller.querySelector('[role=tree]')!.firstElementChild as HTMLElement).style.height);
 
     expect(screen.getByText(name(0))).toBeInTheDocument();
     const tree = scroller.querySelector('[role=tree]')!;

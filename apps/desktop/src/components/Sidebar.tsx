@@ -13,8 +13,6 @@ import { useAppStoreStable } from '../state/use-stable-selector.ts';
 import { useCapabilities } from '../capabilities.tsx';
 import { IS_MAC } from '../lib/tab-shortcuts.ts';
 
-/** Fluent's CounterBadge restricts `color` in its types only — see NavItem. */
-
 /**
  * A navigation list, not a TabList. Fluent's Tab carries role="tab", which
  * promises a matching tabpanel this app has never had, and its roving

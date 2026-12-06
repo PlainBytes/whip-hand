@@ -143,7 +143,6 @@ export function StepPill({
   // amber waiting on you, red failed; done and everything else keep the
   // hairline, so a finished run stays calm.
   const tone = awaiting !== undefined ? 'wait' : TILE_TONE[step.status] ?? 'pending';
-  const muted = { color: 'var(--ink-muted)' };
   return (
     <Popover>
       <PopoverTrigger disableButtonEnhancement>

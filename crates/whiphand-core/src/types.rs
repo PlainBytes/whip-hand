@@ -137,6 +137,52 @@ pub struct AgentStep {
     /// through [`effective_context`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<ContextSetting>,
+    /// The built-in tools this step's runner offers the model, in the order written.
+    /// Absent: the runner's own default set, as without `tools:`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<BuiltinTool>>,
+}
+
+/// One name of a `tools:` list: a runner-neutral family of built-in tools that each
+/// adapter maps to its runner's own tool names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BuiltinTool {
+    /// Reading files.
+    Read,
+    /// Finding files and searching their content.
+    Search,
+    /// Creating and changing files.
+    Edit,
+    /// Running shell commands.
+    Shell,
+    /// Fetching and searching the web.
+    Web,
+    /// Handing work to a subagent.
+    Task,
+}
+
+impl BuiltinTool {
+    /// Every name, in the order the reference lists them.
+    pub const ALL: [BuiltinTool; 6] = [
+        BuiltinTool::Read,
+        BuiltinTool::Search,
+        BuiltinTool::Edit,
+        BuiltinTool::Shell,
+        BuiltinTool::Web,
+        BuiltinTool::Task,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BuiltinTool::Read => "read",
+            BuiltinTool::Search => "search",
+            BuiltinTool::Edit => "edit",
+            BuiltinTool::Shell => "shell",
+            BuiltinTool::Web => "web",
+            BuiltinTool::Task => "task",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

@@ -137,6 +137,7 @@ mod tests {
             "allow_commits",
             "effort",
             "harvest_timeout_ms",
+            "tools",
             // command
             "run",
             "shell",
@@ -197,7 +198,10 @@ mod tests {
             "tail",
             "full",
         ];
-        for word in fields.iter().chain(values.iter()) {
+        let values = values
+            .into_iter()
+            .chain(crate::types::BuiltinTool::ALL.map(|t| t.as_str()));
+        for word in fields.into_iter().chain(values) {
             assert!(
                 text.contains(&format!("`{word}`")),
                 "the reference never names `{word}`"

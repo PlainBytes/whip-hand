@@ -26,6 +26,24 @@
 - `step:start` records the pack's size in bytes and each part that was cut, with its
   original and kept size.
 
+### `tools:` for agent steps
+
+- An agent step accepts `tools:`, a list of the built-in tools its runner offers the model:
+  `read`, `search`, `edit`, `shell`, `web` and `task`. A reviewer with `tools: [read, search,
+  shell]` loads far fewer tool definitions on every spawn. Each runner gets its own names:
+  claude `--tools` (headless steps also get `--exclude-dynamic-system-prompt-sections`, which
+  keeps the system prompt cacheable), copilot `--available-tools`, and opencode a `deny` per
+  tool permission left out. `whiphand validate` and the editor refuse an unknown name and
+  `tools` anywhere but an agent step.
+- The step's file-writing tool always stays so it can write its artifact, and `writes:` still
+  decides where it may write; leaving out `edit` only trims claude's edit tools. Runner tools
+  outside the six names (claude's Skill and TodoWrite, copilot's skill and memory tools) are
+  left out too. An interactive step and its harvest keep the shell, which ends the session,
+  and the tool that asks the human. On copilot the list also names the MCP servers the step
+  may use; when copilot's servers can't be listed in full, the list is left off and the run
+  shows a "Built-in tool allowlist not enforced for this runner" notice; the step still runs.
+- A step without `tools:` spawns exactly as before.
+
 ### Token usage for Claude steps
 
 - A headless Claude step now records its input, cache-read, cache-write and output tokens, and

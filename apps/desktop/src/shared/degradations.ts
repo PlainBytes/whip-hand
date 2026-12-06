@@ -42,6 +42,8 @@ export const DEGRADATION_IDS = [
   'usage',
   /** An agent step's context pack could not include the working diff; the pack says so and the step runs. */
   'context-pack',
+  /** An agent step's `tools:` allowlist could not be applied; the step runs with the runner's default tools. */
+  'tools',
 ] as const;
 
 export type DegradationId = (typeof DEGRADATION_IDS)[number];
@@ -64,6 +66,7 @@ export const DEGRADATION_LABELS: Record<DegradationId, string> = {
   'agent-restrictions': 'Agent restriction not enforceable for this runner',
   usage: 'Session usage unavailable',
   'context-pack': 'Context pack without the diff',
+  tools: 'Built-in tool allowlist not enforced for this runner',
 };
 
 export function isDegradationId(value: string): value is DegradationId {

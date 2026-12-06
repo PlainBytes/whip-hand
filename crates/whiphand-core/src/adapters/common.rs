@@ -143,6 +143,7 @@ pub(crate) mod test_support {
             mcp: None,
             plugins: None,
             context: None,
+            tools: None,
         }
     }
 

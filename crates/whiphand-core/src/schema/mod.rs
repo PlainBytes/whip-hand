@@ -49,7 +49,7 @@ impl std::error::Error for WorkflowError {}
 fn field_owner(key: &str) -> Option<&'static str> {
     Some(match key {
         "runner" | "model" | "mode" | "writes" | "prompt" | "allow_paths" | "allow_commits"
-        | "effort" | "mcp" | "plugins" | "context" => "agent",
+        | "effort" | "mcp" | "plugins" | "context" | "tools" => "agent",
         "run" | "shell" | "expect_exit" | "timeout_ms" => "command",
         "title" | "instructions" | "capture" | "show_diff" => "manual",
         "steps" | "until" | "max_iterations" | "on_exhausted" => "loop",
@@ -919,5 +919,89 @@ mod context_tests {
         let w = parse_workflow(&text).unwrap();
         let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
         assert_eq!(again, w);
+    }
+}
+
+#[cfg(test)]
+mod tools_tests {
+    use super::*;
+    use crate::types::{AgentStep, BuiltinTool, Step};
+
+    fn doc(step_extra: &str) -> String {
+        format!(
+            "name: w\nsteps:\n  - id: a\n    runner: claude\n    mode: headless\n    writes: false\n    prompt: p\n    output: o\n{step_extra}"
+        )
+    }
+
+    fn agent(w: &Workflow) -> &AgentStep {
+        let Step::Agent(a) = &w.steps[0] else {
+            panic!("not an agent step")
+        };
+        a
+    }
+
+    fn tools(extra: &str) -> Option<Vec<BuiltinTool>> {
+        agent(&parse_workflow(&doc(extra)).unwrap()).tools.clone()
+    }
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    #[test]
+    fn every_name_parses_in_the_order_written() {
+        assert_eq!(tools(""), None);
+        assert_eq!(tools("    tools: []\n"), Some(vec![]));
+        assert_eq!(
+            tools("    tools: [shell, read, search, edit, web, task]\n"),
+            Some(vec![
+                BuiltinTool::Shell,
+                BuiltinTool::Read,
+                BuiltinTool::Search,
+                BuiltinTool::Edit,
+                BuiltinTool::Web,
+                BuiltinTool::Task,
+            ])
+        );
+    }
+
+    #[test]
+    fn an_unknown_name_is_refused_at_its_index() {
+        assert_eq!(
+            problems(&doc("    tools: [read, Bash]\n")),
+            vec![
+                r#"step 'a': tools Invalid option: expected one of "read"|"search"|"edit"|"shell"|"web"|"task""#
+            ]
+        );
+        for bad in ["read", "{ read: true }", "[1]"] {
+            let found = problems(&doc(&format!("    tools: {bad}\n")));
+            assert_eq!(found.len(), 1, "{bad}: {found:?}");
+            assert!(found[0].starts_with("step 'a': tools"), "{bad}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn only_agent_steps_take_tools_and_the_workflow_does_not() {
+        assert_eq!(
+            problems(
+                "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    tools: [read]\n"
+            ),
+            vec!["step 'c': kind 'command' has no 'tools' field (it belongs to kind 'agent')"]
+        );
+        assert_eq!(
+            problems(&format!("tools: [read]\n{}", doc(""))),
+            vec!["workflow: 'tools' belongs on a step, not on the workflow"]
+        );
+    }
+
+    #[test]
+    fn tools_round_trip_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for extra in ["    tools: [search, read, shell]\n", "    tools: []\n", ""] {
+            let w = parse_workflow(&doc(extra)).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
     }
 }

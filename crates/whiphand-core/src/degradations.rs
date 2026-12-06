@@ -38,6 +38,10 @@ pub const DEGRADATIONS: &[(&str, &str)] = &[
     ),
     ("usage", "Session usage unavailable"),
     ("context-pack", "Context pack without the diff"),
+    (
+        "tools",
+        "Built-in tool allowlist not enforced for this runner",
+    ),
 ];
 
 pub fn is_degradation_id(value: &str) -> bool {
@@ -64,6 +68,15 @@ mod tests {
         assert_eq!(
             degradation_line("agent-restrictions", "no flag", Some("plan")),
             "Agent restriction not enforceable for this runner [plan] — no flag"
+        );
+    }
+
+    #[test]
+    fn tools_is_a_degradation_that_renders_its_label() {
+        assert!(is_degradation_id("tools"));
+        assert_eq!(
+            degradation_line("tools", "not listed", Some("review")),
+            "Built-in tool allowlist not enforced for this runner [review] — not listed"
         );
     }
 }

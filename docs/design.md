@@ -49,6 +49,7 @@ doctor` reports the installed versions.
 | Continue most recent | `-c, --continue` | `--continue` | `-c, --continue` |
 | Deny specific tools | `--disallowedTools <tools...>` | `--deny-tool[=tools...]` | `permission` config, per pattern (`allow`/`ask`/`deny`) |
 | Restrict to a tool allowlist | `--allowedTools <tools...>` | `--allow-tool[=tools...]`, `--available-tools[=tools...]` | `permission` config (same mechanism, no separate allowlist flag) |
+| Built-in tools the model sees | `--tools <tools...>` (`""` none, `default`, or names) | `--available-tools[=tools...]` (exact tool names; hides MCP tools it does not name) | `permission` config: a tool denied on `*` |
 | Reasoning effort | `--effort low\|medium\|high\|xhigh\|max` | `--reasoning-effort none\|minimal\|low\|medium\|high\|xhigh\|max` (`--effort` is an undocumented alias) | `--variant <v>` (`run` only; the TUI has none — set via the agent config's own `variant` field instead) |
 | Extra working directories | `--add-dir <dirs...>` | `--add-dir <dir>`, `-C <dir>` | `permission.external_directory`, per pattern |
 | Structured output | `--output-format text\|json\|stream-json` (NDJSON needs `--verbose`) | `--output-format json --stream on` (JSONL, one object per line) | `run --format json` (NDJSON) |
@@ -1149,6 +1150,80 @@ restricted trigger a listing.
 and enabled state only — never a server's `command`, `args`, `env`, `url` or `headers`, which
 hold tokens. The desktop editor needs names for its pickers and nothing more. Definitions are
 copied from config into the per-step file inside the engine process.
+
+## Built-in tool allowlists (`tools:`)
+
+Every spawn pays for the tool definitions and system prompt sections its runner loads,
+whether the step uses them or not: measured on one claude install, a headless spawn
+carried ~30.6k prompt tokens by default and ~9.0k with a built-in tool allowlist,
+plugins and MCP off and `--exclude-dynamic-system-prompt-sections`. A reviewer needs little
+more than read, search and the shell. `tools:` on an agent step lists what it gets.
+
+**A runner-neutral vocabulary.** The names are families, not any runner's tool names:
+`read`, `search`, `edit`, `shell`, `web`, `task`. The runners name and split their tools
+differently, and copilot's own set even changes with the model (`edit`/`create` or
+`apply_patch`, `grep` or `rg`) and the OS (`bash` or `powershell`), so a workflow naming
+one runner's tools would not survive a change of `runner:`. There is no workflow-level
+default: lean defaults belong to the shipped workflows, step by step. Each adapter maps:
+
+| `tools:` | claude `--tools` | copilot `--available-tools` | opencode permission denied on `*` when left out |
+|---|---|---|---|
+| `read` | `Read` | `view` | `read` |
+| `search` | `Grep`, `Glob` | `grep`, `rg`, `glob` | `grep`, `glob` |
+| `edit` | `Edit`, `Write`, `NotebookEdit` | `edit`, `create`, `apply_patch` | — (see below) |
+| `shell` | `Bash`, `PowerShell` | `bash`, `powershell` and their `read_`/`write_`/`stop_`/`list_` companions | `shell` |
+| `web` | `WebFetch`, `WebSearch` | `web_fetch` | `webfetch`, `websearch` |
+| `task` | `Task` | `task`, `read_agent`, `list_agents`, `write_agent` | `subagent` |
+
+**The artifact stays writable.** Every step writes its artifact with its runner's
+file-writing tool, and a shell heredoc is no substitute (see "Read-only enforcement"). So
+that tool is always on the list whatever `tools:` says: `Write` on claude, `edit`, `create`
+and `apply_patch` on copilot, and opencode's `edit` permission is never denied by `tools:`.
+Where it may write is still `writes:`'s business, enforced as before: a read-only step's
+`Write(//<artifact>)` settings rule on claude, `--allow-tool=write(<artifact>)` on copilot,
+the run-directory `edit` rule on opencode. `tools:` is a token control, not a permission:
+leaving out `edit` only drops claude's `Edit` and `NotebookEdit` and changes nothing on
+copilot or opencode, so `writes: false` is how a step is kept from editing.
+
+**Runner extras go too.** Tools outside the six families have no name to list, so a step
+with `tools:` loses them: claude's `Skill`, `TodoWrite` and `ToolSearch` among others,
+copilot's `skill`, `update_todo` and `store_memory`. That is part of the saving; a step
+that needs one should leave `tools:` out.
+
+**Interactive steps keep the shell** (claude's `Bash` and `PowerShell`, copilot's shell
+tools, opencode's `shell`), because the session ends with the agent touching its end
+marker, and the tool that asks the human (`AskUserQuestion`, copilot's `ask_user`), which
+planning sessions rely on. The harvest of an interactive step gets the same list as the session it
+resumes, so its prompt prefix, and the cache, stay the same.
+
+**Claude.** `--tools=<list>`, in the `=` form because the flag is variadic and would
+swallow the prompt. A headless step with `tools:` also gets
+`--exclude-dynamic-system-prompt-sections`, which moves the per-machine sections (cwd,
+git status, memory paths) out of the system prompt so it caches across runs; interactive
+sessions and harvests don't, so a resumed session's system prompt is unchanged. Both
+spellings were checked against `claude --help` (2.1.337), and a spawn's `init` event
+showed exactly the listed tools. `PowerShell` and `AskUserQuestion` are in the CLI's tool
+table; a name with no tool in the session (PowerShell off Windows, AskUserQuestion under
+`-p`) is dropped without an error.
+
+**Copilot.** `--available-tools=<comma list>` takes exact tool names: the `read`/`search`/
+`shell` aliases its custom agents accept are reported as `Unknown tool name in the tool
+allowlist` and dropped (checked on 1.0.121, whose `session.info` event lists the tools it
+disabled). An unknown name is only noted, so every model's and OS's variant is named. The
+list also hides every MCP tool it does not name, so it names the step's MCP servers too (a
+server name keeps all its tools): those an `allow` names, or else every server in copilot's
+listing plus its builtins, minus a `deny`. When that listing can't be read in full the
+allowlist would silently cut the step's MCP tools, so it is left off and the step runs with
+copilot's defaults, reported as `run:degraded` with capability `tools`. A listing read from
+copilot's config files, because `mcp list --json` failed, counts as not in full: it lacks
+the servers copilot's plugins bring. One listing serves both the MCP flags and this list.
+
+**Opencode.** Its agent config has no allowlist, only per-tool permissions: each tool
+permission `tools:` leaves out gets a `deny` on `*`, ahead of the existing rules, so the
+run-directory `edit` allow and the interactive marker's `touch` allow still win.
+Permission actions are 2.x's own (`opencode debug agents` shows them). A step without
+`tools:` gets no extra flag or rule on any runner: its argv and config are byte for byte
+what they were.
 
 ## Disabling a step
 

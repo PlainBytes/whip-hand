@@ -90,7 +90,12 @@ export interface AgentStep extends StepCommon {
   plugins?: PluginSettings;
   /** What this step's context pack holds; replaces the workflow default. */
   context?: ContextSetting;
+  /** The built-in tools the runner offers the model. Absent: the runner's default set. */
+  tools?: BuiltinTool[];
 }
+
+/** A runner-neutral family of built-in tools, mapped to each runner's own tool names. */
+export type BuiltinTool = 'read' | 'search' | 'edit' | 'shell' | 'web' | 'task';
 
 /**
  * `context:` on an agent step or the workflow: `'none'`, or the pack. An absent key

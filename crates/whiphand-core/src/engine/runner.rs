@@ -1539,8 +1539,8 @@ impl<F: Frontend> Run<'_, F> {
         use crate::adapters::harness_catalog::{list_mcp_servers, list_plugins};
         use crate::config_home::host_config_home;
         use crate::engine::restrictions::{
-            AppliedRestrictions, McpPolicy, PluginPolicy, copilot_mcp, expand_mcp_references,
-            materialize_mcp, opencode_mcp, plugins_to_disable,
+            AppliedRestrictions, McpPolicy, PluginPolicy, copilot_mcp, copilot_tool_servers,
+            expand_mcp_references, materialize_mcp, opencode_mcp, plugins_to_disable,
         };
         use crate::secret_store::SecretStore;
         if !matches!(
@@ -1561,18 +1561,33 @@ impl<F: Frontend> Run<'_, F> {
         let tree = self.tree();
         let mut applied = AppliedRestrictions::default();
         if adapter == Adapter::Copilot {
-            if policy.mcp != McpPolicy::Unrestricted {
-                let listing = list_mcp_servers(adapter, &tree).await;
-                if let Some((flags, degraded)) = copilot_mcp(&step.id, &policy.mcp, &listing)? {
-                    applied.copilot_mcp = Some(flags);
-                    applied.degradations.extend(degraded);
-                }
+            // Read once, for the MCP flags and for a `tools:` list under any policy but an
+            // allow (which names its servers itself).
+            let needs_listing = policy.mcp != McpPolicy::Unrestricted
+                || (step.tools.is_some() && !matches!(policy.mcp, McpPolicy::Allow(_)));
+            let listing = if needs_listing {
+                Some(list_mcp_servers(adapter, &tree).await)
+            } else {
+                None
+            };
+            // Unrestricted MCP gives no flags (`copilot_mcp` answers `None`).
+            if let Some(listing) = &listing
+                && let Some((flags, degraded)) = copilot_mcp(&step.id, &policy.mcp, listing)?
+            {
+                applied.copilot_mcp = Some(flags);
+                applied.degradations.extend(degraded);
             }
             if policy.plugins != PluginPolicy::Unrestricted {
                 applied.degradations.push(
                     "plugin policy not applied: copilot has no per-session way to switch an installed plugin off, so every installed plugin stays on"
                         .to_string(),
                 );
+            }
+            if step.tools.is_some() {
+                match copilot_tool_servers(&policy.mcp, listing.as_ref()) {
+                    Ok(servers) => applied.copilot_tool_servers = servers,
+                    Err(reason) => applied.tools_unenforced = Some(reason),
+                }
             }
         } else if adapter == Adapter::Opencode {
             if policy.mcp != McpPolicy::Unrestricted {
@@ -1602,6 +1617,12 @@ impl<F: Frontend> Run<'_, F> {
             self.emit(obj! {
                 "type" => "run:degraded", "capability" => "agent-restrictions",
                 "stepId" => step.id.as_str(), "reason" => reason,
+            });
+        }
+        if let Some(reason) = &applied.tools_unenforced {
+            self.emit(obj! {
+                "type" => "run:degraded", "capability" => "tools",
+                "stepId" => step.id.as_str(), "reason" => reason.as_str(),
             });
         }
         let mut st = self.st.borrow_mut();

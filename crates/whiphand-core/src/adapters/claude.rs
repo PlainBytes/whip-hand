@@ -16,7 +16,7 @@ use crate::path_form::{sh_quote, to_fwd_abs, to_workspace};
 use crate::run_ctx::RunCtx;
 use crate::store::markers::SUGGEST_PROMPT_NAME;
 use crate::template::agent_prompt;
-use crate::types::AgentStep;
+use crate::types::{AgentStep, BuiltinTool, StepMode};
 
 pub const CLAUDE_WRITE_TOOLS: &str = "Write,Edit,NotebookEdit";
 /// What a read-only headless step still denies outright: its file tools stay
@@ -37,6 +37,49 @@ fn effort_args(step: &AgentStep) -> Vec<String> {
 
 fn session_id(step: &AgentStep, ctx: &RunCtx) -> Result<String, String> {
     require_session_id(step, ctx, "minted")
+}
+
+/// Claude's built-in tools by `tools:` name, in the order `--tools` lists them.
+/// `PowerShell` is the Windows shell tool; claude leaves out a name it has no tool for.
+const CLAUDE_TOOLS: [(&str, BuiltinTool); 11] = [
+    ("Read", BuiltinTool::Read),
+    ("Grep", BuiltinTool::Search),
+    ("Glob", BuiltinTool::Search),
+    ("Bash", BuiltinTool::Shell),
+    ("PowerShell", BuiltinTool::Shell),
+    ("Edit", BuiltinTool::Edit),
+    ("Write", BuiltinTool::Edit),
+    ("NotebookEdit", BuiltinTool::Edit),
+    ("WebFetch", BuiltinTool::Web),
+    ("WebSearch", BuiltinTool::Web),
+    ("Task", BuiltinTool::Task),
+];
+
+/// `--tools=<list>` for a step with `tools:`; nothing otherwise, so its argv is unchanged.
+/// Write is always on it, because every step writes its artifact with it (a read-only step
+/// only there, see `artifact_settings`). An interactive session and its harvest also keep
+/// the shell, since the session ends by touching its marker, and `AskUserQuestion`, for
+/// asking the human. Every spawn of an interactive step carries the same list, so the
+/// harvest's resume can reuse the session's cache.
+/// The `=` form: the flag is variadic and would swallow the prompt.
+fn tools_args(step: &AgentStep) -> Vec<String> {
+    let Some(tools) = &step.tools else {
+        return Vec::new();
+    };
+    let interactive = step.mode == StepMode::Interactive;
+    let mut names: Vec<&str> = CLAUDE_TOOLS
+        .iter()
+        .filter(|(name, family)| {
+            tools.contains(family)
+                || *name == "Write"
+                || (interactive && *family == BuiltinTool::Shell)
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    if interactive {
+        names.push("AskUserQuestion");
+    }
+    vec![format!("--tools={}", names.join(","))]
 }
 
 /// `native_abs` as a claude permission-rule path: `//` marks it absolute, and
@@ -219,6 +262,7 @@ pub fn interactive(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
         &[CLAUDE_WRITE_TOOLS]
     };
     argv.extend(disallowed_args(disallowed, step, ctx));
+    argv.extend(tools_args(step));
     let mcp = mcp_args(step, ctx)?;
     if let Some((flags, _)) = &mcp {
         argv.extend(flags.iter().cloned());
@@ -279,6 +323,12 @@ pub fn headless(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
     argv.extend(effort_args(step));
     argv.push(headless_allowed_args(allowed, step, ctx));
     argv.extend(disallowed_args(disallowed, step, ctx));
+    let tools = tools_args(step);
+    if !tools.is_empty() {
+        // Only with `tools:`, so a step that does not opt in keeps its system prompt.
+        argv.extend(tools);
+        argv.push("--exclude-dynamic-system-prompt-sections".into());
+    }
     argv.extend(add_dir_args(ctx));
     let mcp = mcp_args(step, ctx)?;
     if let Some((flags, _)) = &mcp {
@@ -344,6 +394,7 @@ pub fn harvest(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
     argv.extend(model_args(step));
     argv.push("--allowedTools=Write".into());
     argv.extend(disallowed_args(&[], step, ctx));
+    argv.extend(tools_args(step));
     argv.extend(add_dir_args(ctx));
     let path = step_file_path(&ctx.run_dir, &step.id, HARVEST_PROMPT)?;
     let mut files = vec![file(&path, &lf(&harvest_prompt(step, ctx)))];
@@ -704,5 +755,104 @@ mod tests {
             .find(|(p, _)| p.ends_with(HARVEST_SETTINGS))
             .unwrap();
         assert!(!body.contains("hooks"));
+    }
+
+    // ---- tools ----
+
+    use crate::types::BuiltinTool;
+
+    fn with_tools(mode: StepMode, writes: bool, tools: &[BuiltinTool]) -> AgentStep {
+        let mut s = step("claude", mode);
+        s.writes = writes;
+        s.tools = Some(tools.to_vec());
+        s
+    }
+
+    #[test]
+    fn a_step_without_tools_keeps_todays_argv() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        for argv in builds(&c) {
+            assert!(
+                !argv
+                    .iter()
+                    .any(|a| a.starts_with("--tools") || a.starts_with("--exclude-dynamic")),
+                "{argv:?}"
+            );
+        }
+        let settings = to_fwd_abs(&step_file_path(&c.run_dir, "s", SETTINGS).unwrap());
+        let mut ro = step("claude", StepMode::Headless);
+        ro.writes = false;
+        assert_eq!(
+            argv(&headless(&ro, &c).unwrap()),
+            [
+                "claude",
+                "-p",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--allowedTools=Read,Grep,Glob,Bash",
+                "--disallowedTools=NotebookEdit",
+                "--settings",
+                settings.as_str(),
+            ]
+        );
+        assert_eq!(
+            argv(&headless(&step("claude", StepMode::Headless), &c).unwrap()),
+            [
+                "claude",
+                "-p",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--allowedTools=Bash,Write,Edit,NotebookEdit",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_headless_step_with_tools_gets_the_list_and_the_lean_system_prompt() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        let tools = [BuiltinTool::Shell, BuiltinTool::Search, BuiltinTool::Read];
+        // Read-only: Write stays for the artifact, which the settings file scopes.
+        let a = argv(&headless(&with_tools(StepMode::Headless, false, &tools), &c).unwrap());
+        assert!(
+            a.contains(&"--tools=Read,Grep,Glob,Bash,PowerShell,Write".to_string()),
+            "{a:?}"
+        );
+        assert!(a.contains(&"--exclude-dynamic-system-prompt-sections".to_string()));
+        assert!(a.contains(&"--disallowedTools=NotebookEdit".to_string()));
+        let a = argv(&headless(&with_tools(StepMode::Headless, true, &[]), &c).unwrap());
+        assert!(a.contains(&"--tools=Write".to_string()), "{a:?}");
+        let every = BuiltinTool::ALL;
+        let a = argv(&headless(&with_tools(StepMode::Headless, true, &every), &c).unwrap());
+        assert!(
+            a.contains(
+                &"--tools=Read,Grep,Glob,Bash,PowerShell,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task"
+                    .to_string()
+            ),
+            "{a:?}"
+        );
+    }
+
+    #[test]
+    fn an_interactive_step_and_its_harvest_share_one_list_with_the_shell() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        let s = with_tools(StepMode::Interactive, false, &[BuiltinTool::Read]);
+        let want = "--tools=Read,Bash,PowerShell,Write,AskUserQuestion".to_string();
+        let i = argv(&interactive(&s, &c).unwrap());
+        let h = argv(&harvest(&s, &c).unwrap());
+        for a in [&i, &h] {
+            assert!(a.contains(&want), "{a:?}");
+            // The dynamic sections stay: only headless steps drop them.
+            assert!(
+                !a.iter().any(|x| x.starts_with("--exclude-dynamic")),
+                "{a:?}"
+            );
+        }
+        // Before the prompt pointer, never after it.
+        assert!(i.last().unwrap().starts_with("Read and follow"), "{i:?}");
     }
 }

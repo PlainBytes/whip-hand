@@ -301,6 +301,7 @@ mod tests {
             mcp: None,
             plugins: None,
             context: None,
+            tools: None,
         };
         let pointer = prompt_pointer(&format!("{}/prompt.md", ctx.run_dir), &ctx);
         assert_eq!(

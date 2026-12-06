@@ -73,6 +73,12 @@ fn agent(s: &AgentStep) -> JsObject {
     if let Some(c) = &s.context {
         o.set("context", context_to_js(c));
     }
+    if let Some(t) = &s.tools {
+        o.set(
+            "tools",
+            JsValue::Arr(t.iter().map(|t| JsValue::from(t.as_str())).collect()),
+        );
+    }
     o
 }
 

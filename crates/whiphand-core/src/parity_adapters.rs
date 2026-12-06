@@ -121,6 +121,7 @@ fn agent_step(raw: &Value) -> AgentStep {
         mcp: None,
         plugins: None,
         context: None,
+        tools: None,
     }
 }
 

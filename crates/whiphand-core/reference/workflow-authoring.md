@@ -100,6 +100,7 @@ Runs an LLM CLI.
 | `mcp` | no | `{ allow: [...] }` or `{ deny: [...] }`; replaces the workflow `mcp` policy for this step. No `servers` here. |
 | `plugins` | no | `{ allow: [...] }` or `{ deny: [...] }`; replaces the workflow `plugins` policy. |
 | `context` | no | `none` or `{ inputs, diff, tests }`; replaces the workflow `context` (see "Context packs"). |
+| `tools` | no | Built-in tools the runner offers, e.g. `[read, search, shell]` (see "Built-in tools"). Absent = the runner's defaults. |
 | `inputs`, `verdict`, `enabled` | no | As above. |
 
 Tell an implementing agent to leave its work **uncommitted** when a later step reviews or
@@ -277,6 +278,18 @@ plugins:
 optional `args`, `env`) or remote (`type`: `http` or `sse`, `url`, optional `headers`); no
 other keys. Server names follow the input-name rule. A defined server is on only when
 a resolved `allow` names it. Write credentials as `${NAME}` references, never literal values.
+
+## Built-in tools
+
+`tools:` (agent steps only) lists the built-in tools a step gets, which shrinks every
+spawn's fixed prompt: `read`, `search` (find files, grep), `edit` (create and change
+files), `shell`, `web` (fetch, search), `task` (subagents). The file-writing tool always
+stays, so the step can write its artifact; leaving out `edit` only drops claude's Edit and
+NotebookEdit and changes nothing on copilot or opencode, so stop edits with `writes: false`.
+Runner extras outside these names (claude's Skill, TodoWrite, ToolSearch; copilot's skill,
+update_todo, store_memory) are gone too. An interactive step keeps the shell and asking the
+user. Where a runner can't apply the list, the run reports `run:degraded` and the step gets
+the runner's defaults.
 
 ## Context packs
 

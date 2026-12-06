@@ -118,6 +118,9 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         v,
         context_setting
     ));
+    let tools = field!(cx, m, "tools", |cx, v| zod::optional(cx, v, |cx, v| {
+        zod::array(cx, v, false, builtin_tool)
+    }));
     if mode == Some(StepMode::Interactive)
         && let Some(Some(ContextSetting::Pack { diff, tests, .. })) = &context
     {
@@ -153,7 +156,14 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         mcp: mcp?,
         plugins: plugins?,
         context: context?,
+        tools: tools?,
     }))
+}
+
+/// One `tools:` name.
+fn builtin_tool(cx: &mut Ctx, v: Option<&Raw>) -> Option<BuiltinTool> {
+    let options = BuiltinTool::ALL.map(|t| (t.as_str(), t));
+    zod::enumeration(cx, v, &options)
 }
 
 /// `expect_exit: 0` and `expect_exit: [0, 1]` both normalize to an array.

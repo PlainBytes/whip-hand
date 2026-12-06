@@ -23,7 +23,7 @@ use crate::path_form::{sh_quote, to_fwd, to_workspace};
 use crate::run_ctx::RunCtx;
 use crate::store::markers::SUGGEST_PROMPT_NAME;
 use crate::template::agent_prompt;
-use crate::types::AgentStep;
+use crate::types::{AgentStep, BuiltinTool, StepMode};
 
 /// No PTY harness could verify a real quit keystroke: straight to SIGTERM.
 pub const OPENCODE_QUIT_SEQUENCE: &str = "";
@@ -77,6 +77,38 @@ struct PermissionOpts<'a> {
     workdir: &'a str,
     run_dir: &'a str,
     marker_path: Option<&'a str>,
+    /// Permission actions denied on `*` because the step's `tools:` leaves them out.
+    denied_tools: Vec<&'static str>,
+}
+
+/// opencode's built-in tool permissions by `tools:` name. `edit` is not here: every step
+/// writes its artifact with it, and `writes:` already decides where it may.
+const OPENCODE_TOOLS: [(&str, BuiltinTool); 7] = [
+    ("read", BuiltinTool::Read),
+    ("grep", BuiltinTool::Search),
+    ("glob", BuiltinTool::Search),
+    ("shell", BuiltinTool::Shell),
+    ("webfetch", BuiltinTool::Web),
+    ("websearch", BuiltinTool::Web),
+    ("subagent", BuiltinTool::Task),
+];
+
+/// The tool permissions a step's `tools:` leaves out, to deny on `*`; none without
+/// `tools:`, so its config is unchanged. A denied tool is one the agent cannot use, which
+/// is how opencode's config switches a tool off. An interactive session and its harvest
+/// keep the shell: the session ends by touching its marker.
+fn denied_tools(step: &AgentStep) -> Vec<&'static str> {
+    let Some(tools) = &step.tools else {
+        return Vec::new();
+    };
+    let interactive = step.mode == StepMode::Interactive;
+    OPENCODE_TOOLS
+        .iter()
+        .filter(|(_, family)| {
+            !tools.contains(family) && !(interactive && *family == BuiltinTool::Shell)
+        })
+        .map(|(action, _)| *action)
+        .collect()
 }
 
 fn rule(action: &str, resource: &str, effect: &str) -> JsValue {
@@ -85,11 +117,16 @@ fn rule(action: &str, resource: &str, effect: &str) -> JsValue {
 
 /// An ordered ruleset: opencode applies the last rule that matches.
 fn agent_permissions(opts: &PermissionOpts) -> Result<Vec<JsValue>, String> {
-    let mut rules = vec![rule(
+    let mut rules: Vec<JsValue> = opts
+        .denied_tools
+        .iter()
+        .map(|action| rule(action, "*", "deny"))
+        .collect();
+    rules.push(rule(
         "edit",
         "*",
         if opts.edit_allowed { "allow" } else { "deny" },
-    )];
+    ));
     if !opts.edit_allowed
         && let Some(pattern) = run_dir_edit_pattern(opts.workdir, opts.run_dir)
     {
@@ -267,6 +304,7 @@ pub fn interactive(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
             workdir: &ctx.workdir,
             run_dir: &ctx.run_dir,
             marker_path: Some(&marker),
+            denied_tools: denied_tools(step),
         })?,
         model: step.model.as_deref(),
         instructions_path: Some(&guidance),
@@ -321,6 +359,7 @@ pub fn headless(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
             workdir: &ctx.workdir,
             run_dir: &ctx.run_dir,
             marker_path: None,
+            denied_tools: denied_tools(step),
         })?,
         model: step.model.as_deref(),
         instructions_path: None,
@@ -351,6 +390,7 @@ pub fn harvest(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
             workdir: &ctx.workdir,
             run_dir: &ctx.run_dir,
             marker_path: None,
+            denied_tools: denied_tools(step),
         })?,
         model: step.model.as_deref(),
         instructions_path: None,
@@ -612,5 +652,136 @@ mod restriction_tests {
         restrict(&mut c, vec![("x".into(), json!({ "enabled": false }))]);
         let cfg = config_of(&interactive(&step("opencode", StepMode::Interactive), &c).unwrap());
         assert_eq!(cfg.get("plugins").as_arr().unwrap().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod tools_tests {
+    use super::*;
+    use crate::adapters::common::test_support::{argv, ctx, step};
+    use crate::types::StepMode;
+
+    fn config_of(spec: &JsObject) -> String {
+        spec.prop("env")
+            .get("OPENCODE_CONFIG_CONTENT")
+            .to_js_string()
+    }
+
+    /// `(action, resource, effect)` of every permission rule, in order.
+    fn rules(spec: &JsObject) -> Vec<(String, String, String)> {
+        jsval::parse(&config_of(spec))
+            .unwrap()
+            .get("agents")
+            .get(AGENT_NAME)
+            .get("permissions")
+            .as_arr()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let f = |k| r.get(k).as_str().unwrap().to_string();
+                (f("action"), f("resource"), f("effect"))
+            })
+            .collect()
+    }
+
+    fn denied(spec: &JsObject) -> Vec<String> {
+        rules(spec)
+            .into_iter()
+            .filter(|(a, r, e)| r == "*" && e == "deny" && a != "edit")
+            .map(|(a, _, _)| a)
+            .collect()
+    }
+
+    fn with_tools(mode: StepMode, writes: bool, tools: &[BuiltinTool]) -> AgentStep {
+        let mut s = step("opencode", mode);
+        s.writes = writes;
+        s.tools = Some(tools.to_vec());
+        s
+    }
+
+    #[test]
+    fn a_step_without_tools_keeps_todays_config_and_argv() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        let mut s = step("opencode", StepMode::Headless);
+        s.writes = false;
+        let spec = headless(&s, &c).unwrap();
+        let run_dir = to_fwd(&node_path::relative(&c.workdir, &c.run_dir));
+        assert_eq!(
+            config_of(&spec),
+            format!(
+                r#"{{"default_agent":"whiphand","agents":{{"whiphand":{{"mode":"primary","permissions":[{{"action":"edit","resource":"*","effect":"deny"}},{{"action":"edit","resource":"{run_dir}/*","effect":"allow"}},{{"action":"external_directory","resource":"{}/*","effect":"allow"}}]}}}}}}"#,
+                to_fwd(&c.run_dir)
+            )
+        );
+        let prompt = prompt_pointer(&step_file_path(&c.run_dir, "s", PROMPT).unwrap(), &c);
+        assert_eq!(
+            argv(&spec),
+            [
+                "opencode",
+                "run",
+                "--standalone",
+                "--format",
+                "json",
+                "--agent",
+                "whiphand",
+                prompt.as_str(),
+            ]
+        );
+        for spec in [
+            interactive(&step("opencode", StepMode::Interactive), &c).unwrap(),
+            harvest(&step("opencode", StepMode::Interactive), &c).unwrap(),
+        ] {
+            assert!(denied(&spec).is_empty(), "{:?}", rules(&spec));
+        }
+    }
+
+    #[test]
+    fn a_headless_step_denies_the_tools_it_leaves_out_and_keeps_its_artifact_writable() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        let s = with_tools(
+            StepMode::Headless,
+            false,
+            &[BuiltinTool::Read, BuiltinTool::Search],
+        );
+        let spec = headless(&s, &c).unwrap();
+        assert_eq!(
+            denied(&spec),
+            ["shell", "webfetch", "websearch", "subagent"]
+        );
+        // The denials come first, so the run dir's edit allow still wins for the artifact.
+        let r = rules(&spec);
+        assert_eq!(r[4], ("edit".into(), "*".into(), "deny".into()));
+        assert_eq!(r[5].0, "edit");
+        assert_eq!(r[5].2, "allow");
+        let every = with_tools(StepMode::Headless, true, &BuiltinTool::ALL);
+        assert!(denied(&headless(&every, &c).unwrap()).is_empty());
+        let none = with_tools(StepMode::Headless, true, &[]);
+        assert_eq!(
+            denied(&headless(&none, &c).unwrap()),
+            [
+                "read",
+                "grep",
+                "glob",
+                "shell",
+                "webfetch",
+                "websearch",
+                "subagent"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_interactive_step_and_its_harvest_keep_the_shell() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        let s = with_tools(StepMode::Interactive, false, &[BuiltinTool::Read]);
+        for spec in [interactive(&s, &c).unwrap(), harvest(&s, &c).unwrap()] {
+            assert_eq!(
+                denied(&spec),
+                ["grep", "glob", "webfetch", "websearch", "subagent"]
+            );
+        }
     }
 }

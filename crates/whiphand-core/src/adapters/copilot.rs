@@ -16,7 +16,7 @@ use crate::path_form::{sh_quote, to_fwd_abs};
 use crate::run_ctx::RunCtx;
 use crate::store::markers::SUGGEST_PROMPT_NAME;
 use crate::template::agent_prompt;
-use crate::types::AgentStep;
+use crate::types::{AgentStep, BuiltinTool, StepMode};
 
 /// `/exit` quits copilot cleanly.
 pub const COPILOT_QUIT_SEQUENCE: &str = "/exit\r";
@@ -32,6 +32,74 @@ fn effort_args(step: &AgentStep) -> Vec<String> {
 
 fn session_id(step: &AgentStep, ctx: &RunCtx) -> Result<String, String> {
     require_session_id(step, ctx, "minted")
+}
+
+/// Copilot's built-in tools by `tools:` name, in the order `--available-tools` lists
+/// them. Which of them a session has depends on its model and OS (`edit` and `create`, or
+/// `apply_patch`; `grep` or `rg`; `bash` or `powershell`), so every variant is named:
+/// copilot only notes a name it does not know (a 1.0.121 session that had no
+/// `write_bash` or `write_powershell`, which send input to a running shell, said so).
+const COPILOT_TOOLS: [(&str, BuiltinTool); 22] = [
+    ("view", BuiltinTool::Read),
+    ("grep", BuiltinTool::Search),
+    ("rg", BuiltinTool::Search),
+    ("glob", BuiltinTool::Search),
+    ("bash", BuiltinTool::Shell),
+    ("read_bash", BuiltinTool::Shell),
+    ("write_bash", BuiltinTool::Shell),
+    ("stop_bash", BuiltinTool::Shell),
+    ("list_bash", BuiltinTool::Shell),
+    ("powershell", BuiltinTool::Shell),
+    ("read_powershell", BuiltinTool::Shell),
+    ("write_powershell", BuiltinTool::Shell),
+    ("stop_powershell", BuiltinTool::Shell),
+    ("list_powershell", BuiltinTool::Shell),
+    ("edit", BuiltinTool::Edit),
+    ("create", BuiltinTool::Edit),
+    ("apply_patch", BuiltinTool::Edit),
+    ("web_fetch", BuiltinTool::Web),
+    ("task", BuiltinTool::Task),
+    ("read_agent", BuiltinTool::Task),
+    ("list_agents", BuiltinTool::Task),
+    ("write_agent", BuiltinTool::Task),
+];
+
+/// `--available-tools=<list>` for a step with `tools:`; nothing otherwise, so its argv is
+/// unchanged. The file-writing tools are always on it, because every step writes its
+/// artifact with them (a read-only step only there, see `--allow-tool=write(...)`). An
+/// interactive session and its harvest also keep the shell, since the session ends by
+/// touching its marker, and `ask_user`. The list hides every tool it does not name, MCP
+/// tools included, so it names the servers the step may use (`copilot_tool_servers`).
+/// When those could not be listed the allowlist is left off, reported as a `tools`
+/// degradation.
+fn tools_args(step: &AgentStep, ctx: &RunCtx) -> Vec<String> {
+    let Some(tools) = &step.tools else {
+        return Vec::new();
+    };
+    let applied = ctx.applied.get(&step.id);
+    if applied.is_some_and(|a| a.tools_unenforced.is_some()) {
+        return Vec::new();
+    }
+    let interactive = step.mode == StepMode::Interactive;
+    let mut names: Vec<&str> = COPILOT_TOOLS
+        .iter()
+        .filter(|(_, family)| {
+            tools.contains(family)
+                || *family == BuiltinTool::Edit
+                || (interactive && *family == BuiltinTool::Shell)
+        })
+        .map(|(name, _)| *name)
+        .collect();
+    if interactive {
+        names.push("ask_user");
+    }
+    names.extend(
+        applied
+            .into_iter()
+            .flat_map(|a| &a.copilot_tool_servers)
+            .map(String::as_str),
+    );
+    vec![format!("--available-tools={}", names.join(","))]
 }
 
 fn prompt_of(step: &AgentStep, ctx: &RunCtx) -> Result<String, String> {
@@ -172,6 +240,7 @@ pub fn interactive(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
     }
     argv.push("--allow-tool=shell(touch)".into());
     argv.push(format!("--plugin-dir={plugin}"));
+    argv.extend(tools_args(step, ctx));
     let (mcp_flags, mcp_file) = mcp_args(step, ctx)?;
     argv.extend(mcp_flags);
     let guidance = interactive_guidance(step, ctx)?;
@@ -244,6 +313,7 @@ pub fn headless(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
         ]
         .map(String::from),
     );
+    argv.extend(tools_args(step, ctx));
     let (mcp_flags, mcp_file) = mcp_args(step, ctx)?;
     argv.extend(mcp_flags);
     let text = lf(&prompt_of(step, ctx)?);
@@ -306,6 +376,7 @@ pub fn harvest(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
         ]
         .map(String::from),
     );
+    argv.extend(tools_args(step, ctx));
     let (mcp_flags, mcp_file) = mcp_args(step, ctx)?;
     argv.extend(mcp_flags);
     let mut spec = spawn_spec(ctx, &argv, false, JsObject::new());
@@ -676,5 +747,130 @@ mod tests {
         let v = copilot_server(&json!({ "type": "http", "url": "https://x" }));
         assert_eq!(v["type"], "http");
         assert_eq!(v["tools"], json!(["*"]));
+    }
+
+    // ---- tools ----
+
+    use crate::types::BuiltinTool;
+
+    fn with_tools(mode: StepMode, writes: bool, tools: &[BuiltinTool]) -> AgentStep {
+        let mut s = step("copilot", mode);
+        s.writes = writes;
+        s.tools = Some(tools.to_vec());
+        s
+    }
+
+    fn available(argv: &[String]) -> Option<&str> {
+        argv.iter()
+            .find_map(|a| a.strip_prefix("--available-tools="))
+    }
+
+    const WRITE: &str = "edit,create,apply_patch";
+    const SHELL: &str = "bash,read_bash,write_bash,stop_bash,list_bash,powershell,read_powershell,write_powershell,stop_powershell,list_powershell";
+
+    #[test]
+    fn a_step_without_tools_keeps_todays_argv() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        for argv in builds(&c) {
+            assert_eq!(available(&argv), None, "{argv:?}");
+        }
+        let prompt = prompt_pointer(&step_file_path(&c.run_dir, "s", PROMPT).unwrap(), &c);
+        assert_eq!(
+            argv(&headless(&step("copilot", StepMode::Headless), &c).unwrap()),
+            [
+                "copilot",
+                "-p",
+                prompt.as_str(),
+                "--allow-all-tools",
+                "--no-ask-user",
+                "--output-format",
+                "json",
+                "--stream",
+                "on",
+                "--no-color",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_headless_step_with_tools_names_them_and_keeps_its_file_writing_tools() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        let s = with_tools(
+            StepMode::Headless,
+            false,
+            &[BuiltinTool::Search, BuiltinTool::Read],
+        );
+        let a = argv(&headless(&s, &c).unwrap());
+        assert_eq!(available(&a), Some(&*format!("view,grep,rg,glob,{WRITE}")));
+        // The read-only step still writes its artifact through the write rule.
+        assert!(
+            a.iter().any(|x| x.starts_with("--allow-tool=write(")),
+            "{a:?}"
+        );
+        let s = with_tools(StepMode::Headless, true, &BuiltinTool::ALL);
+        let a = argv(&headless(&s, &c).unwrap());
+        assert_eq!(
+            available(&a),
+            Some(&*format!(
+                "view,grep,rg,glob,{SHELL},{WRITE},web_fetch,task,read_agent,list_agents,write_agent"
+            ))
+        );
+    }
+
+    #[test]
+    fn an_interactive_step_and_its_harvest_keep_the_shell_and_ask_user() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        let s = with_tools(StepMode::Interactive, true, &[BuiltinTool::Read]);
+        let want = format!("view,{SHELL},{WRITE},ask_user");
+        for a in [
+            argv(&interactive(&s, &c).unwrap()),
+            argv(&harvest(&s, &c).unwrap()),
+        ] {
+            assert_eq!(available(&a), Some(want.as_str()), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn the_list_names_the_mcp_servers_the_step_may_use() {
+        let root = tempfile::tempdir().unwrap();
+        let mut c = ctx(root.path(), root.path());
+        c.applied.insert(
+            "s".into(),
+            AppliedRestrictions {
+                copilot_tool_servers: vec!["github-mcp-server".into(), "docs".into()],
+                ..Default::default()
+            },
+        );
+        let s = with_tools(StepMode::Headless, true, &[]);
+        let a = argv(&headless(&s, &c).unwrap());
+        assert_eq!(
+            available(&a),
+            Some(&*format!("{WRITE},github-mcp-server,docs"))
+        );
+    }
+
+    #[test]
+    fn an_unenforced_list_leaves_the_flag_off() {
+        let root = tempfile::tempdir().unwrap();
+        let mut c = ctx(root.path(), root.path());
+        c.applied.insert(
+            "s".into(),
+            AppliedRestrictions {
+                tools_unenforced: Some("servers could not be listed".into()),
+                ..Default::default()
+            },
+        );
+        let i = with_tools(StepMode::Interactive, true, &[BuiltinTool::Read]);
+        let h = with_tools(StepMode::Headless, true, &[BuiltinTool::Read]);
+        for a in [
+            argv(&interactive(&i, &c).unwrap()),
+            argv(&headless(&h, &c).unwrap()),
+            argv(&harvest(&i, &c).unwrap()),
+        ] {
+            assert_eq!(available(&a), None, "{a:?}");
+        }
     }
 }

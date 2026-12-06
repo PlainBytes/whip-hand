@@ -338,7 +338,8 @@ fn message_of(value: &JsValue) -> Option<String> {
 }
 
 /// The reason a runner gave for failing, when a structured line carries one:
-/// claude's `result` with `is_error` (its `result` is then the error text),
+/// claude's `result` with `is_error` (its `result` is then the error text, else the
+/// first of its `errors`, as when it stopped at `--max-budget-usd`),
 /// opencode's `error` event, copilot's `session.error` (quota, auth, model)
 /// or a `session.shutdown` that ended in an error.
 pub fn progress_error_message(format: ProgressFormat, line: &str) -> Option<String> {
@@ -350,7 +351,10 @@ pub fn progress_error_message(format: ProgressFormat, line: &str) -> Option<Stri
             {
                 return None;
             }
-            message_of(event.prop("result"))
+            message_of(event.prop("result")).or_else(|| {
+                let errors = event.prop("errors").as_arr()?;
+                errors.iter().find_map(message_of)
+            })
         }
         ProgressFormat::CopilotJsonl => {
             let event = parse_json_record(line)?;
@@ -380,6 +384,18 @@ pub fn progress_error_message(format: ProgressFormat, line: &str) -> Option<Stri
             message_of(&message)
         }
     }
+}
+
+/// Whether a claude spawn stopped because it reached `--max-budget-usd`: its `result`
+/// has the subtype `error_max_budget_usd` (claude 2.1.337). No other runner caps spend.
+pub fn stopped_at_budget(format: ProgressFormat, line: &str) -> bool {
+    matches!(
+        format,
+        ProgressFormat::ClaudeStreamJson | ProgressFormat::ClaudeJson
+    ) && parse_json_record(line).is_some_and(|e| {
+        e.str_prop("type") == Some("result")
+            && e.str_prop("subtype") == Some("error_max_budget_usd")
+    })
 }
 
 /// What a `claude-json` spawn replied, from its `result` when that is not an
@@ -487,6 +503,26 @@ mod tests {
         ] {
             assert_eq!(progress_error_message(f, quiet), None, "{quiet}");
         }
+    }
+
+    #[test]
+    fn a_claude_budget_stop_is_recognised_and_explained() {
+        // As claude 2.1.337 printed it for `--max-budget-usd 0.0001` (trimmed).
+        let line = r#"{"type":"result","subtype":"error_max_budget_usd","is_error":true,"num_turns":1,"total_cost_usd":0.0014472,"terminal_reason":"budget_exhausted","errors":["Reached maximum budget ($0.0001)"]}"#;
+        for f in [ProgressFormat::ClaudeStreamJson, ProgressFormat::ClaudeJson] {
+            assert!(stopped_at_budget(f, line));
+            assert_eq!(
+                progress_error_message(f, line).as_deref(),
+                Some("Reached maximum budget ($0.0001)")
+            );
+        }
+        assert_eq!(
+            claude(line).as_deref(),
+            Some(r#"{"kind":"usage","turns":1,"costUsd":0.0014472}"#)
+        );
+        let other = r#"{"type":"result","subtype":"error_max_turns","is_error":true}"#;
+        assert!(!stopped_at_budget(ProgressFormat::ClaudeStreamJson, other));
+        assert!(!stopped_at_budget(ProgressFormat::OpencodeJson, line));
     }
 
     #[test]

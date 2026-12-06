@@ -30,6 +30,16 @@ describe('runUsage', () => {
     });
   });
 
+  it("counts earlier attempts' cost, with or without a current report", () => {
+    // The same rows as core's earlier-cost test in run_tree.rs.
+    const usage = runUsage([
+      step({ id: 'execute', status: 'done', earlierCostUsd: 0.5, progress: { turns: 2, costUsd: 0.25, inputTokens: 500 } }),
+      step({ id: 'review', status: 'pending', earlierCostUsd: 0.125 }),
+    ]);
+    expect(spendLine(usage)).toBe('$0.88 · 500 tokens');
+    expect(spendLine(runUsage([step({ id: 'review', status: 'pending', earlierCostUsd: 0.125 })]))).toBe('$0.13');
+  });
+
   it('is empty for a run that reported no spend, so nothing is shown', () => {
     const usage = runUsage([
       step({ id: 'plan', status: 'done', progress: { lastAction: 'Read a.ts' } }),

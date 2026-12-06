@@ -136,6 +136,7 @@ fn step_schema() -> S {
                 opt("modelUsage", S::Rec(Box::new(model_usage_schema()))),
             ]),
         ),
+        opt("earlierCostUsd", S::Num),
         opt("total", int(IntRule::NonNegative)),
         opt("completed", int(IntRule::NonNegative)),
         opt("attempt", int(IntRule::Positive)),

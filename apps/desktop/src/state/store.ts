@@ -125,6 +125,12 @@ export interface StepState {
    */
   progress?: UsageReport & { lastAction?: string };
   /**
+   * What earlier attempts of this row cost, in USD, that `progress` (the latest
+   * attempt's) no longer shows. Mirrors the manifest row's field (RunJournal's
+   * carry_cost); counted into every spend total, as a step's budget counts it.
+   */
+  earlierCostUsd?: number;
+  /**
    * This execution's usage spawn by spawn, so an interactive step's harvest
    * adds to its session while a spawn's own running totals replace each
    * other. Set by the first usage report, moved on by step:spawn, cleared at
@@ -526,8 +532,14 @@ function applyProgress(job: JobState, stepId: string, progress: StepProgress): J
     // A reused row (a stage retry, a resumed step) still holds the last
     // execution's figures: this execution's first report starts them over.
     const existing = step?.progress ?? {};
-    const base = step?.spawnUsage === undefined ? withoutUsage(existing) : existing;
-    return patchCurrent(job, stepId, { progress: mergeUsage(base, total), spawnUsage: spawns });
+    const restart = step?.spawnUsage === undefined;
+    const base = restart ? withoutUsage(existing) : existing;
+    const patch: Partial<StepState> = { progress: mergeUsage(base, total), spawnUsage: spawns };
+    // The replaced attempt's cost stays on record, as the journal's carry_cost keeps it.
+    if (restart && typeof existing.costUsd === 'number' && existing.costUsd > 0) {
+      patch.earlierCostUsd = (step?.earlierCostUsd ?? 0) + existing.costUsd;
+    }
+    return patchCurrent(job, stepId, patch);
   }
 
   const text = progress.kind === 'tool' ? progressActionText(progress) : progress.text;

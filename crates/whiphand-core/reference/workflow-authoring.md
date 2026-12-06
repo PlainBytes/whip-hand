@@ -97,6 +97,8 @@ Runs an LLM CLI.
 | `allow_commits` | no | `true` lets the agent move HEAD (commit). Default: an agent that commits fails the step. |
 | `effort` | no | `low` \| `medium` \| `high` \| `xhigh` \| `max`, passed to the runner's reasoning-effort flag. |
 | `harvest_timeout_ms` | no | Positive integer; how long an interactive step's harvest spawn may take. Default 300000. |
+| `timeout_ms` | no | Headless only, as on command steps: the runner is killed and the step fails. |
+| `max_budget_usd` | no | USD cap over every attempt (retries, resumes). Claude headless and harvests stop at what is left; opencode is checked after it; copilot (no USD cost) is not. |
 | `mcp` | no | `{ allow: [...] }` or `{ deny: [...] }`; replaces the workflow `mcp` policy for this step. No `servers` here. |
 | `plugins` | no | `{ allow: [...] }` or `{ deny: [...] }`; replaces the workflow `plugins` policy. |
 | `context` | no | `none` or `{ inputs, diff, tests }`; replaces the workflow `context` (see "Context packs"). |

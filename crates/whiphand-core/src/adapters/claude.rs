@@ -35,6 +35,19 @@ fn effort_args(step: &AgentStep) -> Vec<String> {
     flag_args("--effort", step.effort.map(|e| e.as_str()))
 }
 
+/// `--max-budget-usd <left>` for a step with `max_budget_usd`: what the engine left it
+/// (`ctx.budgets`), never the whole budget again. Nothing otherwise.
+fn budget_args(step: &AgentStep, ctx: &RunCtx) -> Vec<String> {
+    let left = ctx.budgets.get(&step.id).map(|usd| budget_text(*usd));
+    flag_args("--max-budget-usd", left.as_deref())
+}
+
+/// A dollar amount for `--max-budget-usd`, rounded down to a hundredth of a cent so the
+/// flag never grants more than is left.
+pub fn budget_text(usd: f64) -> String {
+    crate::js::number_to_string((usd * 10_000.0).floor() / 10_000.0)
+}
+
 fn session_id(step: &AgentStep, ctx: &RunCtx) -> Result<String, String> {
     require_session_id(step, ctx, "minted")
 }
@@ -321,6 +334,7 @@ pub fn headless(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
     .collect();
     argv.extend(model_args(step));
     argv.extend(effort_args(step));
+    argv.extend(budget_args(step, ctx));
     argv.push(headless_allowed_args(allowed, step, ctx));
     argv.extend(disallowed_args(disallowed, step, ctx));
     let tools = tools_args(step);
@@ -392,6 +406,7 @@ pub fn harvest(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
         session_id(step, ctx)?,
     ];
     argv.extend(model_args(step));
+    argv.extend(budget_args(step, ctx));
     argv.push("--allowedTools=Write".into());
     argv.extend(disallowed_args(&[], step, ctx));
     argv.extend(tools_args(step));
@@ -854,5 +869,48 @@ mod tests {
         }
         // Before the prompt pointer, never after it.
         assert!(i.last().unwrap().starts_with("Read and follow"), "{i:?}");
+    }
+
+    // ---- max_budget_usd ----
+
+    fn budget_flag(a: &[String]) -> Option<&str> {
+        let i = a.iter().position(|x| x == "--max-budget-usd")?;
+        a.get(i + 1).map(String::as_str)
+    }
+
+    #[test]
+    fn the_budget_flag_carries_what_the_engine_left_the_step() {
+        let root = tempfile::tempdir().unwrap();
+        let mut c = ctx(root.path(), root.path());
+        let mut h = step("claude", StepMode::Headless);
+        h.max_budget_usd = Some(2.0);
+        // A budget the engine has not priced yet gives no flag; nor does a step without one.
+        assert_eq!(budget_flag(&argv(&headless(&h, &c).unwrap())), None);
+        c.budgets.insert("s".into(), 2.0);
+        assert_eq!(budget_flag(&argv(&headless(&h, &c).unwrap())), Some("2"));
+        // A retry after an attempt recorded $0.75: the remainder, rounded down.
+        c.budgets.insert("s".into(), 2.0 - 0.75);
+        assert_eq!(budget_flag(&argv(&headless(&h, &c).unwrap())), Some("1.25"));
+        c.budgets.insert("s".into(), 1.0 / 3.0);
+        assert_eq!(
+            budget_flag(&argv(&headless(&h, &c).unwrap())),
+            Some("0.3333")
+        );
+        // The harvest gets the remainder after the session.
+        c.budgets.insert("s".into(), 0.4);
+        assert_eq!(budget_flag(&argv(&harvest(&h, &c).unwrap())), Some("0.4"));
+        // An interactive session takes no budget flag (claude has it for -p only).
+        let mut i = step("claude", StepMode::Interactive);
+        i.max_budget_usd = Some(2.0);
+        assert_eq!(budget_flag(&argv(&interactive(&i, &c).unwrap())), None);
+    }
+
+    #[test]
+    fn a_step_without_a_budget_never_gets_the_flag() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        for argv in builds(&c) {
+            assert_eq!(budget_flag(&argv), None, "{argv:?}");
+        }
     }
 }

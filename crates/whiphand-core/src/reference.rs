@@ -138,6 +138,7 @@ mod tests {
             "effort",
             "harvest_timeout_ms",
             "tools",
+            "max_budget_usd",
             // command
             "run",
             "shell",

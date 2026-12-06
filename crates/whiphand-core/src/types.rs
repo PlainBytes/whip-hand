@@ -126,6 +126,14 @@ pub struct AgentStep {
     pub effort: Option<EffortLevel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub harvest_timeout_ms: Option<u64>,
+    /// A headless step's run time limit: past it the runner's process tree is killed and
+    /// the step fails. Refused on interactive steps (`harvest_timeout_ms` bounds a harvest).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    /// The most this step's execution may spend, in USD, across every attempt of it in
+    /// the run (retries and resumes included).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_budget_usd: Option<f64>,
     /// Which MCP servers this step may use; replaces the workflow default. `servers` is
     /// never set here.
     #[serde(skip_serializing_if = "Option::is_none")]

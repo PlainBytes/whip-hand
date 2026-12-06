@@ -52,6 +52,7 @@ fn field_label(key: Option<&PathSeg>) -> String {
         "runner" => "Runner",
         "until" => "Repeat until",
         "timeout_ms" => "Timeout (ms)",
+        "max_budget_usd" => "Max budget (USD)",
         "expect_exit" => "Successful exit codes",
         "max_iterations" => "Max iterations",
         "cwd" => "Working directory",

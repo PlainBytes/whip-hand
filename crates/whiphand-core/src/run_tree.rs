@@ -116,6 +116,10 @@ pub struct StepRow {
     /// When the wait open now began.
     pub waiting_since: Option<String>,
     pub progress: Option<Progress>,
+    /// What earlier attempts of this row cost, in USD, that `progress` (the latest
+    /// attempt's) no longer shows: a retry or a resume starts it over. Their tokens are
+    /// not kept.
+    pub earlier_cost_usd: Option<f64>,
 }
 
 fn str_of(v: &Value, key: &str) -> Option<String> {
@@ -225,6 +229,7 @@ impl StepRow {
             waited_ms: num_of(v, "waitedMs"),
             waiting_since: str_of(v, "waitingSince"),
             progress,
+            earlier_cost_usd: num_of(v, "earlierCostUsd"),
             id,
         })
     }
@@ -702,9 +707,17 @@ pub fn leaf_usage(leaf: &LeafNode) -> JsObject {
 }
 
 fn sum_rows(rows: &[StepRow]) -> JsObject {
-    rows.iter()
-        .filter_map(|row| row.progress.as_ref())
-        .fold(JsObject::new(), |acc, p| sum_usage(&acc, &p.usage()))
+    rows.iter().fold(JsObject::new(), |acc, row| {
+        let mut acc = match &row.progress {
+            Some(p) => sum_usage(&acc, &p.usage()),
+            None => acc,
+        };
+        // Earlier attempts' cost counts, as a step's budget counts it.
+        if let Some(earlier) = row.earlier_cost_usd {
+            acc = sum_usage(&acc, &crate::obj! { "costUsd" => earlier });
+        }
+        acc
+    })
 }
 
 /// Every execution of every step in the stage, as the steps' own lines sum
@@ -1610,6 +1623,54 @@ mod tests {
         assert_eq!(stage.as_deref(), Some("6 turns · $0.88 · 5.5k tokens"));
         // And the run total is the same sum, turns left out.
         assert_eq!(run_spend(&all).as_deref(), Some("$0.88 · 5.5k tokens"));
+    }
+
+    #[test]
+    fn earlier_attempts_cost_counts_in_step_stage_and_run_figures() {
+        let rows = vec![
+            row(
+                json!({ "id": "cycle", "kind": "loop", "status": "done" }),
+                1,
+            ),
+            // A retried attempt: $0.5 earlier, $0.25 now.
+            in_cycle(
+                json!({ "id": "execute", "status": "done", "earlierCostUsd": 0.5, "progress": { "turns": 2, "costUsd": 0.25, "inputTokens": 500 } }),
+                1,
+            ),
+            // A resumed row that has not reported yet: its earlier cost alone.
+            row(
+                json!({ "id": "review", "status": "pending", "earlierCostUsd": 0.125 }),
+                1,
+            ),
+        ];
+        let mut all = vec![step(
+            json!({ "id": "build", "kind": "stages", "status": "running", "total": 1 }),
+        )];
+        all.extend(rows);
+        let tree = build_run_tree(&all);
+        let leaves: Vec<&LeafNode> = flatten_nodes(&tree)
+            .into_iter()
+            .filter_map(|n| match n {
+                StepNode::Step(leaf) => Some(leaf),
+                _ => None,
+            })
+            .collect();
+        let line = |id: &str| {
+            let leaf = leaves.iter().find(|l| l.id == id).unwrap();
+            spend_line(&leaf_usage(leaf))
+        };
+        assert_eq!(
+            line("execute").as_deref(),
+            Some("2 turns · $0.75 · 500 tokens")
+        );
+        // Cost only: no "0 tokens".
+        assert_eq!(line("review").as_deref(), Some("$0.13"));
+        let groups: Vec<&StageGroup> = as_stages(&tree[0]).children.iter().collect();
+        assert_eq!(
+            stage_rollup(&groups, t0()).spend.as_deref(),
+            Some("2 turns · $0.88 · 500 tokens")
+        );
+        assert_eq!(run_spend(&all).as_deref(), Some("$0.88 · 500 tokens"));
     }
 
     #[test]

@@ -44,6 +44,28 @@
   shows a "Built-in tool allowlist not enforced for this runner" notice; the step still runs.
 - A step without `tools:` spawns exactly as before.
 
+### `timeout_ms` and `max_budget_usd` for agent steps
+
+- A headless agent step accepts `timeout_ms`, as a command step does: past it the runner's
+  whole process tree is killed and the step fails with "timed out", resumable like any
+  failure. `whiphand validate` and the editor refuse it on an interactive step, whose harvest
+  already has `harvest_timeout_ms`.
+- An agent step accepts `max_budget_usd`, a cap on what it spends across every attempt in
+  the run: a retry or a resume gets only what earlier attempts left. Claude headless steps
+  and harvests get that remainder as `--max-budget-usd`; when Claude stops there, or any
+  runner's recorded cost ends up over the budget, the step fails saying so, and the run stays
+  resumable. opencode is checked after the step; copilot reports premium requests rather
+  than dollars, so its budget is not checked. Either way, and for every interactive session
+  (whose cost is not recorded), the run shows a "Step budget not enforced by this runner"
+  notice.
+- `run.json` keeps what a step's earlier attempts cost in the row's `earlierCostUsd`, since
+  a retry starts the row's `progress` over. Step pills, stage rollups and the run total in
+  the desktop and the TUI now include that cost, so a retried step no longer shows only its
+  last attempt's spend; earlier attempts' tokens are still not kept.
+- A command-like step without `kind:` (so read as an agent step) is no longer told that
+  `timeout_ms` belongs to command steps; its other command fields still say so.
+- A step without either field spawns exactly as before.
+
 ### Token usage for Claude steps
 
 - A headless Claude step now records its input, cache-read, cache-write and output tokens, and

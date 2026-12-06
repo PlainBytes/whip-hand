@@ -17,11 +17,13 @@ export function spendLine(usage: UsageCounters): string | null {
   return parts.length === 0 ? null : parts.join(' · ');
 }
 
-/** Every row's usage added up; empty when none reported any. */
+/** Every row's usage, and its earlier attempts' cost, added up; empty when none reported any. */
 function sumRows(rows: readonly StepState[]): UsageCounters {
   let total: UsageCounters = {};
   for (const row of rows) {
     if (row.progress !== undefined) total = sumUsage(total, row.progress);
+    // Earlier attempts' cost counts, as a step's budget counts it (core's `sum_rows`).
+    if (row.earlierCostUsd !== undefined) total = sumUsage(total, { costUsd: row.earlierCostUsd });
   }
   return total;
 }

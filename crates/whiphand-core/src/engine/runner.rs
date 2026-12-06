@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
+use crate::adapters::claude::budget_text;
 use crate::adapters::{
     Adapter, validate_workflow_frontend, validate_workflow_runners, validate_workflow_shell,
 };
@@ -36,7 +37,7 @@ use crate::engine::guidance::headless_prompt;
 use crate::engine::manual::{ManualExtras, build_manual_request, note_artifact, review_artifact};
 use crate::engine::progress::{
     ProgressParser, parse_json_record, progress_error_message, progress_reply_text,
-    stderr_error_message,
+    stderr_error_message, stopped_at_budget,
 };
 use crate::engine::restrictions;
 use crate::engine::resume::{DoneExecution, ResumePlan, stage_budget_key};
@@ -569,6 +570,7 @@ pub async fn run_workflow<F: Frontend>(
         restrictions: restrictions::resolve_all(&effective),
         applied: Record::new(),
         context_packs: Record::new(),
+        budgets: Record::new(),
         inputs: inputs.clone(),
         loop_frame: None,
         frame: None,
@@ -1433,6 +1435,9 @@ impl<F: Frontend> Run<'_, F> {
                     *notes.error.borrow_mut() = Some(error.clone());
                     self.emit(obj! { "type" => "step:log", "stepId" => step_id, "stream" => "stderr", "line" => error });
                 }
+                if stopped_at_budget(fmt, line) {
+                    notes.budget_stop.set(true);
+                }
                 if let Some(reply) = progress_reply_text(fmt, line) {
                     for l in reply.lines() {
                         self.emit(obj! { "type" => "step:log", "stepId" => step_id, "stream" => "stdout", "line" => l });
@@ -1675,6 +1680,12 @@ impl<F: Frontend> Run<'_, F> {
         if let Err(msg) = self.apply_restrictions(adapter, step).await {
             return Ok(self.fail(&msg, Some(&step.id)));
         }
+        if let Some(reason) = budget_degradation(adapter, step) {
+            self.emit(obj! {
+                "type" => "run:degraded", "capability" => "budget",
+                "stepId" => step.id.as_str(), "reason" => reason,
+            });
+        }
         let artifact = artifact_path(&self.run_dir, &step.output, frame);
         self.record_artifact(&step.id, &artifact);
         ensure_artifact_dir(&artifact).map_err(|e| e.to_string())?;
@@ -1722,6 +1733,9 @@ impl<F: Frontend> Run<'_, F> {
         }
 
         if self.opts.dry_run {
+            if let Some(failed) = self.price_spawn(step) {
+                return Ok(failed);
+            }
             let ctx = self.ctx();
             let main = if step.mode == StepMode::Interactive {
                 adapter.interactive(&eff, &ctx)?
@@ -1756,6 +1770,10 @@ impl<F: Frontend> Run<'_, F> {
         // What the harvest said back, for a failure it does not explain itself.
         let mut harvest_reply = None;
         if step.mode == StepMode::Interactive {
+            // Nothing left to spend: fail before a human puts work into the session.
+            if let Some(failed) = self.price_spawn(step) {
+                return Ok(failed);
+            }
             let main = match self.prepare_interactive(adapter, &eff)? {
                 Ok(spec) => spec,
                 Err(failed) => return Ok(failed),
@@ -1795,6 +1813,10 @@ impl<F: Frontend> Run<'_, F> {
                     Some(&step.id),
                 ));
             }
+            // The harvest gets what the session (and earlier attempts) left.
+            if let Some(failed) = self.price_spawn(step) {
+                return Ok(failed);
+            }
             let h_spec = adapter.harvest(&eff, &self.ctx())?;
             if let Some(failed) = self.write_files_or_fail(&h_spec, &step.id) {
                 return Ok(failed);
@@ -1826,27 +1848,56 @@ impl<F: Frontend> Run<'_, F> {
             self.emit(obj! {
                 "type" => "step:done", "stepId" => step.id.as_str(), "exitCode" => if completed { 0 } else { i64::from(exit) },
             });
+            if let Some(failed) = self.over_budget(step, notes.budget_stop.get()) {
+                return Ok(failed);
+            }
             if !completed && exit != 0 {
                 let base = format!("harvest for step '{}' exited with code {exit}", step.id);
                 return Ok(self.fail(&with_last_error(base, &notes.error), Some(&step.id)));
             }
             harvest_reply = notes.reply.into_inner();
         } else {
+            if let Some(failed) = self.price_spawn(step) {
+                return Ok(failed);
+            }
             let spec = adapter.headless(&eff, &self.ctx())?;
             if let Some(failed) = self.write_files_or_fail(&spec, &step.id) {
                 return Ok(failed);
             }
             self.emit(obj! { "type" => "step:spawn", "stepId" => step.id.as_str(), "spec" => spec.clone(), "phase" => "main" });
             let notes = SpawnNotes::default();
-            let (exit, _, completed) = self
-                .spawn_with(&spec, &step.id, None, Some(&artifact), &notes)
+            let (exit, timed_out, completed) = self
+                .spawn_with(
+                    &spec,
+                    &step.id,
+                    step.timeout_ms.map(Duration::from_millis),
+                    Some(&artifact),
+                    &notes,
+                )
                 .await?;
             if self.aborted() {
                 return Ok(self.cancelled());
             }
+            if timed_out && !completed {
+                // `spawn_with` cancelled the spawn, which kills its process tree. This
+                // returns before the after-the-fact budget check below, which is fine: the
+                // step fails either way, what it spent is recorded, and the next attempt's
+                // `price_spawn` counts it.
+                let ms = step.timeout_ms.unwrap_or_default();
+                self.emit(
+                    obj! { "type" => "step:timeout", "stepId" => step.id.as_str(), "timeoutMs" => ms },
+                );
+                return Ok(self.fail(
+                    &format!("agent step '{}' timed out after {ms}ms", step.id),
+                    Some(&step.id),
+                ));
+            }
             self.emit(obj! {
                 "type" => "step:done", "stepId" => step.id.as_str(), "exitCode" => if completed { 0 } else { i64::from(exit) },
             });
+            if let Some(failed) = self.over_budget(step, notes.budget_stop.get()) {
+                return Ok(failed);
+            }
             if !completed && exit != 0 {
                 let base = format!("step '{}' exited with code {exit}", step.id);
                 return Ok(self.fail(&with_last_error(base, &notes.error), Some(&step.id)));
@@ -1857,6 +1908,56 @@ impl<F: Frontend> Run<'_, F> {
         }
         self.finish_step(&as_step, before, None, harvest_reply.as_deref())
             .await
+    }
+
+    /// A step with `max_budget_usd`: what its execution has recorded spending across
+    /// every attempt of it in the run, and the budget. `None` without one.
+    fn budget_of(&self, step: &AgentStep) -> Option<(f64, f64)> {
+        let budget = step.max_budget_usd?;
+        Some((self.journal.execution_cost_usd(&step.id), budget))
+    }
+
+    /// Before a spawn of a step with a budget: what it may still spend, for the adapter
+    /// (`ctx.budgets`); or, with nothing left, the step's failure.
+    fn price_spawn(&self, step: &AgentStep) -> Option<Outcome> {
+        let (spent, budget) = self.budget_of(step)?;
+        let left = budget - spent;
+        if budget_text(left).parse::<f64>().unwrap_or(0.0) <= 0.0 {
+            return Some(self.fail(
+                &format!(
+                    "step '{}' has no budget left: {} recorded of its max_budget_usd {}",
+                    step.id,
+                    usd(spent),
+                    usd(budget)
+                ),
+                Some(&step.id),
+            ));
+        }
+        self.st
+            .borrow_mut()
+            .ctx
+            .budgets
+            .insert(step.id.clone(), left);
+        None
+    }
+
+    /// After a step's last spawn: its failure when what it recorded is over its budget
+    /// (checked here for every runner, after the fact), or its runner stopped there.
+    fn over_budget(&self, step: &AgentStep, stopped: bool) -> Option<Outcome> {
+        let (spent, budget) = self.budget_of(step)?;
+        if spent <= budget && !stopped {
+            return None;
+        }
+        let how = if stopped { "stopped at" } else { "went over" };
+        Some(self.fail(
+            &format!(
+                "step '{}' {how} its max_budget_usd: {} recorded of {}",
+                step.id,
+                usd(spent),
+                usd(budget)
+            ),
+            Some(&step.id),
+        ))
     }
 
     /// Where the session's own record ends before it runs, so only what this
@@ -2204,7 +2305,11 @@ impl<F: Frontend> Run<'_, F> {
                 // The server definitions outlive the spawn only as long as the step does.
                 clear_step_file(&self.run_dir, &a.id, MCP_CONFIG);
                 clear_step_file(&self.run_dir, &a.id, COPILOT_MCP_CONFIG);
-                self.st.borrow_mut().ctx.context_packs.remove(&a.id);
+                {
+                    let mut st = self.st.borrow_mut();
+                    st.ctx.context_packs.remove(&a.id);
+                    st.ctx.budgets.remove(&a.id);
+                }
                 outcome
             }
             Step::Command(c) => self.execute_command(c, frame).await,
@@ -2724,6 +2829,36 @@ impl<F: Frontend> Run<'_, F> {
 struct SpawnNotes {
     error: RefCell<Option<String>>,
     reply: RefCell<Option<String>>,
+    /// The runner said it stopped at its `--max-budget-usd`.
+    budget_stop: Cell<bool>,
+}
+
+/// Why a step's `max_budget_usd` is not capped by its runner, if it is not: only a
+/// headless claude spawn takes a cap. A runner that reports a USD cost is checked after
+/// the fact; copilot reports none, so its steps are never failed for cost.
+fn budget_degradation(adapter: Adapter, step: &AgentStep) -> Option<&'static str> {
+    step.max_budget_usd?;
+    let interactive = step.mode == StepMode::Interactive;
+    match adapter {
+        Adapter::Claude if !interactive => None,
+        Adapter::Claude => Some(
+            "an interactive claude session takes no spending cap and records no cost; its harvest is capped at what is left",
+        ),
+        Adapter::Copilot => Some(
+            "copilot reports premium requests, not a USD cost, so max_budget_usd is not checked",
+        ),
+        Adapter::Opencode if interactive => Some(
+            "opencode takes no spending cap and its session's cost is not read; the step fails after it ends if its recorded cost is over max_budget_usd",
+        ),
+        Adapter::Opencode => Some(
+            "opencode takes no spending cap; the step fails after it ends if its recorded cost is over max_budget_usd",
+        ),
+    }
+}
+
+/// A dollar figure in a budget failure: to the hundredth of a cent, trailing zeros off.
+fn usd(amount: f64) -> String {
+    format!("${}", budget_text(amount))
 }
 
 /// How much of a harvest's reply a failure message quotes.

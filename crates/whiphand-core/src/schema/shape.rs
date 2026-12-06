@@ -105,6 +105,16 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         v,
         |cx, v| zod::uint(cx, v, Bound::Positive)
     ));
+    let timeout_ms = field!(cx, m, "timeout_ms", |cx, v| zod::optional(
+        cx,
+        v,
+        |cx, v| zod::uint(cx, v, Bound::Positive)
+    ));
+    let max_budget_usd = field!(cx, m, "max_budget_usd", |cx, v| zod::optional(
+        cx,
+        v,
+        |cx, v| zod::number(cx, v, Bound::Positive)
+    ));
     let mcp = field!(cx, m, "mcp", |cx, v| zod::optional(cx, v, |cx, v| {
         mcp_settings(cx, v, false)
     }));
@@ -121,6 +131,15 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
     let tools = field!(cx, m, "tools", |cx, v| zod::optional(cx, v, |cx, v| {
         zod::array(cx, v, false, builtin_tool)
     }));
+    if mode == Some(StepMode::Interactive) && matches!(timeout_ms, Some(Some(_))) {
+        cx.key("timeout_ms", |cx| {
+            cx.push(
+                Code::Custom,
+                "can't be set on an interactive step (harvest_timeout_ms bounds its harvest)",
+                true,
+            )
+        });
+    }
     if mode == Some(StepMode::Interactive)
         && let Some(Some(ContextSetting::Pack { diff, tests, .. })) = &context
     {
@@ -153,6 +172,8 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         allow_commits: allow_commits?,
         effort: effort?,
         harvest_timeout_ms: harvest_timeout_ms?,
+        timeout_ms: timeout_ms?,
+        max_budget_usd: max_budget_usd?,
         mcp: mcp?,
         plugins: plugins?,
         context: context?,

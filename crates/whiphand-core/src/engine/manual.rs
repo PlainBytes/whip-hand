@@ -298,6 +298,8 @@ mod tests {
             allow_commits: None,
             effort: None,
             harvest_timeout_ms: None,
+            timeout_ms: None,
+            max_budget_usd: None,
             mcp: None,
             plugins: None,
             context: None,

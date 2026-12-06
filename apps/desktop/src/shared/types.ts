@@ -84,6 +84,10 @@ export interface AgentStep extends StepCommon {
   allow_commits?: boolean;
   effort?: EffortLevel;
   harvest_timeout_ms?: number;
+  /** Headless only: past it the runner's process tree is killed and the step fails. */
+  timeout_ms?: number;
+  /** USD cap over every attempt of the step in the run. */
+  max_budget_usd?: number;
   /** Which MCP servers this step may use; replaces the workflow default. */
   mcp?: StepMcp;
   /** Which plugins this step may use; replaces the workflow default. */
@@ -715,7 +719,7 @@ export type WhiphandEvent =
    * ordinary crash rather than folded into a generic `run:error`.
    */
   | { type: 'step:artifact-missing'; stepId: string; path: string; reason: 'absent' | 'empty' }
-  /** A command step's process was killed for running past its `timeout_ms`, rather than exiting on its own. */
+  /** A command or headless agent step's process was killed for running past its `timeout_ms`, rather than exiting on its own. */
   | { type: 'step:timeout'; stepId: string; timeoutMs: number }
   /**
    * `on_findings: loop` is about to re-run a writes:true step with a

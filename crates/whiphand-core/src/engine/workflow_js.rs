@@ -64,6 +64,8 @@ fn agent(s: &AgentStep) -> JsObject {
     opt(&mut o, "allow_commits", s.allow_commits);
     opt(&mut o, "effort", s.effort.map(|e| e.as_str()));
     opt(&mut o, "harvest_timeout_ms", s.harvest_timeout_ms);
+    opt(&mut o, "timeout_ms", s.timeout_ms);
+    opt(&mut o, "max_budget_usd", s.max_budget_usd);
     if let Some(m) = &s.mcp {
         o.set("mcp", mcp_to_js(m));
     }

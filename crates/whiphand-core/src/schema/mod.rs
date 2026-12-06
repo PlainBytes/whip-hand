@@ -49,7 +49,7 @@ impl std::error::Error for WorkflowError {}
 fn field_owner(key: &str) -> Option<&'static str> {
     Some(match key {
         "runner" | "model" | "mode" | "writes" | "prompt" | "allow_paths" | "allow_commits"
-        | "effort" | "mcp" | "plugins" | "context" | "tools" => "agent",
+        | "effort" | "mcp" | "plugins" | "context" | "tools" | "max_budget_usd" => "agent",
         "run" | "shell" | "expect_exit" | "timeout_ms" => "command",
         "title" | "instructions" | "capture" | "show_diff" => "manual",
         "steps" | "until" | "max_iterations" | "on_exhausted" => "loop",
@@ -59,8 +59,11 @@ fn field_owner(key: &str) -> Option<&'static str> {
 }
 
 fn owner_matches(owner: &str, kind: &str, key: &str) -> bool {
-    // `steps:` is the one field `loop` and `stages` share.
+    // `steps:` is shared by `loop` and `stages`, `timeout_ms` by `command` and `agent`.
     if key == "steps" && (kind == "loop" || kind == "stages") {
+        return true;
+    }
+    if key == "timeout_ms" && kind == "agent" {
         return true;
     }
     owner == kind || (owner == "manual" && kind == "approval")
@@ -1000,6 +1003,127 @@ mod tools_tests {
         use crate::yaml_emit::stringify_yaml;
         for extra in ["    tools: [search, read, shell]\n", "    tools: []\n", ""] {
             let w = parse_workflow(&doc(extra)).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod limits_tests {
+    use super::*;
+    use crate::types::{AgentStep, Step};
+
+    fn doc(mode: &str, step_extra: &str) -> String {
+        format!(
+            "name: w\nsteps:\n  - id: a\n    runner: claude\n    mode: {mode}\n    writes: false\n    prompt: p\n    output: o\n{step_extra}"
+        )
+    }
+
+    fn agent(text: &str) -> AgentStep {
+        let w = parse_workflow(text).unwrap();
+        let Step::Agent(a) = &w.steps[0] else {
+            panic!("not an agent step")
+        };
+        a.clone()
+    }
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    #[test]
+    fn both_limits_parse_and_are_absent_by_default() {
+        let a = agent(&doc("headless", ""));
+        assert_eq!((a.timeout_ms, a.max_budget_usd), (None, None));
+        let a = agent(&doc(
+            "headless",
+            "    timeout_ms: 600000\n    max_budget_usd: 1.5\n",
+        ));
+        assert_eq!((a.timeout_ms, a.max_budget_usd), (Some(600_000), Some(1.5)));
+        // A budget is allowed on an interactive step: its harvest gets what is left.
+        let a = agent(&doc("interactive", "    max_budget_usd: 2\n"));
+        assert_eq!(a.max_budget_usd, Some(2.0));
+    }
+
+    #[test]
+    fn bad_values_are_refused() {
+        for (extra, want) in [
+            (
+                "    timeout_ms: 0\n",
+                "step 'a': Timeout (ms) must be greater than 0",
+            ),
+            (
+                "    timeout_ms: 1.5\n",
+                "step 'a': Timeout (ms) Invalid input: expected int, received number",
+            ),
+            (
+                "    max_budget_usd: 0\n",
+                "step 'a': Max budget (USD) must be greater than 0",
+            ),
+            (
+                "    max_budget_usd: -1\n",
+                "step 'a': Max budget (USD) must be greater than 0",
+            ),
+        ] {
+            assert_eq!(problems(&doc("headless", extra)), vec![want], "{extra}");
+        }
+        let found = problems(&doc("headless", "    max_budget_usd: lots\n"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with("step 'a': Max budget (USD)"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn an_interactive_step_refuses_a_timeout() {
+        assert_eq!(
+            problems(&doc("interactive", "    timeout_ms: 1000\n")),
+            vec![
+                "step 'a': Timeout (ms) can't be set on an interactive step (harvest_timeout_ms bounds its harvest)"
+            ]
+        );
+    }
+
+    #[test]
+    fn timeout_ms_is_shared_with_command_steps_but_the_budget_is_not() {
+        let w = parse_workflow(
+            "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    timeout_ms: 5\n",
+        )
+        .unwrap();
+        assert_eq!(w.steps.len(), 1);
+        assert_eq!(
+            problems(
+                "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    max_budget_usd: 1\n"
+            ),
+            vec![
+                "step 'c': kind 'command' has no 'max_budget_usd' field (it belongs to kind 'agent')"
+            ]
+        );
+        assert_eq!(
+            problems(
+                "name: w\nsteps:\n  - id: m\n    kind: manual\n    title: t\n    instructions: i\n    timeout_ms: 5\n"
+            ),
+            vec![
+                "step 'm': kind 'manual' has no 'timeout_ms' field (it belongs to kind 'command')"
+            ]
+        );
+    }
+
+    #[test]
+    fn limits_round_trip_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for (mode, extra) in [
+            (
+                "headless",
+                "    timeout_ms: 90000\n    max_budget_usd: 0.25\n",
+            ),
+            ("interactive", "    max_budget_usd: 3\n"),
+            ("headless", ""),
+        ] {
+            let w = parse_workflow(&doc(mode, extra)).unwrap();
             let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
             assert_eq!(again, w, "{extra}");
         }

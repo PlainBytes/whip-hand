@@ -164,6 +164,26 @@ fn truthy(v: &JsValue) -> bool {
     }
 }
 
+/// Moves the cost `progress` shows into the row's `earlierCostUsd` before an execution
+/// starts `progress` over (a retry's first report, a resume), so what every attempt of
+/// the row spent stays on record for a budget to count.
+fn carry_cost(row: &mut JsObject, progress: &JsObject) {
+    let Some(cost) = progress.prop("costUsd").as_f64().filter(|c| *c > 0.0) else {
+        return;
+    };
+    let earlier = row.prop("earlierCostUsd").as_f64().unwrap_or(0.0);
+    row.set("earlierCostUsd", earlier + cost);
+}
+
+/// What one row's execution has recorded spending, in USD, every attempt of it so far
+/// included: `earlierCostUsd` plus the current attempt's `progress.costUsd`. A spawn that
+/// reported no USD cost (copilot) adds nothing.
+pub fn row_cost_usd(row: &JsObject) -> f64 {
+    let earlier = row.prop("earlierCostUsd").as_f64().unwrap_or(0.0);
+    let now = row.prop("progress").get("costUsd").as_f64().unwrap_or(0.0);
+    earlier + now
+}
+
 /// Clears an entry the resume is about to run again; `done` and `disabled`
 /// rows are history and stay as they are. `attempted` is sticky: it is the
 /// only evidence left that a reset step once got as far as running.
@@ -178,6 +198,9 @@ fn reset_unfinished(step: &JsValue) -> JsValue {
     let attempted = status.as_str() != Some("pending")
         || strict_eq(row.prop("attempted"), &JsValue::Bool(true));
     let mut keep = row.clone();
+    if let Some(progress) = row.prop("progress").as_obj() {
+        carry_cost(&mut keep, progress);
+    }
     for key in [
         "startedAt",
         "endedAt",
@@ -362,6 +385,7 @@ impl Inner {
             .as_obj()
             .cloned()
             .unwrap_or_default();
+        let mut replaced = None;
         let next = if p.str_prop("kind") == Some("tool") {
             existing.spread(&obj! { "lastAction" => progress_action_text(p) })
         } else {
@@ -369,13 +393,19 @@ impl Inner {
             // A reused row (a stage retry, a resumed step) still holds the
             // last execution's figures: its first report starts them over.
             let base = if spawns.is_empty() {
-                without_usage(&existing)
+                let base = without_usage(&existing);
+                replaced = Some(existing);
+                base
             } else {
                 existing
             };
             merge_usage(&base, &spawns.report(p))
         };
-        self.row_mut(i).set("progress", next);
+        let row = self.row_mut(i);
+        if let Some(earlier) = &replaced {
+            carry_cost(row, earlier);
+        }
+        row.set("progress", next);
     }
 
     /// Once the run is over no step can still be in flight. The blamed step
@@ -1020,6 +1050,16 @@ impl RunJournal {
         self.lock().lease_lost
     }
 
+    /// What the step's execution in flight (else its latest) has recorded spending, in
+    /// USD, across every attempt of it in the run: a stage retry, a findings retry and a
+    /// resume land on the same row, while each loop round and each stage has its own.
+    pub fn execution_cost_usd(&self, step_id: &str) -> f64 {
+        let inner = self.lock();
+        inner
+            .find_step(step_id)
+            .map_or(0.0, |i| row_cost_usd(inner.row(i)))
+    }
+
     /// The manifest as it stands, resolved paths and all.
     pub fn manifest(&self) -> JsObject {
         self.lock().manifest.clone()
@@ -1229,6 +1269,40 @@ mod tests {
         }
         // The retry's spend replaces the first attempt's, as it always has.
         assert_eq!(progress_of(&r), r#"{"turns":2,"outputTokens":5}"#);
+    }
+
+    #[test]
+    fn every_attempt_of_a_row_stays_in_its_recorded_cost() {
+        let r = rig();
+        assert_eq!(r.journal.execution_cost_usd("s"), 0.0);
+        for cost in [0.5, 0.25] {
+            r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "headless" });
+            // Before the retry reports, the last attempt's figure still counts once.
+            assert_eq!(
+                r.journal.execution_cost_usd("s"),
+                if cost == 0.5 { 0.0 } else { 0.5 }
+            );
+            spawn(&r, "main");
+            usage(&r, &format!(r#"{{"turns":1,"costUsd":{cost}}}"#));
+        }
+        assert_eq!(progress_of(&r), r#"{"turns":1,"costUsd":0.25}"#);
+        let m = r.journal.manifest();
+        let row = &m.prop("steps").as_arr().unwrap()[0];
+        assert_eq!(row.get("earlierCostUsd").as_f64(), Some(0.5));
+        assert_eq!(r.journal.execution_cost_usd("s"), 0.75);
+        // A resume clears the row's progress and keeps its cost.
+        let reset = reset_unfinished(row);
+        assert_eq!(reset.get("progress"), &JsValue::Undefined);
+        assert_eq!(reset.get("earlierCostUsd").as_f64(), Some(0.75));
+        assert_eq!(row_cost_usd(reset.as_obj().unwrap()), 0.75);
+        // A row with no USD cost (copilot) gets no field at all.
+        let plain = JsValue::Obj(
+            obj! { "id" => "s", "status" => "failed", "progress" => obj! { "premiumRequests" => 2u32 } },
+        );
+        assert_eq!(
+            reset_unfinished(&plain).get("earlierCostUsd"),
+            &JsValue::Undefined
+        );
     }
 
     #[test]

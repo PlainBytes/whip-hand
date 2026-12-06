@@ -1225,6 +1225,52 @@ Permission actions are 2.x's own (`opencode debug agents` shows them). A step wi
 `tools:` gets no extra flag or rule on any runner: its argv and config are byte for byte
 what they were.
 
+## Step limits (`timeout_ms`, `max_budget_usd`)
+
+Two optional agent-step fields bound what one step may take. A step with neither spawns
+exactly as before: no extra flag, no extra event.
+
+**`timeout_ms`** means what it does on a command step. A headless step's spawn that runs
+past it is cancelled the same way, so the frontend's process container ends the runner's
+whole tree (`kill(-pgid)` on POSIX, the Job Object on Windows); the step gets a
+`step:timeout` event and fails with `agent step '<id>' timed out after <n>ms`. It is
+refused on interactive steps when the workflow is validated: the human ends the session, and
+`harvest_timeout_ms` already bounds the harvest.
+
+**`max_budget_usd`** caps what the step's execution spends, counting every attempt of it in
+the run: a stage retry, an `on_findings: loop` retry and a resume all land on the same
+manifest row, while each loop round and each stage has a row, and a budget, of its own. A
+row's `progress` only shows its latest attempt (a retry starts it over), so before it does,
+the journal moves the cost it showed into the row's `earlierCostUsd`; a resume does the same
+for every row it resets. A row's recorded cost is `earlierCostUsd` plus `progress.costUsd`
+(`row_cost_usd`, which a run-level total can sum over rows), and only USD counts: a spawn
+that reports none, like every copilot spawn, adds nothing. Every spend figure counts it the
+same way: a step's pill, a stage's rollup and the run total (`sum_rows` in core,
+`sumRows` in the desktop, whose live fold carries a replaced attempt's cost the same way)
+add each row's `earlierCostUsd` to its cost, so what the screen shows is what the budget
+counted. Earlier attempts' tokens are not kept, only their cost.
+
+- **Before each spawn** the engine subtracts the row's recorded cost from the budget. With
+  nothing left (under a hundredth of a cent) the step fails before spawning, saying so;
+  otherwise the rest goes to the adapter (`ctx.budgets`). An interactive step checks before
+  its session too, so no one works in a session whose harvest cannot run.
+- **Claude** takes the rest as `--max-budget-usd <usd>` on a headless step and on a harvest
+  (rounded down to a hundredth of a cent); the flag works with `-p` only, so the session
+  itself is uncapped. A run that reaches it ends with a `result` whose `subtype` is
+  `error_max_budget_usd` (`is_error: true`, the reason in `errors`, exit 1; checked on
+  2.1.337), and the step fails as `stopped at its max_budget_usd`.
+- **After the step's last spawn**, on every runner, a recorded cost over the budget fails
+  the step (`went over its max_budget_usd`), whatever the exit code. This is the only check
+  opencode gets.
+- **Degradations.** Where the runner itself caps nothing, the step gets a `run:degraded`
+  with capability `budget`: opencode (checked afterwards), copilot (premium requests, not
+  USD, so never checked and never failed for cost), and every interactive session (claude's
+  transcript has tokens but no cost, so only the harvest's spend counts).
+
+Both limits fail the step the ordinary way, so the run is resumable from it. A resumed
+step still counts what its earlier attempts spent: if they used the whole budget, it fails
+again before spawning.
+
 ## Disabling a step
 
 `enabled: false` parks a step without deleting it or its prompt. Absent means enabled —

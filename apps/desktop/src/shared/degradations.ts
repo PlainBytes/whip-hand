@@ -44,6 +44,8 @@ export const DEGRADATION_IDS = [
   'context-pack',
   /** An agent step's `tools:` allowlist could not be applied; the step runs with the runner's default tools. */
   'tools',
+  /** An agent step's `max_budget_usd` is not capped by its runner: checked after the step, or (no USD cost) not at all. */
+  'budget',
 ] as const;
 
 export type DegradationId = (typeof DEGRADATION_IDS)[number];
@@ -67,6 +69,7 @@ export const DEGRADATION_LABELS: Record<DegradationId, string> = {
   usage: 'Session usage unavailable',
   'context-pack': 'Context pack without the diff',
   tools: 'Built-in tool allowlist not enforced for this runner',
+  budget: 'Step budget not enforced by this runner',
 };
 
 export function isDegradationId(value: string): value is DegradationId {

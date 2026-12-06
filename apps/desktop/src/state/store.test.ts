@@ -810,6 +810,23 @@ describe('applyWhiphandEvent: headless step progress', () => {
     expect(job.steps['impl'].progress).toEqual({ turns: 2, outputTokens: 5 });
   });
 
+  it("keeps a replaced attempt's cost in earlierCostUsd, as the journal does", () => {
+    const { applyWhiphandEvent } = useAppStore.getState();
+    for (const costUsd of [0.5, 0.25]) {
+      applyWhiphandEvent(start('impl'));
+      applyWhiphandEvent(spawn('impl', 'main'));
+      applyWhiphandEvent(progress('impl', { kind: 'usage', turns: 1, costUsd }));
+    }
+    // A report without cost restarts the row too; nothing more to carry then.
+    applyWhiphandEvent(start('impl'));
+    applyWhiphandEvent(spawn('impl', 'main'));
+    applyWhiphandEvent(progress('impl', { kind: 'usage', turns: 1 }));
+
+    const row = useAppStore.getState().jobs['j1'].steps['impl'];
+    expect(row.progress).toEqual({ turns: 1 });
+    expect(row.earlierCostUsd).toBe(0.75);
+  });
+
   it("keeps none of the last attempt's figures when a retry's session alone reports", () => {
     const { applyWhiphandEvent } = useAppStore.getState();
     applyWhiphandEvent(start('impl'));

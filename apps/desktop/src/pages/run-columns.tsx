@@ -10,6 +10,7 @@ import {
 import { BranchFork16Regular, LockClosed16Regular } from '@fluentui/react-icons';
 import type { CSSProperties, JSX } from 'react';
 import type { RunSummary } from '../agent/client.ts';
+import { Mono } from '../components/Mono.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { activeMs, formatElapsed } from '../shared/format.ts';
 
@@ -51,20 +52,11 @@ export function formatStarted(startedAt: unknown, now: Date = new Date()): strin
   return `${when.getDate()} ${MONTHS[when.getMonth()]} ${when.getFullYear()}`;
 }
 
-/**
- * formatStarted in mono, as times and dates are next to their words, with
- * the full local date and time on hover. The font size stays the caller's.
- */
+/** formatStarted in mono, with the full local date and time on hover. */
 export function StartedAt({ value }: { value: unknown }): JSX.Element {
   const when = parseWhen(value);
-  return (
-    <span style={MONO_WHEN} title={when === null ? undefined : when.toLocaleString()}>
-      {formatStarted(value)}
-    </span>
-  );
+  return <Mono title={when === null ? undefined : when.toLocaleString()}>{formatStarted(value)}</Mono>;
 }
-
-const MONO_WHEN: CSSProperties = { fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' };
 
 /** The run's active time — waits for the human, gates, stop-to-resume gaps and host suspend are not counted. */
 export function formatDuration(run: RunSummary): string {
@@ -265,7 +257,7 @@ export function runColumns<T extends RunSummary>(
     createTableColumn<T>({
       columnId: 'duration',
       renderHeaderCell: () => 'Duration',
-      renderCell: run => formatDuration(run),
+      renderCell: run => <Mono>{formatDuration(run)}</Mono>,
     }),
   ];
 }

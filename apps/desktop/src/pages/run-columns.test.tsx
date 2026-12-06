@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { formatStarted, StartedAt } from './run-columns.tsx';
+import type { RunSummary } from '../agent/client.ts';
+import { formatStarted, runColumns, StartedAt } from './run-columns.tsx';
 
 // Local times, so the cases hold in any time zone the tests run in.
 const NOW = new Date(2026, 10, 26, 18, 30);
@@ -41,5 +42,17 @@ describe('StartedAt', () => {
   it('shows a dash with no tooltip when the value is unknown', () => {
     render(<StartedAt value={null} />);
     expect(screen.getByText('—').title).toBe('');
+  });
+});
+
+describe('the duration column', () => {
+  it('sets the duration in mono', () => {
+    const run = {
+      runId: 'r1', runDir: '/ws/.whiphand/runs/r1', status: 'succeeded', workflow: 'demo',
+      startedAt: '2026-01-01T00:00:00Z', endedAt: '2026-01-01T00:01:30Z',
+    } as RunSummary;
+    const column = runColumns<RunSummary>(new Set()).find(c => c.columnId === 'duration')!;
+    render(<>{column.renderCell(run)}</>);
+    expect(screen.getByText('1m 30s').style.fontFamily).toBe('var(--font-mono)');
   });
 });

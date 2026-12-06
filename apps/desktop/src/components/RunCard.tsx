@@ -3,6 +3,7 @@ import { Text, tokens } from '@fluentui/react-components';
 import type { RunSummary } from '../agent/client.ts';
 import { StatusBadge } from './StatusBadge.tsx';
 import { WorkspaceDot } from './WorkspaceDot.tsx';
+import { Mono } from './Mono.tsx';
 import { basename } from '../lib/workspace-identity.ts';
 import {
   formatDuration, LockedMarker, runLabel, runStageProgress, StartedAt, WorktreeMarker,
@@ -75,7 +76,7 @@ export function RunCard({ run, waiting, stages, workspace, onOpen, actions }: Ru
         </span>
         <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Text size={200} style={dim}><StartedAt value={run.startedAt} /></Text>
-          <Text size={200} style={dim}>{formatDuration(run)}</Text>
+          <Text size={200} style={dim}><Mono>{formatDuration(run)}</Mono></Text>
         </span>
         {workspace !== undefined && (
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>

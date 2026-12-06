@@ -5,7 +5,7 @@ import { FileSystemProvider } from '../files/fs-context.tsx';
 import { MAX_RENDERED_PREVIEW_BYTES } from '../files/file-kind.ts';
 import { MAX_IMAGE_BYTES } from '../markdown/MarkdownImage.tsx';
 import { resolveInWorkspace } from '../markdown/resolve.ts';
-import { displayPath, FilePreview, resetPreviewViewForTests } from './FilePreview.tsx';
+import { displayPath, FilePreview, lineNumbers, resetPreviewViewForTests } from './FilePreview.tsx';
 
 // PdfView has its own tests (pdf/PdfView.test.tsx) against a fake pdf.js;
 // here it only has to be handed the right bytes. The stand-in shows what it
@@ -131,6 +131,18 @@ describe('FilePreview header', () => {
 });
 
 describe('FilePreview source toggle', () => {
+  it('numbers the lines beside the code, out of what is read and copied', async () => {
+    const text = 'const a = 1;\n\nconst b = `two\nlines`;\n';
+    renderPreview(fsWith({ '/ws/a.ts': text }), '/ws/a.ts');
+    await waitFor(() => expect(screen.getByTestId('preview-source').textContent).toBe(text));
+    const numbers = screen.getByTestId('preview-line-numbers');
+    expect(numbers.textContent).toBe('1\n2\n3\n4');
+    expect(numbers).toHaveAttribute('aria-hidden', 'true');
+    // Beside the code, not inside it: selecting the code selects no number.
+    expect(screen.getByTestId('preview-source').contains(numbers)).toBe(false);
+    expect(numbers.className).toBe('wh-source__ln');
+  });
+
   it('offers the source without entering edit mode', async () => {
     renderPreview(fsWith({ '/ws/a.md': '# Title' }), '/ws/a.md');
     fireEvent.click(await screen.findByRole('button', { name: 'Source' }));
@@ -1095,5 +1107,19 @@ describe('displayPath', () => {
     ['no root', 'C:\\ws\\a.md', undefined, 'C:/ws/a.md'],
   ])('shows %s', (_name, path, root, shown) => {
     expect(displayPath(path, root)).toBe(shown);
+  });
+});
+
+describe('lineNumbers', () => {
+  it.each([
+    ['an empty file has one line', '', '1'],
+    ['one line without a newline', 'a', '1'],
+    ['a final newline ends the last line', 'a\n', '1'],
+    ['blank lines count', 'a\n\nb', '1\n2\n3'],
+    ['a blank last line counts', 'a\n\n', '1\n2'],
+    ['Windows line ends', 'a\r\nb\r\n', '1\n2'],
+    ['classic Mac line ends', 'a\rb\r', '1\n2'],
+  ])('%s', (_name, text, expected) => {
+    expect(lineNumbers(text)).toBe(expected);
   });
 });

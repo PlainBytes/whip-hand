@@ -86,6 +86,19 @@ export interface DocContext {
 }
 
 /**
+ * The Source view's line numbers, one per line as the <pre> draws them:
+ * a final newline ends the last line rather than opening an empty one.
+ */
+export function lineNumbers(text: string): string {
+  // A line ends at \n, \r\n or a lone \r: the HTML parser turns each into
+  // one break when the highlighted code is set as innerHTML.
+  const lines = text.split(/\r\n?|\n/);
+  const breaks = lines.length - (lines[lines.length - 1] === '' && lines.length > 1 ? 1 : 0);
+  const count = Math.max(1, breaks);
+  return Array.from({ length: count }, (_, i) => String(i + 1)).join('\n');
+}
+
+/**
  * `path` as the header shows it: relative to `root` when it lies inside, with
  * `/` separators whatever the platform wrote. Containment is the workspace's
  * own rule (`toWorkspace`): case-folded and separator-blind for Windows
@@ -824,12 +837,20 @@ export function FilePreview({
               find={findOpen ? { query: findQuery, activeIndex: findActive, onMatchCount: reportCounts } : undefined}
             />
           ) : (
-            <pre style={{ margin: 0 }} data-testid="preview-source">
-              <code
-                className="hljs"
-                dangerouslySetInnerHTML={{ __html: highlightCode(loaded.text ?? '', languageForPath(loaded.path)) }}
-              />
-            </pre>
+            // Line numbers in their own column beside the one <pre>, not
+            // inside it: highlighted spans can run across lines, and the
+            // numbers must not be copied with the code or read out.
+            <div className="wh-source">
+              <div className="wh-source__ln" aria-hidden="true" data-testid="preview-line-numbers">
+                {lineNumbers(loaded.text ?? '')}
+              </div>
+              <pre className="wh-source__code" data-testid="preview-source">
+                <code
+                  className="hljs"
+                  dangerouslySetInnerHTML={{ __html: highlightCode(loaded.text ?? '', languageForPath(loaded.path)) }}
+                />
+              </pre>
+            </div>
           )}
         </div>
       </>

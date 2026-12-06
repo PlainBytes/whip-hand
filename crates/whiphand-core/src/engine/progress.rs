@@ -24,6 +24,9 @@ const TARGET_KEYS: [&str; 7] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProgressFormat {
     ClaudeStreamJson,
+    /// `claude -p --output-format json`, what a harvest prints: one `result`
+    /// line and no assistant events, so its reply is only in that line.
+    ClaudeJson,
     CopilotJsonl,
     OpencodeJson,
 }
@@ -32,6 +35,7 @@ impl ProgressFormat {
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "claude-stream-json" => Some(Self::ClaudeStreamJson),
+            "claude-json" => Some(Self::ClaudeJson),
             "copilot-jsonl" => Some(Self::CopilotJsonl),
             "opencode-json" => Some(Self::OpencodeJson),
             _ => None,
@@ -117,6 +121,85 @@ fn number_or(v: &JsValue) -> JsValue {
     }
 }
 
+/// A token count: a finite, non-negative whole number, or absent.
+fn count_or(v: &JsValue) -> JsValue {
+    match v {
+        JsValue::Num(n) if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 => JsValue::Num(*n),
+        _ => JsValue::Undefined,
+    }
+}
+
+/// Sets `key` only when `value` is present, so an absent counter is no key at all.
+fn set_present(out: &mut JsObject, key: &str, value: JsValue) {
+    if !value.is_undefined() {
+        out.set(key, value);
+    }
+}
+
+/// The token counters of claude's `usage`, under our names. `cache_creation`
+/// is what a cache write costs, so it is `cacheWriteTokens`.
+fn claude_tokens(out: &mut JsObject, usage: &JsObject) {
+    for (ours, theirs) in [
+        ("inputTokens", "input_tokens"),
+        ("cacheReadTokens", "cache_read_input_tokens"),
+        ("cacheWriteTokens", "cache_creation_input_tokens"),
+        ("outputTokens", "output_tokens"),
+    ] {
+        set_present(out, ours, count_or(usage.prop(theirs)));
+    }
+}
+
+/// `modelUsage` per model, its camelCase fields renamed to match ours; a
+/// model with nothing usable is left out, and so is an empty map.
+fn claude_model_usage(value: &JsValue) -> JsValue {
+    let Some(models) = value.as_obj() else {
+        return JsValue::Undefined;
+    };
+    let mut out = JsObject::new();
+    for (model, entry) in models.iter() {
+        let Some(e) = entry.as_obj() else { continue };
+        if model.is_empty() {
+            continue;
+        }
+        let mut one = JsObject::new();
+        for (ours, theirs) in [
+            ("inputTokens", "inputTokens"),
+            ("cacheReadTokens", "cacheReadInputTokens"),
+            ("cacheWriteTokens", "cacheCreationInputTokens"),
+            ("outputTokens", "outputTokens"),
+        ] {
+            set_present(&mut one, ours, count_or(e.prop(theirs)));
+        }
+        set_present(&mut one, "costUsd", number_or(e.prop("costUSD")));
+        if !one.is_empty() {
+            out.set(model, one);
+        }
+    }
+    if out.is_empty() {
+        JsValue::Undefined
+    } else {
+        JsValue::Obj(out)
+    }
+}
+
+/// claude's `result` event (the last line of `stream-json`, the only one of
+/// `json`): the spawn's whole spend.
+fn claude_result_usage(event: &JsObject) -> JsObject {
+    let mut out = obj! {
+        "kind" => "usage", "turns" => number_or(event.prop("num_turns")),
+        "costUsd" => number_or(event.prop("total_cost_usd")),
+    };
+    if let Some(usage) = event.prop("usage").as_obj() {
+        claude_tokens(&mut out, usage);
+    }
+    set_present(
+        &mut out,
+        "modelUsage",
+        claude_model_usage(event.prop("modelUsage")),
+    );
+    out
+}
+
 /// JS `Number(v)`.
 fn to_number(v: &JsValue) -> f64 {
     match v {
@@ -148,10 +231,7 @@ fn parse_claude(event: &JsObject) -> Option<JsObject> {
             }
             None
         }
-        Some("result") => Some(obj! {
-            "kind" => "usage", "turns" => number_or(event.prop("num_turns")),
-            "costUsd" => number_or(event.prop("total_cost_usd")),
-        }),
+        Some("result") => Some(claude_result_usage(event)),
         _ => None,
     }
 }
@@ -242,7 +322,7 @@ impl ProgressParser {
     pub fn parse(&mut self, line: &str) -> Option<JsObject> {
         let event = parse_json_record(line)?;
         match self.format {
-            ProgressFormat::ClaudeStreamJson => parse_claude(&event),
+            ProgressFormat::ClaudeStreamJson | ProgressFormat::ClaudeJson => parse_claude(&event),
             ProgressFormat::CopilotJsonl => parse_copilot(&event),
             ProgressFormat::OpencodeJson => self.opencode.parse(&event),
         }
@@ -258,11 +338,20 @@ fn message_of(value: &JsValue) -> Option<String> {
 }
 
 /// The reason a runner gave for failing, when a structured line carries one:
+/// claude's `result` with `is_error` (its `result` is then the error text),
 /// opencode's `error` event, copilot's `session.error` (quota, auth, model)
 /// or a `session.shutdown` that ended in an error.
 pub fn progress_error_message(format: ProgressFormat, line: &str) -> Option<String> {
     match format {
-        ProgressFormat::ClaudeStreamJson => None,
+        ProgressFormat::ClaudeStreamJson | ProgressFormat::ClaudeJson => {
+            let event = parse_json_record(line)?;
+            if event.str_prop("type") != Some("result")
+                || event.prop("is_error") != &JsValue::Bool(true)
+            {
+                return None;
+            }
+            message_of(event.prop("result"))
+        }
         ProgressFormat::CopilotJsonl => {
             let event = parse_json_record(line)?;
             let data = record_or(event.prop("data"));
@@ -293,6 +382,24 @@ pub fn progress_error_message(format: ProgressFormat, line: &str) -> Option<Stri
     }
 }
 
+/// What a `claude-json` spawn replied, from its `result` when that is not an
+/// error (an error is `progress_error_message`'s). A harvest's reply is the
+/// only explanation of a run that exits 0 but writes no artifact, so it is
+/// logged; `stream-json` already showed the same text as `text` progress.
+pub fn progress_reply_text(format: ProgressFormat, line: &str) -> Option<String> {
+    if format != ProgressFormat::ClaudeJson {
+        return None;
+    }
+    let event = parse_json_record(line)?;
+    if event.str_prop("type") != Some("result") || event.prop("is_error") == &JsValue::Bool(true) {
+        return None;
+    }
+    match event.prop("result") {
+        JsValue::Str(s) if !s.trim_matches(is_js_whitespace).is_empty() => Some(s.clone()),
+        _ => None,
+    }
+}
+
 /// The reason a runner gave for failing on stderr: copilot reports what
 /// stops it before any structured output (an unavailable `--model`, a
 /// missing login) as one `Error: …` line.
@@ -309,6 +416,111 @@ pub fn stderr_error_message(format: ProgressFormat, line: &str) -> Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn claude(line: &str) -> Option<String> {
+        ProgressParser::new(ProgressFormat::ClaudeStreamJson)
+            .parse(line)
+            .map(|p| jsval::stringify_compact(&p.into()))
+    }
+
+    #[test]
+    fn a_claude_result_carries_its_tokens_and_per_model_usage() {
+        let line = r#"{"type":"result","num_turns":1,"total_cost_usd":0.0043,"usage":{"input_tokens":2,"cache_creation_input_tokens":21154,"cache_read_input_tokens":9444,"output_tokens":4,"server_tool_use":{"web_search_requests":0}},"modelUsage":{"claude-haiku-4-5":{"inputTokens":2,"outputTokens":4,"cacheReadInputTokens":9444,"cacheCreationInputTokens":21154,"webSearchRequests":0,"costUSD":0.0043,"contextWindow":200000}}}"#;
+        assert_eq!(
+            claude(line).as_deref(),
+            Some(
+                r#"{"kind":"usage","turns":1,"costUsd":0.0043,"inputTokens":2,"cacheReadTokens":9444,"cacheWriteTokens":21154,"outputTokens":4,"modelUsage":{"claude-haiku-4-5":{"inputTokens":2,"cacheReadTokens":9444,"cacheWriteTokens":21154,"outputTokens":4,"costUsd":0.0043}}}"#
+            )
+        );
+    }
+
+    #[test]
+    fn malformed_claude_usage_leaves_its_fields_out() {
+        for (line, want) in [
+            // No usage at all: what a result has always parsed to.
+            (
+                r#"{"type":"result","num_turns":3,"total_cost_usd":0.0358}"#,
+                r#"{"kind":"usage","turns":3,"costUsd":0.0358}"#,
+            ),
+            (
+                r#"{"type":"result","num_turns":3,"usage":"lots","modelUsage":[1]}"#,
+                r#"{"kind":"usage","turns":3}"#,
+            ),
+            (
+                r#"{"type":"result","usage":{"input_tokens":"2","cache_read_input_tokens":-1,"cache_creation_input_tokens":1.5,"output_tokens":null}}"#,
+                r#"{"kind":"usage"}"#,
+            ),
+            (
+                r#"{"type":"result","usage":{"input_tokens":2,"output_tokens":true}}"#,
+                r#"{"kind":"usage","inputTokens":2}"#,
+            ),
+            (
+                r#"{"type":"result","modelUsage":{"a":null,"b":{"inputTokens":"x","costUSD":"1"},"":{"inputTokens":1},"c":{"outputTokens":7}}}"#,
+                r#"{"kind":"usage","modelUsage":{"c":{"outputTokens":7}}}"#,
+            ),
+            (
+                r#"{"type":"result","modelUsage":{"a":{}}}"#,
+                r#"{"kind":"usage"}"#,
+            ),
+        ] {
+            assert_eq!(claude(line).as_deref(), Some(want), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_claude_error_result_is_both_usage_and_the_reason() {
+        let f = ProgressFormat::ClaudeStreamJson;
+        let failed = r#"{"type":"result","subtype":"success","is_error":true,"result":"API Error:\n 529 overloaded","num_turns":1,"total_cost_usd":0}"#;
+        assert_eq!(
+            progress_error_message(f, failed).as_deref(),
+            Some("API Error: 529 overloaded")
+        );
+        assert_eq!(
+            claude(failed).as_deref(),
+            Some(r#"{"kind":"usage","turns":1,"costUsd":0}"#)
+        );
+        for quiet in [
+            r#"{"type":"result","is_error":false,"result":"done"}"#,
+            r#"{"type":"result","is_error":"true","result":"x"}"#,
+            r#"{"type":"result","is_error":true,"result":"  "}"#,
+            r#"{"type":"assistant","is_error":true,"result":"x"}"#,
+        ] {
+            assert_eq!(progress_error_message(f, quiet), None, "{quiet}");
+        }
+    }
+
+    #[test]
+    fn only_a_claude_json_result_hands_back_its_reply() {
+        let ok = r#"{"type":"result","is_error":false,"result":"I could not write it.\nSorry.","num_turns":1}"#;
+        assert_eq!(
+            progress_reply_text(ProgressFormat::ClaudeJson, ok).as_deref(),
+            Some("I could not write it.\nSorry.")
+        );
+        assert_eq!(
+            progress_reply_text(ProgressFormat::ClaudeStreamJson, ok),
+            None
+        );
+        for quiet in [
+            r#"{"type":"result","is_error":true,"result":"API Error"}"#,
+            r#"{"type":"result","result":"  "}"#,
+            r#"{"type":"result","result":3}"#,
+            r#"{"type":"assistant","result":"x"}"#,
+            "not json",
+        ] {
+            assert_eq!(
+                progress_reply_text(ProgressFormat::ClaudeJson, quiet),
+                None,
+                "{quiet}"
+            );
+        }
+        assert_eq!(
+            ProgressParser::new(ProgressFormat::ClaudeJson)
+                .parse(ok)
+                .map(|p| jsval::stringify_compact(&p.into()))
+                .as_deref(),
+            Some(r#"{"kind":"usage","turns":1}"#)
+        );
+    }
 
     #[test]
     fn copilot_errors_come_from_session_error_and_failed_shutdowns() {

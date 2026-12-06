@@ -279,6 +279,8 @@
             "argv": [
               "claude",
               "-p",
+              "--output-format",
+              "json",
               "--resume",
               "<UUID>",
               "--allowedTools=Write"
@@ -294,7 +296,10 @@
                 "content": "Write the final 'chat.md' artifact we agreed on in this conversation to .whiphand/runs/<RUN>/chat.md. Write only the artifact content to that file, then reply with just: done"
               }
             ],
-            "stdinFile": ".whiphand/runs/<RUN>/.chat.harvest-prompt"
+            "stdinFile": ".whiphand/runs/<RUN>/.chat.harvest-prompt",
+            "progress": {
+              "format": "claude-json"
+            }
           },
           "phase": "harvest"
         },

@@ -17,7 +17,7 @@ use crate::execution_key::{LoopRef, execution_key};
 use crate::format::{format_elapsed, stage_label};
 use crate::js::number_to_string;
 use crate::jsval::{JsObject, JsValue, ObjExt};
-use crate::log_rows::usage_parts;
+use crate::log_rows::{TOKEN_KEYS, usage_parts};
 use crate::time::date_parse;
 
 /// A stages row's record of one stage it started.
@@ -43,6 +43,11 @@ pub struct Progress {
     pub cost_usd: Option<f64>,
     pub premium_requests: Option<f64>,
     pub last_action: Option<String>,
+    /// claude's token counters; absent for other runners and older runs.
+    pub input_tokens: Option<f64>,
+    pub cache_read_tokens: Option<f64>,
+    pub cache_write_tokens: Option<f64>,
+    pub output_tokens: Option<f64>,
 }
 
 /// One manifest step row: the fields the tree and its headers read
@@ -155,6 +160,10 @@ impl StepRow {
                 cost_usd: num_of(p, "costUsd"),
                 premium_requests: num_of(p, "premiumRequests"),
                 last_action: str_of(p, "lastAction"),
+                input_tokens: num_of(p, "inputTokens"),
+                cache_read_tokens: num_of(p, "cacheReadTokens"),
+                cache_write_tokens: num_of(p, "cacheWriteTokens"),
+                output_tokens: num_of(p, "outputTokens"),
             });
         Some(StepRow {
             key,
@@ -657,6 +666,7 @@ fn stage_elapsed(live: &[&StepNode], running: bool, clock: f64) -> Option<String
 /// running total); a counter nobody reported stays absent.
 fn stage_spend(live: &[&StepNode]) -> Option<String> {
     let (mut turns, mut cost, mut premium) = (None::<f64>, None::<f64>, None::<f64>);
+    let mut tokens = [None::<f64>; 4];
     let add = |acc: &mut Option<f64>, v: Option<f64>| {
         if let Some(v) = v {
             *acc = Some(acc.unwrap_or(0.0) + v);
@@ -670,6 +680,15 @@ fn stage_spend(live: &[&StepNode]) -> Option<String> {
         add(&mut turns, p.turns);
         add(&mut cost, p.cost_usd);
         add(&mut premium, p.premium_requests);
+        let counts = [
+            p.input_tokens,
+            p.cache_read_tokens,
+            p.cache_write_tokens,
+            p.output_tokens,
+        ];
+        for (acc, v) in tokens.iter_mut().zip(counts) {
+            add(acc, v);
+        }
     }
     let mut usage = JsObject::new();
     if let Some(t) = turns {
@@ -680,6 +699,11 @@ fn stage_spend(live: &[&StepNode]) -> Option<String> {
     }
     if let Some(p) = premium {
         usage.set("premiumRequests", p);
+    }
+    for (key, total) in TOKEN_KEYS.iter().zip(tokens) {
+        if let Some(t) = total {
+            usage.set(key, t);
+        }
     }
     let parts = usage_parts(&usage, |usd: &JsValue| {
         format!("${:.2}", usd.as_f64().unwrap_or(0.0))
@@ -1419,6 +1443,13 @@ mod tests {
             row(json!({ "id": "execute", "status": "done", "progress": { "turns": 3, "premiumRequests": 2 } }), 1),
             row(json!({ "id": "review", "status": "done", "progress": { "premiumRequests": 5 } }), 1),
         ]).as_deref(), Some("3 turns · 7 premium requests"));
+        // Tokens add up across steps; a step without them (copilot, an older
+        // run) adds nothing.
+        assert_eq!(spend(vec![
+            row(json!({ "id": "execute", "status": "done", "progress": { "turns": 1, "costUsd": 0.5, "inputTokens": 2, "cacheReadTokens": 90, "cacheWriteTokens": 8, "outputTokens": 4 } }), 1),
+            row(json!({ "id": "review", "status": "done", "progress": { "turns": 2, "costUsd": 0.25, "inputTokens": 10, "outputTokens": 6 } }), 1),
+            row(json!({ "id": "check", "status": "done", "progress": { "turns": 3, "premiumRequests": 1 } }), 1),
+        ]).as_deref(), Some("6 turns · $0.75 · 120 tokens · 1 premium requests"));
         assert_eq!(
             spend(vec![
                 row(

@@ -1131,4 +1131,36 @@ mod tests {
         assert!(r.tick_after(10 * INTERVAL_MS).is_some());
         assert_eq!(r.waited(), (None, None));
     }
+
+    fn progress_of(r: &Rig) -> String {
+        let m = r.journal.manifest();
+        jsval::stringify_compact(m.prop("steps").as_arr().unwrap()[0].get("progress"))
+    }
+
+    #[test]
+    fn a_harvests_spend_and_tokens_are_the_interactive_steps() {
+        let r = rig();
+        r.event(
+            obj! { "type" => "step:spawn", "stepId" => "s", "phase" => "main", "spec" => obj! {} },
+        );
+        r.event(obj! { "type" => "step:spawn", "stepId" => "s", "phase" => "harvest", "spec" => obj! {} });
+        let parsed = crate::engine::progress::ProgressParser::new(
+            crate::engine::progress::ProgressFormat::ClaudeJson,
+        )
+        .parse(r#"{"type":"result","num_turns":1,"total_cost_usd":0.01,"usage":{"input_tokens":3,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":5},"modelUsage":{"m":{"outputTokens":5,"costUSD":0.01}}}"#)
+        .unwrap();
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => parsed });
+        assert_eq!(
+            progress_of(&r),
+            r#"{"turns":1,"costUsd":0.01,"inputTokens":3,"cacheReadTokens":100,"cacheWriteTokens":10,"outputTokens":5,"modelUsage":{"m":{"outputTokens":5,"costUsd":0.01}}}"#
+        );
+    }
+
+    #[test]
+    fn usage_without_tokens_folds_as_it_always_has() {
+        let r = rig();
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "usage", "turns" => 2u32 } });
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "usage", "premiumRequests" => 1u32 } });
+        assert_eq!(progress_of(&r), r#"{"turns":2,"premiumRequests":1}"#);
+    }
 }

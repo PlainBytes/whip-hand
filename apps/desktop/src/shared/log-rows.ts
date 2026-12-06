@@ -11,7 +11,7 @@
  * progressActionText, mergeUsage, usageParts — that the store and the step
  * pills render.
  */
-import type { LoopRef, StepProgress, WhiphandEvent } from './types.ts';
+import type { LoopRef, StepProgress, UsageReport, WhiphandEvent } from './types.ts';
 import { formatBytes, stageLabel } from './format.ts';
 import { degradationLine } from './degradations.ts';
 
@@ -76,10 +76,21 @@ function loopEventLabel(e: {
 }
 
 /** The counters a `usage` report carries — and every summary that accumulates them. */
-export interface UsageCounters {
-  turns?: number;
-  costUsd?: number;
-  premiumRequests?: number;
+export type UsageCounters = UsageReport;
+
+/** The token counters a claude `usage` report carries, all four optional. */
+export const TOKEN_KEYS = ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'outputTokens'] as const;
+
+const USAGE_KEYS = ['turns', 'costUsd', 'premiumRequests', ...TOKEN_KEYS, 'modelUsage'] as const;
+
+/** Every token the report counts, cached or not; undefined when it counts none. */
+export function totalTokens(usage: UsageCounters): number | undefined {
+  let total: number | undefined;
+  for (const key of TOKEN_KEYS) {
+    const n = usage[key];
+    if (n !== undefined) total = (total ?? 0) + n;
+  }
+  return total;
 }
 
 /**
@@ -102,9 +113,9 @@ export function progressActionText(progress: Extract<StepProgress, { kind: 'tool
  */
 export function mergeUsage<T extends UsageCounters>(base: T, usage: UsageCounters): T {
   const next = { ...base };
-  if (usage.turns !== undefined) next.turns = usage.turns;
-  if (usage.costUsd !== undefined) next.costUsd = usage.costUsd;
-  if (usage.premiumRequests !== undefined) next.premiumRequests = usage.premiumRequests;
+  for (const key of USAGE_KEYS) {
+    if (usage[key] !== undefined) Object.assign(next, { [key]: usage[key] });
+  }
   return next;
 }
 
@@ -119,6 +130,8 @@ export function usageParts(usage: UsageCounters, formatCost: (usd: number) => st
   const parts: string[] = [];
   if (usage.turns !== undefined) parts.push(`${usage.turns} turns`);
   if (usage.costUsd !== undefined) parts.push(formatCost(usage.costUsd));
+  const tokens = totalTokens(usage);
+  if (tokens !== undefined) parts.push(`${tokens} tokens`);
   if (usage.premiumRequests !== undefined) parts.push(`${usage.premiumRequests} premium requests`);
   return parts;
 }

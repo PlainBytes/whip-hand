@@ -195,6 +195,15 @@ describe('stageRollup: spend', () => {
     expect(stageRollup(groups, T0).spend).toBe('3 turns · 7 premium requests');
   });
 
+  it('adds up tokens, and a step without them adds nothing', () => {
+    const groups = attemptsOf(
+      row({ id: 'execute', status: 'done', progress: { turns: 1, costUsd: 0.5, inputTokens: 2, cacheReadTokens: 90, cacheWriteTokens: 8, outputTokens: 4 } }),
+      row({ id: 'review', status: 'done', progress: { turns: 2, costUsd: 0.25, inputTokens: 10, outputTokens: 6 } }),
+      row({ id: 'check', status: 'done', progress: { turns: 3, premiumRequests: 1 } }),
+    );
+    expect(stageRollup(groups, T0).spend).toBe('6 turns · $0.75 · 120 tokens · 1 premium requests');
+  });
+
   it('leaves a counter absent when no step reported it', () => {
     const groups = attemptsOf(
       row({ id: 'execute', status: 'done', progress: { costUsd: 1 } }),

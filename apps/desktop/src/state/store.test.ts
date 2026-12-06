@@ -761,6 +761,21 @@ describe('applyWhiphandEvent: headless step progress', () => {
     expect(job.activityTail).toEqual([]);
   });
 
+  it('folds claude token counts and per-model usage beside the cost', () => {
+    const { applyWhiphandEvent } = useAppStore.getState();
+    applyWhiphandEvent(start('impl'));
+    applyWhiphandEvent(progress('impl', { kind: 'tool', tool: 'Read', target: 'a.ts' }));
+    const modelUsage = { 'claude-haiku-4-5': { inputTokens: 2, outputTokens: 4, costUsd: 0.01 } };
+    applyWhiphandEvent(progress('impl', {
+      kind: 'usage', turns: 1, costUsd: 0.01, inputTokens: 2, cacheReadTokens: 90, cacheWriteTokens: 8, outputTokens: 4, modelUsage,
+    }));
+
+    const job = useAppStore.getState().jobs['j1'];
+    expect(job.steps['impl'].progress).toEqual({
+      lastAction: 'Read a.ts', turns: 1, costUsd: 0.01, inputTokens: 2, cacheReadTokens: 90, cacheWriteTokens: 8, outputTokens: 4, modelUsage,
+    });
+  });
+
   it('caps the activity feed the way the log tail is capped', () => {
     const { applyWhiphandEvent } = useAppStore.getState();
     applyWhiphandEvent(start('impl'));

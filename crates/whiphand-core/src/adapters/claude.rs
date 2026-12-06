@@ -332,10 +332,16 @@ pub fn suggest_name(prompt: &str, ctx: &RunCtx, capture_path: &str) -> JsObject 
     spec
 }
 
+/// The headless pass that writes an interactive step's artifact (through
+/// Write, never stdout). `--output-format json` makes its one stdout line the
+/// same `result` event a headless step's stream ends with, so its spend is
+/// read by the same parser and recorded on the step, and its reply is logged.
 pub fn harvest(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
     let mut argv = vec![
         "claude".to_string(),
         "-p".into(),
+        "--output-format".into(),
+        "json".into(),
         "--resume".into(),
         session_id(step, ctx)?,
     ];
@@ -358,6 +364,7 @@ pub fn harvest(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
     let mut spec = spawn_spec(ctx, &argv, false, JsObject::new());
     spec.set("files", files);
     spec.set("stdinFile", path.as_str());
+    spec.set("progress", obj! { "format" => "claude-json" });
     Ok(spec)
 }
 
@@ -391,6 +398,30 @@ mod tests {
             assert_eq!(argv.iter().filter(|a| **a == want).count(), 1, "{argv:?}");
             assert!(!argv.iter().any(|a| a == "--add-dir"), "{argv:?}");
         }
+    }
+
+    #[test]
+    fn a_harvest_reports_its_spend_as_json() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        let spec = harvest(&step("claude", StepMode::Interactive), &c).unwrap();
+        let a = argv(&spec);
+        assert_eq!(a[..4], ["claude", "-p", "--output-format", "json"], "{a:?}");
+        assert_eq!(
+            crate::engine::spec::progress_format(&spec),
+            Some(crate::engine::progress::ProgressFormat::ClaudeJson)
+        );
+        // A `json` result is one line of what `stream-json` ends with.
+        let mut parser = crate::engine::progress::ProgressParser::new(
+            crate::engine::progress::ProgressFormat::ClaudeJson,
+        );
+        let usage = parser
+            .parse(r#"{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"done","total_cost_usd":0.02,"usage":{"input_tokens":3,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":5}}"#)
+            .unwrap();
+        assert_eq!(
+            jsval::stringify_compact(&usage.into()),
+            r#"{"kind":"usage","turns":2,"costUsd":0.02,"inputTokens":3,"cacheReadTokens":100,"cacheWriteTokens":10,"outputTokens":5}"#
+        );
     }
 
     #[test]

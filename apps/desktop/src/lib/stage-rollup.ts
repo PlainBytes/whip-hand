@@ -12,7 +12,7 @@
  */
 import type { StepState } from '../state/store.ts';
 import { activeMs, formatElapsed } from '../shared/format.ts';
-import { usageParts, type UsageCounters } from '../shared/log-rows.ts';
+import { TOKEN_KEYS, usageParts, type UsageCounters } from '../shared/log-rows.ts';
 import { flattenNodes, type StageGroup, type StepNode } from './run-tree.ts';
 
 export interface StageRollup {
@@ -109,6 +109,7 @@ function stageSpend(live: readonly StepNode[]): string | null {
     total.turns = addOptional(total.turns, turns);
     total.costUsd = addOptional(total.costUsd, costUsd);
     total.premiumRequests = addOptional(total.premiumRequests, premiumRequests);
+    for (const key of TOKEN_KEYS) total[key] = addOptional(total[key], node.latest.progress[key]);
   }
   const parts = usageParts(total, usd => `$${usd.toFixed(2)}`);
   return parts.length === 0 ? null : parts.join(' · ');

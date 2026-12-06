@@ -23,7 +23,7 @@ import type {
   JobScrollback,
   JobSummary,
 } from '../shared/protocol.gen.ts';
-import type { LoopRef, ManualRequest, StepKind, StepMode, StepProgress } from '../shared/types.ts';
+import type { LoopRef, ManualRequest, StepKind, StepMode, StepProgress, UsageReport } from '../shared/types.ts';
 import { executionKey } from '../shared/execution-key.ts';
 import { addDegradation, type RunDegradation } from '../lib/run-degradations.ts';
 import {
@@ -121,7 +121,7 @@ export interface StepState {
    * Mirrors the manifest's own progress field, so a step card reads the same
    * whether the run is live (events) or being reviewed later (manifest).
    */
-  progress?: { turns?: number; costUsd?: number; premiumRequests?: number; lastAction?: string };
+  progress?: UsageReport & { lastAction?: string };
   /**
    * Which of the engine's two spawns this execution is on right now, from
    * step:spawn. Only interactive steps ever reach 'harvest' — the pass that

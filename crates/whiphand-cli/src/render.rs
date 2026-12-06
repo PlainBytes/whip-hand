@@ -705,6 +705,22 @@ mod tests {
     }
 
     #[test]
+    fn a_harvests_reply_reaches_the_terminal_through_its_failure() {
+        // A harvest's stdout is structured, so the tty never echoes it and its
+        // `step:log` lines are not rendered; the reply rides on `run:error`.
+        let c = capture();
+        c.render(json!({ "type": "step:log", "stepId": "plan", "stream": "stdout", "line": "I cannot write that file." }));
+        c.render(json!({ "type": "step:done", "stepId": "plan", "exitCode": 0 }));
+        c.render(json!({ "type": "run:error", "stepId": "plan", "message": "expected artifact was not written: .whiphand/runs/r1/plan.md (the harvest replied: I cannot write that file.)" }));
+        assert_eq!(
+            c.err(),
+            [
+                "✘ expected artifact was not written: .whiphand/runs/r1/plan.md (the harvest replied: I cannot write that file.)"
+            ]
+        );
+    }
+
+    #[test]
     fn run_start_and_resume() {
         let c = capture();
         c.render(

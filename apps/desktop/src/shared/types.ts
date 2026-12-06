@@ -257,7 +257,7 @@ export interface SpawnSpec {
   completeWhenArtifactWritten?: boolean;
 }
 
-export type ProgressFormat = 'claude-stream-json' | 'copilot-jsonl' | 'opencode-json';
+export type ProgressFormat = 'claude-stream-json' | 'claude-json' | 'copilot-jsonl' | 'opencode-json';
 
 /**
  * What a headless step is doing right now, normalized across runners.
@@ -270,9 +270,10 @@ export type StepProgress =
   | { kind: 'tool'; tool: string; target?: string }
   /**
    * Counters for the summary. Every field is optional because the runners
-   * report different things: claude gives turns and a dollar cost, copilot
-   * gives turns and `premiumRequests` — it has no dollar figure to give, and
-   * we do not invent one. Elapsed time is deliberately absent: core measures
+   * report different things: claude gives turns, a dollar cost and its token
+   * counts (overall and per model), copilot gives turns and
+   * `premiumRequests` — it has no dollar figure to give, and we do not
+   * invent one. Elapsed time is deliberately absent: core measures
    * it, so the timer works even for a runner that reports nothing at all.
    *
    * Contract: a `usage` report is the running total *for this spawn so far*,
@@ -280,7 +281,29 @@ export type StepProgress =
    * (their own `result`/turn-end events are cumulative); opencode's parser
    * keeps its own running totals across `step_finish` events to match.
    */
-  | { kind: 'usage'; turns?: number; costUsd?: number; premiumRequests?: number };
+  | ({ kind: 'usage' } & UsageReport);
+
+/** One model's share of a claude spawn's spend, from its `result`'s `modelUsage`. */
+export interface ModelUsage {
+  inputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+}
+
+/** What a `usage` report carries, and what a step's summary folds from it. */
+export interface UsageReport {
+  turns?: number;
+  costUsd?: number;
+  premiumRequests?: number;
+  inputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  outputTokens?: number;
+  /** Keyed by model id; replaced whole, like every counter, by a newer report. */
+  modelUsage?: Record<string, ModelUsage>;
+}
 
 /**
  * Where we are inside a loop, when we are inside one. `parent` is the frame

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Token usage for Claude steps
+
+- A headless Claude step now records its input, cache-read, cache-write and output tokens, and
+  the same per model, beside its turns and cost in `run.json`. Step pills, stage rollups, the
+  CLI and `run.log` show them as one `N tokens` figure. An interactive Claude step's artifact
+  harvest now reports its cost and tokens too, so those steps no longer show no spend at all.
+  Copilot and opencode steps, and runs recorded before this, look as they did.
+
 ### Security policy
 
 - A new `SECURITY.md` says which versions get security fixes (the latest release only, while

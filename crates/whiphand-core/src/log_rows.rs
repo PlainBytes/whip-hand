@@ -122,7 +122,32 @@ pub fn progress_action_text(progress: &JsObject) -> String {
     }
 }
 
-const USAGE_KEYS: [&str; 3] = ["turns", "costUsd", "premiumRequests"];
+/// The token counters a claude `usage` report carries, all four optional.
+pub const TOKEN_KEYS: [&str; 4] = [
+    "inputTokens",
+    "cacheReadTokens",
+    "cacheWriteTokens",
+    "outputTokens",
+];
+
+const USAGE_KEYS: [&str; 8] = [
+    "turns",
+    "costUsd",
+    "premiumRequests",
+    TOKEN_KEYS[0],
+    TOKEN_KEYS[1],
+    TOKEN_KEYS[2],
+    TOKEN_KEYS[3],
+    "modelUsage",
+];
+
+/// Every token the report counts, cached or not; None when it counts none.
+pub fn total_tokens(usage: &JsObject) -> Option<f64> {
+    TOKEN_KEYS
+        .iter()
+        .filter_map(|k| usage.prop(k).as_f64())
+        .reduce(|a, b| a + b)
+}
 
 /// `{ ...base }` with every counter `usage` reported laid over it: a report
 /// is a running total, so a present field replaces and an absent one leaves
@@ -148,6 +173,9 @@ pub fn usage_parts(usage: &JsObject, format_cost: impl Fn(&JsValue) -> String) -
     let cost = usage.prop("costUsd");
     if !cost.is_undefined() {
         parts.push(format_cost(cost));
+    }
+    if let Some(tokens) = total_tokens(usage) {
+        parts.push(format!("{} tokens", s(&JsValue::Num(tokens))));
     }
     let premium = usage.prop("premiumRequests");
     if !premium.is_undefined() {
@@ -619,6 +647,27 @@ mod tests {
             r.text,
             "spawn claude (headless), 2 arg(s), prompt 2 KB, env: {TOKEN=<redacted>} [main]"
         );
+    }
+
+    #[test]
+    fn usage_folds_and_shows_tokens_only_when_reported() {
+        let base = obj! { "turns" => 2u32, "costUsd" => 0.5, "lastAction" => "Read a" };
+        let report = obj! {
+            "kind" => "usage", "turns" => 3u32, "inputTokens" => 2u32, "cacheReadTokens" => 9444u32,
+            "cacheWriteTokens" => 21154u32, "outputTokens" => 4u32,
+            "modelUsage" => obj! { "m" => obj! { "inputTokens" => 2u32 } },
+        };
+        let merged = merge_usage(&base, &report);
+        assert_eq!(
+            crate::jsval::stringify_compact(&merged.clone().into()),
+            r#"{"turns":3,"costUsd":0.5,"lastAction":"Read a","inputTokens":2,"cacheReadTokens":9444,"cacheWriteTokens":21154,"outputTokens":4,"modelUsage":{"m":{"inputTokens":2}}}"#
+        );
+        let parts = |u: &JsObject| usage_parts(u, |usd| format!("${}", s(usd))).join(", ");
+        assert_eq!(parts(&merged), "3 turns, $0.5, 30604 tokens");
+        // A report without tokens renders exactly as it always has.
+        assert_eq!(parts(&base), "2 turns, $0.5");
+        let ev = obj! { "type" => "step:progress", "stepId" => "a", "progress" => report };
+        assert_eq!(summarize_event(&ev).unwrap().text, "3 turns, 30604 tokens");
     }
 
     #[test]

@@ -177,6 +177,16 @@ runner changing its output must degrade what the UI shows rather than take a run
 `parity/fixtures/progress/` holds a recorded run per runner, which is what turns that
 drift into a failing test instead of a silently blank panel.
 
+A `usage` report is that spawn's running total. claude's comes from its closing `result`
+event: `turns` and `costUsd`, plus the token counts from its `usage` (`inputTokens`,
+`cacheReadTokens`, `cacheWriteTokens` for `cache_creation_input_tokens`, `outputTokens`) and
+the same per model from its `modelUsage`, under `modelUsage[<model>]` with `costUsd` beside
+them. They fold into the step's manifest `progress` like the cost does, a stage's rollup sums
+them as `N tokens` (all four counts together), and a count that is missing, negative,
+fractional or not a number is left out rather than failing anything. Copilot and opencode
+report no tokens, and older runs have none, so those summaries read as they always did.
+A claude `result` with `is_error` also hands its `result` text back as the failure reason.
+
 The normalized reports ride the `WhiphandEvent` stream as `step:progress`, so the CLI and the
 desktop render from one source. `RunJournal` treats them as its one **ephemeral** event
 class: their counters and last action fold into the in-memory manifest, but they are
@@ -231,6 +241,16 @@ headlessly, after the human has left:
    claude -p --resume <uuid> --model opus \
      "Write the plan we just agreed on to <output-path>. Output only the plan."
    ```
+   The real claude harvest also passes `--output-format json`: the artifact arrives
+   through the Write tool, so stdout is free to carry the one `result` event, which is
+   parsed as `claude-json` progress and records the harvest's cost and tokens on the
+   step. An interactive session reports no spend of its own, so the harvest's is the step's.
+   Its `result` text (the reply, such as why it could not write the file) is logged as
+   stdout, since a `json` run has no assistant events to show it otherwise, and a missing or
+   empty artifact's failure quotes it, flattened to one line and cut at 300 characters, so
+   every surface (the CLI, which echoes no structured stdout, included) shows why. Any
+   stdout line that is not JSON is logged as it is, for every structured format; a blank
+   one is skipped.
 5. `whiphand` asserts the artifact file exists and is non-empty. If not, the step fails loudly —
    it does not silently pass an empty artifact downstream.
 

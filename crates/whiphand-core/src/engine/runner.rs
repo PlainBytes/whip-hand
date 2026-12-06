@@ -33,7 +33,10 @@ use crate::engine::frames::{execution_fields, frame_identity, identity_key, loop
 use crate::engine::frontend::Frontend;
 use crate::engine::guidance::headless_prompt;
 use crate::engine::manual::{ManualExtras, build_manual_request, note_artifact, review_artifact};
-use crate::engine::progress::{ProgressParser, progress_error_message, stderr_error_message};
+use crate::engine::progress::{
+    ProgressParser, parse_json_record, progress_error_message, progress_reply_text,
+    stderr_error_message,
+};
 use crate::engine::restrictions;
 use crate::engine::resume::{DoneExecution, ResumePlan, stage_budget_key};
 use crate::engine::spec::{self, redact_spawn_event, write_spec_files};
@@ -50,7 +53,7 @@ use crate::engine::worktree::{
     self, Preflight, WorktreeRecord, WorktreeRequest, record_to_event, record_to_js,
 };
 use crate::event_paths::event_paths_to_workspace;
-use crate::js::Record;
+use crate::js::{Record, is_blank};
 use crate::jsval::{JsObject, JsValue, ObjExt};
 use crate::node_path;
 use crate::obj;
@@ -1179,6 +1182,7 @@ impl<F: Frontend> Run<'_, F> {
         step: &Step,
         before: Option<TreeBefore>,
         verdict_override: Option<&'static str>,
+        harvest_reply: Option<&str>,
     ) -> Result<Outcome, String> {
         let id = step.id();
         if let Some(before) = before {
@@ -1255,7 +1259,7 @@ impl<F: Frontend> Run<'_, F> {
                 self.emit(obj! {
                     "type" => "step:artifact-missing", "stepId" => id, "path" => path.as_str(), "reason" => e.reason,
                 });
-                return Ok(self.fail(&e.message, Some(id)));
+                return Ok(self.fail(&with_reply(e.message, harvest_reply), Some(id)));
             }
             let mut event =
                 obj! { "type" => "step:artifact", "stepId" => id, "path" => path.as_str() };
@@ -1396,21 +1400,34 @@ impl<F: Frontend> Run<'_, F> {
         &'s self,
         step_id: &'s str,
         spec: &JsObject,
-        last_error: &'s RefCell<Option<String>>,
+        notes: &'s SpawnNotes,
     ) -> crate::process::launch::LineSink<'s> {
         let format = spec::progress_format(spec);
         let mut parser = format.map(ProgressParser::new);
         Box::new(move |line: &str, stream: ChildStream| {
+            if format.is_some() && stream == ChildStream::Stdout && is_blank(line) {
+                return;
+            }
+            // Only JSON is the runner's structure: any other stdout line is
+            // plain output and logged as such, never dropped.
             if let (Some(p), Some(fmt)) = (parser.as_mut(), format)
                 && stream == ChildStream::Stdout
+                && parse_json_record(line).is_some()
             {
+                // A claude `result` can be several things at once: the spawn's
+                // usage, and either the reason it failed or what it replied.
                 if let Some(progress) = p.parse(line) {
                     self.emit(obj! { "type" => "step:progress", "stepId" => step_id, "progress" => progress });
-                    return;
                 }
                 if let Some(error) = progress_error_message(fmt, line) {
-                    *last_error.borrow_mut() = Some(error.clone());
+                    *notes.error.borrow_mut() = Some(error.clone());
                     self.emit(obj! { "type" => "step:log", "stepId" => step_id, "stream" => "stderr", "line" => error });
+                }
+                if let Some(reply) = progress_reply_text(fmt, line) {
+                    for l in reply.lines() {
+                        self.emit(obj! { "type" => "step:log", "stepId" => step_id, "stream" => "stdout", "line" => l });
+                    }
+                    *notes.reply.borrow_mut() = Some(reply);
                 }
                 return;
             }
@@ -1418,7 +1435,7 @@ impl<F: Frontend> Run<'_, F> {
                 "stdout"
             } else {
                 if let Some(error) = format.and_then(|fmt| stderr_error_message(fmt, line)) {
-                    *last_error.borrow_mut() = Some(error);
+                    *notes.error.borrow_mut() = Some(error);
                 }
                 "stderr"
             };
@@ -1435,7 +1452,7 @@ impl<F: Frontend> Run<'_, F> {
         step_id: &str,
         timeout: Option<Duration>,
         artifact: Option<&str>,
-        last_error: &RefCell<Option<String>>,
+        notes: &SpawnNotes,
     ) -> Result<(i32, bool, bool), String> {
         let token = self.signal.child_token();
         let watch = if spec::completes_when_artifact_written(spec) {
@@ -1444,7 +1461,7 @@ impl<F: Frontend> Run<'_, F> {
             None
         };
         let before = watch.as_deref().and_then(stat_of);
-        let sink = self.line_sink(step_id, spec, last_error);
+        let sink = self.line_sink(step_id, spec, notes);
         let fut = self
             .frontend
             .spawn_headless(spec, token.clone(), Some(sink));
@@ -1646,6 +1663,8 @@ impl<F: Frontend> Run<'_, F> {
             return Ok(self.fail(&f, Some(&step.id)));
         }
 
+        // What the harvest said back, for a failure it does not explain itself.
+        let mut harvest_reply = None;
         if step.mode == StepMode::Interactive {
             let main = match self.prepare_interactive(adapter, &eff)? {
                 Ok(spec) => spec,
@@ -1688,14 +1707,14 @@ impl<F: Frontend> Run<'_, F> {
             }
             self.emit(obj! { "type" => "step:spawn", "stepId" => step.id.as_str(), "spec" => h_spec.clone(), "phase" => "harvest" });
             let timeout_ms = step.harvest_timeout_ms.unwrap_or(300_000);
-            let last_error = RefCell::new(None);
+            let notes = SpawnNotes::default();
             let (exit, timed_out, completed) = self
                 .spawn_with(
                     &h_spec,
                     &step.id,
                     Some(Duration::from_millis(timeout_ms)),
                     Some(&artifact),
-                    &last_error,
+                    &notes,
                 )
                 .await?;
             if !completed && timed_out {
@@ -1715,17 +1734,18 @@ impl<F: Frontend> Run<'_, F> {
             });
             if !completed && exit != 0 {
                 let base = format!("harvest for step '{}' exited with code {exit}", step.id);
-                return Ok(self.fail(&with_last_error(base, &last_error), Some(&step.id)));
+                return Ok(self.fail(&with_last_error(base, &notes.error), Some(&step.id)));
             }
+            harvest_reply = notes.reply.into_inner();
         } else {
             let spec = adapter.headless(&eff, &self.ctx())?;
             if let Some(failed) = self.write_files_or_fail(&spec, &step.id) {
                 return Ok(failed);
             }
             self.emit(obj! { "type" => "step:spawn", "stepId" => step.id.as_str(), "spec" => spec.clone(), "phase" => "main" });
-            let last_error = RefCell::new(None);
+            let notes = SpawnNotes::default();
             let (exit, _, completed) = self
-                .spawn_with(&spec, &step.id, None, Some(&artifact), &last_error)
+                .spawn_with(&spec, &step.id, None, Some(&artifact), &notes)
                 .await?;
             if self.aborted() {
                 return Ok(self.cancelled());
@@ -1735,13 +1755,14 @@ impl<F: Frontend> Run<'_, F> {
             });
             if !completed && exit != 0 {
                 let base = format!("step '{}' exited with code {exit}", step.id);
-                return Ok(self.fail(&with_last_error(base, &last_error), Some(&step.id)));
+                return Ok(self.fail(&with_last_error(base, &notes.error), Some(&step.id)));
             }
         }
         if let Some(moved) = self.check_head(step, head).await {
             return Ok(self.fail(&moved, Some(&step.id)));
         }
-        self.finish_step(&as_step, before, None).await
+        self.finish_step(&as_step, before, None, harvest_reply.as_deref())
+            .await
     }
 
     async fn record_capture(&self, adapter: Adapter, step: &AgentStep) -> Option<String> {
@@ -1794,14 +1815,14 @@ impl<F: Frontend> Run<'_, F> {
         }
         self.emit(obj! { "type" => "step:spawn", "stepId" => step.id.as_str(), "spec" => spec.clone(), "phase" => "main" });
         let spec = command::spawned(step, spec);
-        let last_error = RefCell::new(None);
+        let notes = SpawnNotes::default();
         let (exit, timed_out, _) = self
             .spawn_with(
                 &spec,
                 &step.id,
                 step.timeout_ms.map(Duration::from_millis),
                 None,
-                &last_error,
+                &notes,
             )
             .await?;
         let timed_out = timed_out && !self.aborted();
@@ -1841,7 +1862,7 @@ impl<F: Frontend> Run<'_, F> {
                 Some(&step.id),
             ));
         }
-        self.finish_step(&as_step, before, Some(v)).await
+        self.finish_step(&as_step, before, Some(v), None).await
     }
 
     async fn manual_extras(&self, frame: Option<&Frame>) -> ManualExtras {
@@ -1956,8 +1977,13 @@ impl<F: Frontend> Run<'_, F> {
         } else {
             Step::Manual(step.clone())
         };
-        self.finish_step(&kind_step, None, Some(verdict_from_choice(&answer.choice)))
-            .await
+        self.finish_step(
+            &kind_step,
+            None,
+            Some(verdict_from_choice(&answer.choice)),
+            None,
+        )
+        .await
     }
 
     fn execute_step<'s>(&'s self, step: &'s Step, frame: Option<Frame>) -> Step2<'s> {
@@ -2547,6 +2573,35 @@ impl<F: Frontend> Run<'_, F> {
         }
         Ok(None)
     }
+}
+
+/// What a headless spawn's output said about how it went, kept for the
+/// failure message: the reason it gave for failing, and (a harvest only) its
+/// reply.
+#[derive(Default)]
+struct SpawnNotes {
+    error: RefCell<Option<String>>,
+    reply: RefCell<Option<String>>,
+}
+
+/// How much of a harvest's reply a failure message quotes.
+const REPLY_MAX_CHARS: usize = 300;
+
+/// `message`, then the harvest's reply on one line and cut to a readable
+/// length: why it wrote no artifact is usually in what it said.
+fn with_reply(message: String, reply: Option<&str>) -> String {
+    let Some(reply) = reply else { return message };
+    let flat = reply.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.is_empty() {
+        return message;
+    }
+    let quoted = if flat.chars().count() > REPLY_MAX_CHARS {
+        let cut: String = flat.chars().take(REPLY_MAX_CHARS - 1).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        flat
+    };
+    format!("{message} (the harvest replied: {quoted})")
 }
 
 fn with_last_error(message: String, last: &RefCell<Option<String>>) -> String {

@@ -65,6 +65,17 @@ fn int(rule: IntRule) -> S {
     S::Int(rule)
 }
 
+/// One model's share of a claude step's spend (`progress.modelUsage[model]`).
+fn model_usage_schema() -> S {
+    S::Obj(vec![
+        opt("inputTokens", S::Num),
+        opt("cacheReadTokens", S::Num),
+        opt("cacheWriteTokens", S::Num),
+        opt("outputTokens", S::Num),
+        opt("costUsd", S::Num),
+    ])
+}
+
 fn step_schema() -> S {
     S::Obj(vec![
         req("id", str1()),
@@ -118,6 +129,11 @@ fn step_schema() -> S {
                 opt("costUsd", S::Num),
                 opt("premiumRequests", S::Num),
                 opt("lastAction", str0()),
+                opt("inputTokens", S::Num),
+                opt("cacheReadTokens", S::Num),
+                opt("cacheWriteTokens", S::Num),
+                opt("outputTokens", S::Num),
+                opt("modelUsage", S::Rec(Box::new(model_usage_schema()))),
             ]),
         ),
         opt("total", int(IntRule::NonNegative)),
@@ -311,6 +327,33 @@ mod tests {
             stringify_compact(&m.into()),
             r#"{"version":1,"runId":"r","workflow":"wf","workdir":"/w","dryRun":false,"startedAt":"s","updatedAt":"u","status":"failed","inputs":{"b":"1","a":"2"},"sessionIds":{},"steps":[{"id":"a","kind":"agent","status":"done"}]}"#
         );
+    }
+
+    #[test]
+    fn progress_keeps_its_tokens_and_old_progress_is_unchanged() {
+        let with = |progress: &str| {
+            format!(
+                r#"{{"version":5,"runId":"r","workflow":"w","workdir":"/w","dryRun":false,"startedAt":"s","updatedAt":"u","status":"succeeded","inputs":{{}},"sessionIds":{{}},"steps":[{{"id":"a","status":"done","progress":{progress}}}]}}"#
+            )
+        };
+        let progress_of = |json: &str| {
+            let m = parse_manifest(&parse(json).unwrap()).expect(json);
+            stringify_compact(m.prop("steps").as_arr().unwrap()[0].get("progress"))
+        };
+        let old = r#"{"turns":3,"costUsd":0.0358,"lastAction":"Write x"}"#;
+        assert_eq!(progress_of(&with(old)), old);
+        let tokens = r#"{"turns":1,"costUsd":0.0043,"lastAction":"Write x","inputTokens":2,"cacheReadTokens":9444,"cacheWriteTokens":21154,"outputTokens":4,"modelUsage":{"claude-haiku-4-5":{"inputTokens":2,"cacheReadTokens":9444,"cacheWriteTokens":21154,"outputTokens":4,"costUsd":0.0043}}}"#;
+        assert_eq!(progress_of(&with(tokens)), tokens);
+        for bad in [
+            r#"{"inputTokens":"2"}"#,
+            r#"{"modelUsage":{"m":{"outputTokens":"4"}}}"#,
+            r#"{"modelUsage":[]}"#,
+        ] {
+            assert!(
+                parse_manifest(&parse(&with(bad)).unwrap()).is_none(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

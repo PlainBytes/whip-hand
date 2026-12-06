@@ -582,6 +582,37 @@ steps:
 into that step's prompt context. Artifacts land under `<data dir>/runs/<run-id>/<output>` as
 plain markdown — diffable and committable, not an opaque log.
 
+### Context packs (`context:`)
+
+A reviewer or follow-up agent that gets its inputs only as paths spends its first turns
+rereading them, plus the diff and the test log, at full context each turn. `context:` names
+what the engine should pack into the prompt up front instead:
+
+```yaml
+context:            # workflow level: the default for every agent step
+  inputs: inline    # inline | paths (paths = the plain path list)
+  diff: true        # true | false | { max_kb: <positive int> }
+  tests: tail       # tail | full | none
+steps:
+  - id: review
+    context: none   # this step gets no pack
+  - id: fix
+    context: { inputs: inline, diff: { max_kb: 64 } }
+```
+
+It is valid at the workflow root and on `agent` steps only (elsewhere it is the usual
+misplaced-field error). A step's `context` **replaces** the workflow default wholesale, as
+`mcp:` and `plugins:` do; `context: none` turns it off. Within a mapping an absent key takes
+its default, `inputs: paths`, `diff: false`, `tests: none`, so a mapping turns on only what it
+names, and no `context:` anywhere is exactly the prompt without it. An interactive step may set
+only `inputs`: `diff` or `tests` on its own `context` is a validation error, and a workflow
+default's `diff` and `tests` are dropped for it, since the human session shows the work
+anyway. `effective_context` in `types.rs` is the single place that resolves a step's pack.
+
+**Not yet applied.** The field is parsed, validated and kept in the run's snapshot, but the
+engine does not build the pack yet: every agent prompt is still the path list described above.
+The pack itself arrives in a later change.
+
 ### Verdicts
 
 `verdict: true` means **this step produces a pass/fail signal instead of failing the run**.

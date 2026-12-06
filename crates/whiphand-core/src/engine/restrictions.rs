@@ -655,6 +655,7 @@ mod tests {
             worktree: None,
             mcp: None,
             plugins: None,
+            context: None,
             steps: Vec::new(),
         }
     }

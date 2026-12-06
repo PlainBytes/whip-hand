@@ -120,6 +120,7 @@ fn agent_step(raw: &Value) -> AgentStep {
         harvest_timeout_ms: None,
         mcp: None,
         plugins: None,
+        context: None,
     }
 }
 

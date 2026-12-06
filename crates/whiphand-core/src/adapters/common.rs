@@ -142,6 +142,7 @@ pub(crate) mod test_support {
             harvest_timeout_ms: None,
             mcp: None,
             plugins: None,
+            context: None,
         }
     }
 

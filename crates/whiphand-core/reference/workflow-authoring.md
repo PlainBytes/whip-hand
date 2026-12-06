@@ -17,6 +17,7 @@ Every `yaml` block below is a complete, valid workflow unless its first line is 
 | `worktree` | no | `true`, `false`, or `{ base, branch, sync }` (below). |
 | `mcp` | no | Workflow-default MCP policy, plus server definitions (below). |
 | `plugins` | no | Workflow-default plugin policy (below). |
+| `context` | no | Workflow-default context pack of agent steps (below). |
 | `steps` | yes | Non-empty list of steps. |
 
 No other key is allowed at the root: `enabled:` or any step field there fails with
@@ -98,6 +99,7 @@ Runs an LLM CLI.
 | `harvest_timeout_ms` | no | Positive integer; how long an interactive step's harvest spawn may take. Default 300000. |
 | `mcp` | no | `{ allow: [...] }` or `{ deny: [...] }`; replaces the workflow `mcp` policy for this step. No `servers` here. |
 | `plugins` | no | `{ allow: [...] }` or `{ deny: [...] }`; replaces the workflow `plugins` policy. |
+| `context` | no | `none` or `{ inputs, diff, tests }`; replaces the workflow `context` (see "Context packs"). |
 | `inputs`, `verdict`, `enabled` | no | As above. |
 
 Tell an implementing agent to leave its work **uncommitted** when a later step reviews or
@@ -275,6 +277,26 @@ plugins:
 optional `args`, `env`) or remote (`type`: `http` or `sse`, `url`, optional `headers`); no
 other keys. Server names follow the input-name rule. A defined server is on only when
 a resolved `allow` names it. Write credentials as `${NAME}` references, never literal values.
+
+## Context packs
+
+**Not yet applied:** `context:` is validated and kept, but every agent prompt still lists its
+inputs as paths; the pack arrives in a later version. `context:` (workflow root or agent step)
+names what to put in the prompt up front:
+
+```yaml
+# fragment
+context:
+  inputs: inline   # `inline`: the input artifacts' contents; `paths` (default): their paths
+  diff: true       # the working-tree diff; `false` (default), or `{ max_kb: 64 }` to cap it
+  tests: tail      # test log among the inputs: `tail`, `full` or `none` (default)
+```
+
+`max_kb` is a positive integer. A step's `context` replaces the workflow's wholesale;
+`context: none` turns it off. Only `inputs`, `diff`, `tests` are allowed. An absent
+key takes its default, so a mapping turns on only what it names. On an interactive step only
+`inputs` is allowed (a workflow default's `diff`/`tests` are dropped there). Absent
+everywhere = today's prompt.
 
 ## Worked examples
 

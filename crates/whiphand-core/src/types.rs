@@ -133,6 +133,10 @@ pub struct AgentStep {
     /// Which plugins this step may use; replaces the workflow default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugins: Option<PluginSettings>,
+    /// What this step's context pack holds; replaces the workflow default. Read it
+    /// through [`effective_context`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextSetting>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -316,7 +320,120 @@ pub struct Workflow {
     pub mcp: Option<McpSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugins: Option<PluginSettings>,
+    /// The default context pack of every agent step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextSetting>,
     pub steps: Vec<Step>,
+}
+
+/// A `context:` key, at workflow level or on an agent step: what the engine packs into
+/// the agent's prompt so it need not rediscover it. `None` (`context: none`) stays
+/// distinct from absent: on a step it turns a workflow default off.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextSetting {
+    None,
+    /// A mapping. An absent key means its default (see [`EffectiveContext`]), so a
+    /// mapping turns on only what it names; absent stays distinct for round trips.
+    Pack {
+        inputs: Option<ContextInputs>,
+        diff: Option<ContextDiff>,
+        tests: Option<ContextTests>,
+    },
+}
+
+/// How the step's `inputs:` artifacts reach it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextInputs {
+    /// Their contents, in the prompt.
+    Inline,
+    /// Their paths only: the prompt every step gets without `context:`.
+    Paths,
+}
+
+impl ContextInputs {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ContextInputs::Inline => "inline",
+            ContextInputs::Paths => "paths",
+        }
+    }
+}
+
+/// Whether the working tree's diff against HEAD goes in the prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextDiff {
+    /// `diff: false`.
+    Off,
+    /// `diff: true` (`max_kb: None`, the engine's own cap) or `diff: { max_kb: n }`.
+    On { max_kb: Option<u64> },
+}
+
+/// How much of a test log among the step's inputs goes in the prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ContextTests {
+    Tail,
+    Full,
+    None,
+}
+
+impl ContextTests {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ContextTests::Tail => "tail",
+            ContextTests::Full => "full",
+            ContextTests::None => "none",
+        }
+    }
+}
+
+/// One agent step's context pack, with every default applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectiveContext {
+    /// Default `Paths`.
+    pub inputs: ContextInputs,
+    /// Default `Off`; always `Off` on an interactive step.
+    pub diff: ContextDiff,
+    /// Default `None`; always `None` on an interactive step.
+    pub tests: ContextTests,
+}
+
+impl EffectiveContext {
+    /// Everything at its default: the prompt a step gets without `context:`.
+    const NOTHING: EffectiveContext = EffectiveContext {
+        inputs: ContextInputs::Paths,
+        diff: ContextDiff::Off,
+        tests: ContextTests::None,
+    };
+}
+
+/// The context pack `step` gets: its own `context:` when it has one (it replaces the
+/// workflow's wholesale, never merges key by key), else the workflow's. `None` when
+/// there is nothing to pack: no `context:` anywhere, `context: none`, or a mapping that
+/// leaves every key at its default — the step's prompt is then exactly as without it.
+///
+/// An interactive step never gets the diff or a test log: validation refuses `diff` and
+/// `tests` on its own `context:`, and here they are dropped from a workflow default.
+pub fn effective_context(workflow: &Workflow, step: &AgentStep) -> Option<EffectiveContext> {
+    let setting = step.context.as_ref().or(workflow.context.as_ref())?;
+    let ContextSetting::Pack {
+        inputs,
+        diff,
+        tests,
+    } = setting
+    else {
+        return None;
+    };
+    let headless = step.mode == StepMode::Headless;
+    let resolved = EffectiveContext {
+        inputs: inputs.unwrap_or(ContextInputs::Paths),
+        diff: diff.filter(|_| headless).unwrap_or(ContextDiff::Off),
+        tests: tests.filter(|_| headless).unwrap_or(ContextTests::None),
+    };
+    (resolved != EffectiveContext::NOTHING).then_some(resolved)
 }
 
 /// The workflow's `worktree:` key. `Disabled` (`worktree: false`) stays distinct from

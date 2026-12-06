@@ -113,6 +113,28 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         v,
         plugin_settings
     ));
+    let context = field!(cx, m, "context", |cx, v| zod::optional(
+        cx,
+        v,
+        context_setting
+    ));
+    if mode == Some(StepMode::Interactive)
+        && let Some(Some(ContextSetting::Pack { diff, tests, .. })) = &context
+    {
+        for (key, set) in [("diff", diff.is_some()), ("tests", tests.is_some())] {
+            if set {
+                cx.key("context", |cx| {
+                    cx.key(key, |cx| {
+                        cx.push(
+                            Code::Custom,
+                            "can't be set on an interactive step (only inputs applies there)",
+                            true,
+                        )
+                    })
+                });
+            }
+        }
+    }
     Some(Step::Agent(AgentStep {
         id: b.id?,
         inputs: b.inputs?,
@@ -130,6 +152,7 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         harvest_timeout_ms: harvest_timeout_ms?,
         mcp: mcp?,
         plugins: plugins?,
+        context: context?,
     }))
 }
 
@@ -546,6 +569,82 @@ fn mcp_server_def(cx: &mut Ctx, v: Option<&Raw>) -> Option<McpServerDef> {
     }
 }
 
+/// `context:` — `none`, or a map of only `inputs`, `diff` and `tests`.
+fn context_setting(cx: &mut Ctx, v: Option<&Raw>) -> Option<ContextSetting> {
+    match v {
+        Some(Raw::Str(s)) if s == "none" => Some(ContextSetting::None),
+        Some(Raw::Map(m)) => {
+            let keys_ok = only_keys(cx, m, &["inputs", "diff", "tests"]);
+            let inputs = field!(cx, m, "inputs", |cx, v| zod::optional(cx, v, |cx, v| {
+                zod::enumeration(
+                    cx,
+                    v,
+                    &[
+                        ("inline", ContextInputs::Inline),
+                        ("paths", ContextInputs::Paths),
+                    ],
+                )
+            }));
+            let diff = field!(cx, m, "diff", |cx, v| zod::optional(cx, v, context_diff));
+            let tests = field!(cx, m, "tests", |cx, v| zod::optional(cx, v, |cx, v| {
+                zod::enumeration(
+                    cx,
+                    v,
+                    &[
+                        ("tail", ContextTests::Tail),
+                        ("full", ContextTests::Full),
+                        ("none", ContextTests::None),
+                    ],
+                )
+            }));
+            if !keys_ok {
+                return None;
+            }
+            Some(ContextSetting::Pack {
+                inputs: inputs?,
+                diff: diff?,
+                tests: tests?,
+            })
+        }
+        _ => {
+            let received = v.map_or("undefined", Raw::zod_type_name);
+            cx.push(
+                Code::InvalidType,
+                format!("Invalid input: expected 'none' or object, received {received}"),
+                false,
+            );
+            None
+        }
+    }
+}
+
+/// `context.diff:` — `true`, `false`, or `{ max_kb: <positive int> }`.
+fn context_diff(cx: &mut Ctx, v: Option<&Raw>) -> Option<ContextDiff> {
+    match v {
+        Some(Raw::Bool(true)) => Some(ContextDiff::On { max_kb: None }),
+        Some(Raw::Bool(false)) => Some(ContextDiff::Off),
+        Some(Raw::Map(m)) => {
+            let keys_ok = only_keys(cx, m, &["max_kb"]);
+            let max_kb = field!(cx, m, "max_kb", |cx, v| zod::uint(cx, v, Bound::Positive));
+            if !keys_ok {
+                return None;
+            }
+            Some(ContextDiff::On {
+                max_kb: Some(max_kb?),
+            })
+        }
+        _ => {
+            let received = v.map_or("undefined", Raw::zod_type_name);
+            cx.push(
+                Code::InvalidType,
+                format!("Invalid input: expected boolean or object, received {received}"),
+                false,
+            );
+            None
+        }
+    }
+}
+
 /// `workflowSchema`.
 pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
     let m = zod::object(cx, v)?;
@@ -572,6 +671,11 @@ pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
         v,
         plugin_settings
     ));
+    let context = field!(cx, m, "context", |cx, v| zod::optional(
+        cx,
+        v,
+        context_setting
+    ));
     let steps = field!(cx, m, "steps", |cx, v| zod::array(cx, v, true, step));
     Some(Workflow {
         name: name?,
@@ -581,6 +685,7 @@ pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
         worktree: worktree?,
         mcp: mcp?,
         plugins: plugins?,
+        context: context?,
         steps: steps?,
     })
 }

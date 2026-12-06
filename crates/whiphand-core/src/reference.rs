@@ -110,6 +110,7 @@ mod tests {
             "worktree",
             "mcp",
             "plugins",
+            "context",
             "steps",
             // workflow inputs
             "required",
@@ -164,6 +165,10 @@ mod tests {
             "type",
             "url",
             "headers",
+            // context
+            "diff",
+            "tests",
+            "max_kb",
         ];
         let values = [
             "agent",
@@ -186,6 +191,11 @@ mod tests {
             "report",
             "http",
             "sse",
+            "none",
+            "inline",
+            "paths",
+            "tail",
+            "full",
         ];
         for word in fields.iter().chain(values.iter()) {
             assert!(

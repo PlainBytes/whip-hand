@@ -547,6 +547,7 @@ mod tests {
             worktree,
             mcp: None,
             plugins: None,
+            context: None,
             steps: vec![],
         }
     }

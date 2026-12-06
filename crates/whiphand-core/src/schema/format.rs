@@ -66,7 +66,8 @@ fn field_label(key: Option<&PathSeg>) -> String {
     label.to_string()
 }
 
-/// The dotted address inside an `mcp:` or `plugins:` block, and the phrase for the issue.
+/// The dotted address inside an `mcp:`, `plugins:` or `context:` block, and the phrase
+/// for the issue.
 /// A bad server name is addressed to `servers` and says what was wrong with the name.
 fn restriction_address(issue: &Issue, rest: &[PathSeg], raw: &Raw) -> (String, String) {
     if let Code::InvalidKey { nested } = &issue.code {
@@ -91,7 +92,10 @@ fn restriction_address(issue: &Issue, rest: &[PathSeg], raw: &Raw) -> (String, S
 }
 
 fn is_restriction_key(seg: Option<&PathSeg>) -> bool {
-    matches!(seg.and_then(PathSeg::as_key), Some("mcp" | "plugins"))
+    matches!(
+        seg.and_then(PathSeg::as_key),
+        Some("mcp" | "plugins" | "context")
+    )
 }
 
 /// 1-based, depth-first ordinal per step path — the editor's card numbering.
@@ -285,7 +289,7 @@ fn classify_issue(
         };
     }
 
-    // The workflow's `mcp:` or `plugins:` block, or something inside it.
+    // The workflow's `mcp:`, `plugins:` or `context:` block, or something inside it.
     if is_restriction_key(path.first()) {
         let (label, phrase) = restriction_address(issue, path, raw);
         let sep = if phrase.starts_with(':') { "" } else { " " };

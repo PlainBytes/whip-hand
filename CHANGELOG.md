@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### `context:` for agent steps (not yet applied)
+
+- Workflows accept a `context:` key, at the root as the default for every agent step and on
+  an agent step, naming what a later version will pack into the agent's prompt: `inputs:
+  inline | paths`, `diff: true | false | { max_kb: n }` and `tests: tail | full | none`, or
+  `context: none` for no pack. A step's `context` replaces the workflow's wholesale, and a key
+  left out takes its default (`paths`, `false`, `none`), so a mapping turns on only what it
+  names. `whiphand validate` and the editor refuse unknown keys, bad values, `context` on any
+  step that is not an agent step, and `diff` or `tests` on an interactive step.
+- Nothing uses it yet: every agent prompt is as before, with or without `context:`.
+
 ### Token usage for Claude steps
 
 - A headless Claude step now records its input, cache-read, cache-write and output tokens, and

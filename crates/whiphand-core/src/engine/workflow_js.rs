@@ -6,8 +6,9 @@
 
 use crate::jsval::{JsObject, JsValue, ObjExt};
 use crate::types::{
-    AgentStep, Capture, CommandStep, ManualDefault, ManualStep, McpServerDef, McpSettings,
-    OnFindings, PluginSettings, Restriction, Step, Workflow, WorktreeSetting,
+    AgentStep, Capture, CommandStep, ContextDiff, ContextSetting, ManualDefault, ManualStep,
+    McpServerDef, McpSettings, OnFindings, PluginSettings, Restriction, Step, Workflow,
+    WorktreeSetting,
 };
 
 fn strings(v: &[String]) -> JsValue {
@@ -69,7 +70,40 @@ fn agent(s: &AgentStep) -> JsObject {
     if let Some(p) = &s.plugins {
         o.set("plugins", plugins_to_js(p));
     }
+    if let Some(c) = &s.context {
+        o.set("context", context_to_js(c));
+    }
     o
+}
+
+/// `context:` as written: `none`, or the mapping with only the keys it had.
+fn context_to_js(c: &ContextSetting) -> JsValue {
+    let ContextSetting::Pack {
+        inputs,
+        diff,
+        tests,
+    } = c
+    else {
+        return JsValue::from("none");
+    };
+    let mut o = JsObject::new();
+    opt(&mut o, "inputs", inputs.map(|i| i.as_str()));
+    if let Some(d) = diff {
+        o.set(
+            "diff",
+            match d {
+                ContextDiff::Off => JsValue::from(false),
+                ContextDiff::On { max_kb: None } => JsValue::from(true),
+                ContextDiff::On { max_kb: Some(kb) } => {
+                    let mut m = JsObject::new();
+                    m.set("max_kb", *kb);
+                    JsValue::Obj(m)
+                }
+            },
+        );
+    }
+    opt(&mut o, "tests", tests.map(|t| t.as_str()));
+    JsValue::Obj(o)
 }
 
 fn string_map(m: &crate::js::Record<String>) -> JsValue {
@@ -259,6 +293,9 @@ pub fn workflow_to_js(w: &Workflow) -> JsValue {
     }
     if let Some(p) = &w.plugins {
         o.set("plugins", plugins_to_js(p));
+    }
+    if let Some(c) = &w.context {
+        o.set("context", context_to_js(c));
     }
     o.set(
         "steps",

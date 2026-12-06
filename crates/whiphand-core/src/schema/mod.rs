@@ -49,7 +49,7 @@ impl std::error::Error for WorkflowError {}
 fn field_owner(key: &str) -> Option<&'static str> {
     Some(match key {
         "runner" | "model" | "mode" | "writes" | "prompt" | "allow_paths" | "allow_commits"
-        | "effort" | "mcp" | "plugins" => "agent",
+        | "effort" | "mcp" | "plugins" | "context" => "agent",
         "run" | "shell" | "expect_exit" | "timeout_ms" => "command",
         "title" | "instructions" | "capture" | "show_diff" => "manual",
         "steps" | "until" | "max_iterations" | "on_exhausted" => "loop",
@@ -94,7 +94,7 @@ fn check_misplaced_fields(raw: &Raw, problems: &mut Vec<String>) {
     }
 }
 
-const ROOT_KEYS: [&str; 8] = [
+const ROOT_KEYS: [&str; 9] = [
     "name",
     "description",
     "inputs",
@@ -102,6 +102,7 @@ const ROOT_KEYS: [&str; 8] = [
     "worktree",
     "mcp",
     "plugins",
+    "context",
     "steps",
 ];
 
@@ -647,5 +648,276 @@ mod check_tests {
             "{:?}",
             check.warnings
         );
+    }
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+    use crate::types::{
+        AgentStep, ContextDiff, ContextInputs, ContextSetting, ContextTests, EffectiveContext,
+        Step, effective_context,
+    };
+
+    fn doc(head: &str, mode: &str, step_extra: &str) -> String {
+        format!(
+            "name: w\n{head}steps:\n  - id: a\n    runner: claude\n    mode: {mode}\n    writes: false\n    prompt: p\n    output: o\n{step_extra}"
+        )
+    }
+
+    fn headless(head: &str, step_extra: &str) -> String {
+        doc(head, "headless", step_extra)
+    }
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    fn agent(w: &Workflow) -> &AgentStep {
+        let Step::Agent(a) = &w.steps[0] else {
+            panic!("not an agent step")
+        };
+        a
+    }
+
+    fn pack(
+        inputs: Option<ContextInputs>,
+        diff: Option<ContextDiff>,
+        tests: Option<ContextTests>,
+    ) -> Option<ContextSetting> {
+        Some(ContextSetting::Pack {
+            inputs,
+            diff,
+            tests,
+        })
+    }
+
+    #[test]
+    fn every_accepted_shape_parses() {
+        let workflow_level = |c: &str| {
+            parse_workflow(&headless(&format!("context: {c}\n"), ""))
+                .unwrap()
+                .context
+        };
+        let step_level = |c: &str| {
+            agent(&parse_workflow(&headless("", &format!("    context: {c}\n"))).unwrap())
+                .context
+                .clone()
+        };
+        for parse in [&workflow_level as &dyn Fn(&str) -> _, &step_level] {
+            assert_eq!(parse("none"), Some(ContextSetting::None));
+            assert_eq!(parse("{}"), pack(None, None, None));
+            assert_eq!(
+                parse("{ inputs: inline, diff: true, tests: tail }"),
+                pack(
+                    Some(ContextInputs::Inline),
+                    Some(ContextDiff::On { max_kb: None }),
+                    Some(ContextTests::Tail)
+                )
+            );
+            assert_eq!(
+                parse("{ inputs: paths, diff: false, tests: none }"),
+                pack(
+                    Some(ContextInputs::Paths),
+                    Some(ContextDiff::Off),
+                    Some(ContextTests::None)
+                )
+            );
+            assert_eq!(
+                parse("{ diff: { max_kb: 64 }, tests: full }"),
+                pack(
+                    None,
+                    Some(ContextDiff::On { max_kb: Some(64) }),
+                    Some(ContextTests::Full)
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn absent_stays_absent() {
+        let w = parse_workflow(&headless("", "")).unwrap();
+        assert_eq!(w.context, None);
+        assert_eq!(agent(&w).context, None);
+        assert_eq!(effective_context(&w, agent(&w)), None);
+    }
+
+    #[test]
+    fn bad_values_are_refused_at_their_key() {
+        assert_eq!(
+            problems(&headless("context: { inputs: inline, nope: 1 }\n", "")),
+            vec!["workflow: context has unknown key 'nope' (allowed: inputs, diff, tests)"]
+        );
+        assert_eq!(
+            problems(&headless("", "    context: { diff: { max_kb: 0 } }\n")),
+            vec!["step 'a': context.diff.max_kb must be greater than 0"]
+        );
+        assert_eq!(
+            problems(&headless("context: { diff: { max_kb: -4 } }\n", "")),
+            vec!["workflow: context.diff.max_kb must be greater than 0"]
+        );
+        assert_eq!(
+            problems(&headless(
+                "",
+                "    context: { diff: { max_kb: 8, x: 1 } }\n"
+            )),
+            vec!["step 'a': context.diff has unknown key 'x' (allowed: max_kb)"]
+        );
+        assert_eq!(
+            problems(&headless("", "    context: { diff: {} }\n")),
+            vec!["step 'a': context.diff.max_kb is required"]
+        );
+        for bad in [
+            "{ inputs: all }",
+            "{ tests: head }",
+            "{ diff: 'yes' }",
+            "{ diff: { max_kb: 1.5 } }",
+            "all",
+            "true",
+            "[inline]",
+        ] {
+            let found = problems(&headless("", &format!("    context: {bad}\n")));
+            assert_eq!(found.len(), 1, "{bad}: {found:?}");
+            assert!(
+                found[0].starts_with("step 'a': context"),
+                "{bad}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn diff_and_tests_are_refused_on_an_interactive_step() {
+        let interactive =
+            |c: &str| problems(&doc("", "interactive", &format!("    context: {c}\n")));
+        let message = |key: &str| {
+            format!(
+                "step 'a': context.{key} can't be set on an interactive step (only inputs applies there)"
+            )
+        };
+        assert_eq!(interactive("{ diff: true }"), vec![message("diff")]);
+        assert_eq!(interactive("{ tests: none }"), vec![message("tests")]);
+        assert_eq!(
+            interactive("{ inputs: inline, diff: false, tests: tail }"),
+            vec![message("diff"), message("tests")]
+        );
+        for ok in ["none", "{ inputs: inline }", "{}"] {
+            let text = doc("", "interactive", &format!("    context: {ok}\n"));
+            assert!(parse_workflow(&text).is_ok(), "{ok}");
+        }
+        // A workflow default naming them is fine: an interactive step drops them.
+        let text = doc("context: { diff: true, tests: tail }\n", "interactive", "");
+        assert!(parse_workflow(&text).is_ok());
+    }
+
+    #[test]
+    fn only_agent_steps_take_context() {
+        let found = problems(
+            "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    context: none\n",
+        );
+        assert_eq!(
+            found,
+            vec!["step 'c': kind 'command' has no 'context' field (it belongs to kind 'agent')"]
+        );
+        let found = problems(
+            "name: w\nsteps:\n  - id: g\n    kind: approval\n    title: t\n    instructions: i\n    context: none\n",
+        );
+        assert_eq!(
+            found,
+            vec!["step 'g': kind 'approval' has no 'context' field (it belongs to kind 'agent')"]
+        );
+        let found = problems(
+            "name: w\nsteps:\n  - id: l\n    kind: loop\n    until: c\n    context: none\n    steps:\n      - id: c\n        kind: command\n        run: x\n        verdict: true\n",
+        );
+        assert_eq!(
+            found,
+            vec!["step 'l': kind 'loop' has no 'context' field (it belongs to kind 'agent')"]
+        );
+        let found = problems(
+            "name: w\nsteps:\n  - id: s\n    kind: stages\n    items: '*.md'\n    context: none\n    steps:\n      - id: c\n        kind: command\n        run: x\n",
+        );
+        assert_eq!(
+            found,
+            vec!["step 's': kind 'stages' has no 'context' field (it belongs to kind 'agent')"]
+        );
+    }
+
+    #[test]
+    fn effective_context_honours_replace_semantics() {
+        let effective = |head: &str, mode: &str, step_extra: &str| {
+            let w = parse_workflow(&doc(head, mode, step_extra)).unwrap();
+            effective_context(&w, agent(&w))
+        };
+        let full = Some(EffectiveContext {
+            inputs: ContextInputs::Inline,
+            diff: ContextDiff::On { max_kb: None },
+            tests: ContextTests::Tail,
+        });
+        let default = "context: { inputs: inline, diff: true, tests: tail }\n";
+        // The workflow default applies to a step without its own.
+        assert_eq!(effective(default, "headless", ""), full);
+        // A step's mapping replaces it wholesale: unnamed keys fall back to their defaults.
+        assert_eq!(
+            effective(
+                default,
+                "headless",
+                "    context: { diff: { max_kb: 64 } }\n"
+            ),
+            Some(EffectiveContext {
+                inputs: ContextInputs::Paths,
+                diff: ContextDiff::On { max_kb: Some(64) },
+                tests: ContextTests::None,
+            })
+        );
+        // `none` turns the default off.
+        assert_eq!(effective(default, "headless", "    context: none\n"), None);
+        // A step can turn a pack on with no workflow default.
+        assert_eq!(
+            effective("", "headless", "    context: { inputs: inline }\n"),
+            Some(EffectiveContext {
+                inputs: ContextInputs::Inline,
+                diff: ContextDiff::Off,
+                tests: ContextTests::None,
+            })
+        );
+        // Every key at its default packs nothing: today's prompt.
+        assert_eq!(effective("context: {}\n", "headless", ""), None);
+        assert_eq!(
+            effective(
+                "context: { inputs: paths, diff: false, tests: none }\n",
+                "headless",
+                ""
+            ),
+            None
+        );
+        // An interactive step takes only `inputs` from the workflow default.
+        assert_eq!(
+            effective(default, "interactive", ""),
+            Some(EffectiveContext {
+                inputs: ContextInputs::Inline,
+                diff: ContextDiff::Off,
+                tests: ContextTests::None,
+            })
+        );
+        assert_eq!(
+            effective("context: { diff: true }\n", "interactive", ""),
+            None
+        );
+    }
+
+    #[test]
+    fn context_round_trips_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        let text = headless(
+            "context:\n  inputs: inline\n  diff:\n    max_kb: 64\n  tests: tail\n",
+            "    context: none\n",
+        );
+        let w = parse_workflow(&text).unwrap();
+        let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+        assert_eq!(again, w);
+        let text = headless("", "    context: { diff: true, inputs: paths }\n");
+        let w = parse_workflow(&text).unwrap();
+        let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+        assert_eq!(again, w);
     }
 }

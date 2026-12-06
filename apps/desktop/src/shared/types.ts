@@ -88,7 +88,19 @@ export interface AgentStep extends StepCommon {
   mcp?: StepMcp;
   /** Which plugins this step may use; replaces the workflow default. */
   plugins?: PluginSettings;
+  /** What this step's context pack holds; replaces the workflow default. */
+  context?: ContextSetting;
 }
+
+/**
+ * `context:` on an agent step or the workflow: `'none'`, or the pack. An absent key
+ * takes its default (`inputs: 'paths'`, `diff: false`, `tests: 'none'`).
+ */
+export type ContextSetting = 'none' | {
+  inputs?: 'inline' | 'paths';
+  diff?: boolean | { max_kb: number };
+  tests?: 'tail' | 'full' | 'none';
+};
 
 /** At most one of `allow` / `deny`. `allow: []` means none; `deny: []` does nothing. */
 export type Restriction = { allow: string[]; deny?: never } | { deny: string[]; allow?: never } | { allow?: never; deny?: never };
@@ -184,6 +196,8 @@ export interface Workflow {
   worktree?: boolean | { base?: string; branch?: string; sync?: boolean };
   mcp?: McpSettings;
   plugins?: PluginSettings;
+  /** The default context pack of every agent step. */
+  context?: ContextSetting;
   steps: Step[];
 }
 

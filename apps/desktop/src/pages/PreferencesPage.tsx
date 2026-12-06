@@ -175,7 +175,7 @@ export function PreferencesPage() {
         </Dropdown>
       </Field>
       {showCustom && (
-        <Field label="Editor command" hint="One executable name or path, no arguments. The folder is passed as its only argument.">
+        <Field label="Editor command" hint="One executable name or path, no arguments. The folder, or the file, is passed as its only argument.">
           <Input className="wh-mono"
             value={commandDraft}
             onChange={(_e, data) => setCommandDraft(data.value)}

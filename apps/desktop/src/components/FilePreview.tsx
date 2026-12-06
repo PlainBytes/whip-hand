@@ -14,6 +14,7 @@ import { DismissibleWarning } from './DismissibleWarning.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import { countOccurrences } from '../markdown/find.ts';
 import { toFwd, toWorkspace } from '../shared/path-form.ts';
+import { OpenInEditorButton } from './OpenInEditorButton.tsx';
 import { FindBar } from '../markdown/FindBar.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { MAX_IMAGE_BYTES } from '../markdown/MarkdownImage.tsx';
@@ -148,6 +149,10 @@ export function FilePreview({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
+  // A failed "Open in editor" launch, said under the header until the next
+  // file or the next try.
+  const [openError, setOpenError] = useState<string | null>(null);
+  useEffect(() => setOpenError(null), [path]);
   const [conflict, setConflict] = useState<{ diskText: string; diskMtimeMs: number } | null>(null);
   const [diskChanged, setDiskChanged] = useState(false);
   /**
@@ -699,6 +704,18 @@ export function FilePreview({
               }}
             />
           )}
+          {/* Only for a file under a root: the editor opens that folder
+              with the file in front, and the desktop app refuses a file
+              outside it. */}
+          {ready && rootPath !== undefined && (
+            <OpenInEditorButton
+              workdir={rootPath}
+              file={toWorkspace(shownFile, rootPath)}
+              size="small"
+              iconOnly
+              onError={setOpenError}
+            />
+          )}
           <Button
             appearance="subtle"
             size="small"
@@ -751,11 +768,14 @@ export function FilePreview({
       </div>
     );
   } else {
-    const notices = saveError !== null || diskChanged || (findOpen && findable);
+    const notices = saveError !== null || openError !== null || diskChanged || (findOpen && findable);
     body = (
       <>
         {notices && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 12px 0' }}>
+            {openError && (
+              <PbMessageBar intent="error">Could not open this file in the editor: {openError}</PbMessageBar>
+            )}
             {saveError && (
               <PbMessageBar intent="error">Could not save this file: {saveError}</PbMessageBar>
             )}

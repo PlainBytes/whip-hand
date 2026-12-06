@@ -5,6 +5,7 @@ import { FileSystemProvider } from '../files/fs-context.tsx';
 import { MAX_RENDERED_PREVIEW_BYTES } from '../files/file-kind.ts';
 import { MAX_IMAGE_BYTES } from '../markdown/MarkdownImage.tsx';
 import { resolveInWorkspace } from '../markdown/resolve.ts';
+import { CapabilitiesProvider } from '../capabilities.tsx';
 import { displayPath, FilePreview, lineNumbers, resetPreviewViewForTests } from './FilePreview.tsx';
 
 // PdfView has its own tests (pdf/PdfView.test.tsx) against a fake pdf.js;
@@ -1121,5 +1122,36 @@ describe('lineNumbers', () => {
     ['classic Mac line ends', 'a\rb\r', '1\n2'],
   ])('%s', (_name, text, expected) => {
     expect(lineNumbers(text)).toBe(expected);
+  });
+});
+
+describe('FilePreview open in editor', () => {
+  function renderWithEditor(openInEditor: (workdir: string, relPath: string, editor: unknown) => Promise<void>, rootPath?: string) {
+    return render(
+      <CapabilitiesProvider value={{ host: 'desktop', localFiles: true, openInEditor }}>
+        <FileSystemProvider fs={fsWith({ '/ws/docs/a.ts': 'const a = 1;' })}>
+          <FilePreview path="/ws/docs/a.ts" rootPath={rootPath} onDirtyChange={() => {}} />
+        </FileSystemProvider>
+      </CapabilitiesProvider>,
+    );
+  }
+
+  it('opens the previewed file in the editor, relative to the root it is shown under', async () => {
+    const openInEditor = vi.fn(() => Promise.resolve());
+    renderWithEditor(openInEditor, '/ws');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open file in Visual Studio Code' }));
+    await waitFor(() => expect(openInEditor).toHaveBeenCalledWith('/ws', 'docs/a.ts', { kind: 'vscode' }));
+  });
+
+  it('says why under the header when the editor does not start', async () => {
+    renderWithEditor(() => Promise.reject(new Error('Couldn\'t start "code"')), '/ws');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open file in Visual Studio Code' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not open this file in the editor: Couldn\'t start "code"');
+  });
+
+  it('offers no editor button for a file shown without a root', async () => {
+    renderWithEditor(() => Promise.resolve());
+    await screen.findByTestId('preview-source');
+    expect(screen.queryByRole('button', { name: /^Open file in/ })).not.toBeInTheDocument();
   });
 });

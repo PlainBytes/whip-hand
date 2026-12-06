@@ -57,10 +57,15 @@ body {
 .pb-split__handle[aria-orientation="horizontal"].is-dragging::before,
 .pb-split__handle[aria-orientation="horizontal"]:focus-visible::before { width: 100%; height: 2px; }
 
-/* The side pane's divider reaches 4px into it (the package's grab area).
-   Its scroll area stops short of that, so the tree's scrollbar sits beside
-   the grab area, not under it; the hairline stays where it is. */
-.pb-pane--side:has(+ .pb-split__handle) .pb-pane__scroll { margin-inline-end: 4px; }
+/* The side pane's divider: the package centres its 9px grab area on the
+   hairline, reaching 4px into both panes, so it lay over the tree's
+   scrollbar. Here the hairline sits at the grab area's leading edge, on the
+   side pane's own edge, and the grab area reaches 8px into the main pane
+   only, whose edges are padding. The tree's scrollbar and the selected
+   row's highlight run right up to the hairline. The grip, centred on the
+   hairline, half overhangs the scrollbar, so it lets clicks through. */
+.pb-pane--side + .pb-split__handle[aria-orientation="vertical"] { margin-inline: 0 -8px; justify-content: flex-start; }
+.pb-pane--side + .pb-split__handle[aria-orientation="vertical"] .pb-split__grip { left: calc(var(--hairline) / 2); pointer-events: none; }
 
 /* File tree row actions (FileTree.tsx): at the row's end, shown on hover and
    on the selected row, so the name keeps the width the rest of the time. */

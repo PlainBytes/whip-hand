@@ -792,7 +792,10 @@ export function FilePreview({
           // into something inside first, and so a Ctrl/Cmd-F handler can
           // attach to it directly.
           tabIndex={0}
-          style={{ padding: editing ? 0 : '12px 16px' }}
+          // Editing keeps 8px on the leading edge: the side divider's grab
+          // area reaches that far into this pane (index.css), and the
+          // editor's text must start clear of it.
+          style={{ padding: editing ? '0 0 0 8px' : '12px 16px' }}
         >
           {editing ? (
             // Highlighted by the same highlight.js call, and the same language

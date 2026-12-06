@@ -26,11 +26,45 @@ export function runLabel(run: RunSummary): string {
   return run.name ?? run.runId;
 }
 
-export function formatStarted(startedAt: unknown): string {
-  if (typeof startedAt !== 'string') return '—';
-  const parsed = Date.parse(startedAt);
-  return Number.isNaN(parsed) ? '—' : new Date(parsed).toLocaleString();
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function parseWhen(value: unknown): Date | null {
+  if (typeof value !== 'string') return null;
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : new Date(parsed);
 }
+
+/**
+ * When something happened, the PlainBytes way: `14:12` if it was today (in
+ * local time), otherwise `26 Nov 2026`. Written out by hand rather than
+ * through Intl, whose en-GB month names drift ("Sept"). `—` when unknown.
+ */
+export function formatStarted(startedAt: unknown, now: Date = new Date()): string {
+  const when = parseWhen(startedAt);
+  if (when === null) return '—';
+  const today = when.getFullYear() === now.getFullYear()
+    && when.getMonth() === now.getMonth()
+    && when.getDate() === now.getDate();
+  if (today) {
+    return `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`;
+  }
+  return `${when.getDate()} ${MONTHS[when.getMonth()]} ${when.getFullYear()}`;
+}
+
+/**
+ * formatStarted in mono, as times and dates are next to their words, with
+ * the full local date and time on hover. The font size stays the caller's.
+ */
+export function StartedAt({ value }: { value: unknown }): JSX.Element {
+  const when = parseWhen(value);
+  return (
+    <span style={MONO_WHEN} title={when === null ? undefined : when.toLocaleString()}>
+      {formatStarted(value)}
+    </span>
+  );
+}
+
+const MONO_WHEN: CSSProperties = { fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' };
 
 /** The run's active time — waits for the human, gates, stop-to-resume gaps and host suspend are not counted. */
 export function formatDuration(run: RunSummary): string {
@@ -226,7 +260,7 @@ export function runColumns<T extends RunSummary>(
     createTableColumn<T>({
       columnId: 'started',
       renderHeaderCell: () => 'Started',
-      renderCell: run => formatStarted(run.startedAt),
+      renderCell: run => <StartedAt value={run.startedAt} />,
     }),
     createTableColumn<T>({
       columnId: 'duration',

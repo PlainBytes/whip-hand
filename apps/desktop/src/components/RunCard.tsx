@@ -5,7 +5,7 @@ import { StatusBadge } from './StatusBadge.tsx';
 import { WorkspaceDot } from './WorkspaceDot.tsx';
 import { basename } from '../lib/workspace-identity.ts';
 import {
-  formatDuration, formatStarted, LockedMarker, runLabel, runStageProgress, WorktreeMarker,
+  formatDuration, LockedMarker, runLabel, runStageProgress, StartedAt, WorktreeMarker,
   type StageProgress,
 } from '../pages/run-columns.tsx';
 
@@ -74,7 +74,7 @@ export function RunCard({ run, waiting, stages, workspace, onOpen, actions }: Ru
           )}
         </span>
         <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Text size={200} style={dim}>{formatStarted(run.startedAt)}</Text>
+          <Text size={200} style={dim}><StartedAt value={run.startedAt} /></Text>
           <Text size={200} style={dim}>{formatDuration(run)}</Text>
         </span>
         {workspace !== undefined && (

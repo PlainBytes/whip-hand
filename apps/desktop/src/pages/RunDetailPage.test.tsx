@@ -1704,6 +1704,58 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect(await screen.findByTestId('run-elapsed')).toHaveTextContent('4m 12s');
   });
 
+  it('shows the run total beside its elapsed time, every iteration added up, its makeup on hover', async () => {
+    const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-spend');
+    await respondGetRun(transport, {
+      runId: 'r-spend', runDir: '/ws/.whiphand/runs/r-spend', status: 'succeeded', artifacts: [],
+      startedAt: '2026-01-01T00:00:00Z', endedAt: '2026-01-01T00:04:12Z',
+      steps: [
+        { id: 'plan', kind: 'agent', status: 'done', progress: {
+          turns: 1, costUsd: 1.2, inputTokens: 120, cacheReadTokens: 84_210, outputTokens: 3_402,
+          modelUsage: { 'claude-opus-4-5': { inputTokens: 120, cacheReadTokens: 84_210, outputTokens: 3_402, costUsd: 1.2 } },
+        } },
+        { id: 'fix', kind: 'loop', status: 'done' },
+        { id: 'execute', kind: 'agent', loopId: 'fix', iteration: 1, status: 'done', progress: { turns: 4, costUsd: 0.25, outputTokens: 1_000 } },
+        { id: 'execute', kind: 'agent', loopId: 'fix', iteration: 2, status: 'done', progress: { turns: 2, costUsd: 0.13, outputTokens: 500 } },
+        { id: 'tests', kind: 'command', status: 'done' },
+      ],
+    });
+
+    const total = await screen.findByTestId('run-spend');
+    // Turns are left out: a sum of them across sessions says nothing.
+    expect(total).toHaveTextContent(/^\$1\.58 · 89\.2k tokens$/);
+    fireEvent.mouseEnter(total);
+    await waitFor(() => {
+      const id = total.getAttribute('aria-describedby');
+      const tip = id ? document.getElementById(id) : null;
+      expect(tip).toHaveTextContent('input 120 · cache read 84.2k · output 4.9k');
+      expect(tip).toHaveTextContent('claude-opus-4-5 · $1.20 · 87.7k tokens');
+    });
+  });
+
+  it('shows no run total for a run that recorded no spend', async () => {
+    const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-old');
+    await respondGetRun(transport, {
+      runId: 'r-old', runDir: '/ws/.whiphand/runs/r-old', status: 'succeeded', artifacts: [],
+      startedAt: '2026-01-01T00:00:00Z', endedAt: '2026-01-01T00:04:12Z',
+      steps: [{ id: 'plan', kind: 'agent', status: 'done', progress: { turns: 3, lastAction: 'Read a.ts' } }],
+    });
+    await screen.findByTestId('run-elapsed');
+    expect(screen.queryByTestId('run-spend')).not.toBeInTheDocument();
+  });
+
+  it('shows a run total without tokens, and no breakdown to hover, for copilot', async () => {
+    const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-copilot');
+    await respondGetRun(transport, {
+      runId: 'r-copilot', runDir: '/ws/.whiphand/runs/r-copilot', status: 'succeeded', artifacts: [],
+      startedAt: '2026-01-01T00:00:00Z', endedAt: '2026-01-01T00:04:12Z',
+      steps: [{ id: 'plan', kind: 'agent', runner: 'copilot', status: 'done', progress: { turns: 3, premiumRequests: 2 } }],
+    });
+    const total = await screen.findByTestId('run-spend');
+    expect(total).toHaveTextContent(/^2 premium requests$/);
+    expect(total).not.toHaveAttribute('tabindex');
+  });
+
   it('bounds an interrupted run at its last sign of life, not at now', async () => {
     const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-abandoned');
     await respondGetRun(transport, {

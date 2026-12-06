@@ -10,8 +10,7 @@ use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use whiphand_core::degradations::degradation_line;
-use whiphand_core::format::{format_bytes, format_elapsed};
-use whiphand_core::js::to_fixed;
+use whiphand_core::format::{format_bytes, format_elapsed, format_usd};
 use whiphand_core::jsval::{self, JsObject, JsValue, ObjExt};
 use whiphand_core::log_rows::{
     SpawnUsage, merge_usage, nested_prefix, progress_action_text, usage_parts,
@@ -191,9 +190,7 @@ impl Renderer {
     /// Elapsed time is active time (the waits seen are taken off) and always
     /// known; every other counter is printed only when the runner reported it.
     fn summary(&self, tally: &JsObject, waited_ms: f64) -> String {
-        let mut parts = usage_parts(tally, |usd| {
-            format!("${}", to_fixed(usd.as_f64().unwrap_or(f64::NAN), 2))
-        });
+        let mut parts = usage_parts(tally, |usd| format_usd(usd.as_f64().unwrap_or(f64::NAN)));
         let started = tally.prop("startedMs").as_f64().unwrap_or(0.0);
         let at = if tally.prop("turns").is_undefined() {
             0

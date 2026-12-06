@@ -4,7 +4,7 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use whiphand_core::js::number_to_string;
-use whiphand_core::run_tree::{StageGroup, StepNode, stage_rollup};
+use whiphand_core::run_tree::{StageGroup, StepNode, leaf_usage, spend_line, stage_rollup};
 
 use crate::model::detail::{RunDetail, TreeLine};
 use crate::view::theme;
@@ -51,6 +51,12 @@ fn node_spans(node: &StepNode, filtered: bool) -> Vec<Span<'static>> {
                 Some("pass") => spans.push(Span::styled(" pass", theme::status("done"))),
                 Some("fail") => spans.push(Span::styled(" fail", theme::status("failed"))),
                 _ => {}
+            }
+            // What the step spent, every execution folded into this line
+            // added up, as its desktop pill shows it; nothing at all when
+            // its runner reported nothing.
+            if let Some(spend) = spend_line(&leaf_usage(leaf)) {
+                spans.push(Span::styled(format!("  {spend}"), theme::dim()));
             }
         }
         StepNode::Loop(l) => {

@@ -12,7 +12,8 @@
  */
 import type { StepState } from '../state/store.ts';
 import { activeMs, formatElapsed } from '../shared/format.ts';
-import { TOKEN_KEYS, usageParts, type UsageCounters } from '../shared/log-rows.ts';
+import { sumUsage, type UsageCounters } from '../shared/log-rows.ts';
+import { leafUsage, spendLine } from './spend.ts';
 import { flattenNodes, type StageGroup, type StepNode } from './run-tree.ts';
 
 export interface StageRollup {
@@ -21,6 +22,8 @@ export interface StageRollup {
   steps: number;
   elapsed: string | null;
   spend: string | null;
+  /** The counters `spend` spells, `modelUsage` included, for its breakdown. */
+  usage: UsageCounters;
 }
 
 /** Most urgent first: the first of these any live node is in is the stage's status. */
@@ -40,10 +43,6 @@ function nodeRows(node: StepNode): readonly StepState[] {
   return node.kind === 'step' ? node.executions : [nodeStep(node)];
 }
 
-function addOptional(a: number | undefined, b: number | undefined): number | undefined {
-  return a === undefined ? b : b === undefined ? a : a + b;
-}
-
 /**
  * `attempts` are one stage's groups, in order. `clock` is the page's ticking
  * `Date.now()`, passed in for the same reason `activeMs` takes its end: so a
@@ -57,7 +56,10 @@ export function stageRollup(attempts: readonly StageGroup[], clock: number): Sta
   const status: StepState['status'] =
     PRECEDENCE.find(candidate => statuses.has(candidate)) ?? (nodes.length === 0 ? 'pending' : 'disabled');
 
-  return { status, steps: live.length, elapsed: stageElapsed(live, status === 'running', clock), spend: stageSpend(live) };
+  const usage = stageUsage(live);
+  return {
+    status, steps: live.length, elapsed: stageElapsed(live, status === 'running', clock), spend: spendLine(usage), usage,
+  };
 }
 
 /**
@@ -96,21 +98,14 @@ function stageElapsed(live: readonly StepNode[], running: boolean, clock: number
 }
 
 /**
- * Sums each leaf's *newest* execution only: a loop body step folds every
- * iteration into one node, and each iteration's report is that spawn's own
- * running total, so adding them all would count the step once per lap.
+ * Every execution of every step in the stage, as each step's pill sums its
+ * own (`leafUsage`), so a stage's figure is the sum of its pills' figures.
  * A counter nobody reported stays absent instead of summing to a made-up 0.
  */
-function stageSpend(live: readonly StepNode[]): string | null {
-  const total: UsageCounters = {};
+function stageUsage(live: readonly StepNode[]): UsageCounters {
+  let total: UsageCounters = {};
   for (const node of live) {
-    if (node.kind !== 'step' || node.latest.progress === undefined) continue;
-    const { turns, costUsd, premiumRequests } = node.latest.progress;
-    total.turns = addOptional(total.turns, turns);
-    total.costUsd = addOptional(total.costUsd, costUsd);
-    total.premiumRequests = addOptional(total.premiumRequests, premiumRequests);
-    for (const key of TOKEN_KEYS) total[key] = addOptional(total[key], node.latest.progress[key]);
+    if (node.kind === 'step') total = sumUsage(total, leafUsage(node));
   }
-  const parts = usageParts(total, usd => `$${usd.toFixed(2)}`);
-  return parts.length === 0 ? null : parts.join(' · ');
+  return total;
 }

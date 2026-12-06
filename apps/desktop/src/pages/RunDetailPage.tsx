@@ -33,7 +33,7 @@ import {
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore, executionKey, type JobState, type StepState } from '../state/store.ts';
 import type { RunDetail as RunDetailResult } from '../agent/client.ts';
-import { summarizeEvent, parseLogLine, type LogRow } from '../shared/log-rows.ts';
+import { summarizeEvent, parseLogLine, usageBreakdown, type LogRow } from '../shared/log-rows.ts';
 import { StatusMark } from '../components/StatusMark.tsx';
 import { DangerButton } from '../components/DangerButton.tsx';
 import { OpenInEditorButton } from '../components/OpenInEditorButton.tsx';
@@ -65,6 +65,8 @@ import { resolveInArtifacts } from '../markdown/resolve.ts';
 import { activeMs, formatElapsed, stageLabel } from '../shared/format.ts';
 import { degradationLine } from '../shared/degradations.ts';
 import { mergeDegradations } from '../lib/run-degradations.ts';
+import { runUsage, spendLine } from '../lib/spend.ts';
+import { UsageBreakdown } from '../components/run-stepper/UsageBreakdown.tsx';
 import { parsePositiveInt } from '../lib/parse-number.ts';
 import { useOpenExternal } from '../lib/open-external.tsx';
 import type { FileComment, ManualChoice, Scope } from '../shared/types.ts';
@@ -527,6 +529,12 @@ export function RunDetailPage({
     const ms = manifest ? activeMs(manifest, end) : null;
     return ms === null ? null : formatElapsed(ms);
   }, [manifest?.startedAt, manifest?.waitedMs, manifest?.waitingSince, manifest?.endedAt, manifest?.heartbeatAt, manifest?.updatedAt, isRunning, now]);
+
+  // What the run spent, every step and iteration added up, and what that
+  // figure is made of for its tooltip. Nothing for a run with no spend.
+  const runTotal = useMemo(() => runUsage(steps), [steps]);
+  const runSpend = spendLine(runTotal);
+  const runBreakdown = usageBreakdown(runTotal);
 
   // The run's own error, whichever side reported it. The manifest's copy was
   // never surfaced before, which is where the interrupted reason lands.
@@ -1213,6 +1221,22 @@ export function RunDetailPage({
               {runElapsed}
             </span>
           )}
+          {/* Beside the elapsed time, as a pill puts its spend beside its
+              duration: the run's own total, its makeup on hover or focus. */}
+          {runSpend !== null && (runBreakdown.length === 0 ? (
+            <span className="pb-pagehead__meta" data-testid="run-spend" style={{ flexShrink: 0 }}>
+              {runSpend}
+            </span>
+          ) : (
+            <Tooltip
+              content={<UsageBreakdown lines={runBreakdown} data-testid="run-usage-breakdown" />}
+              relationship="description"
+            >
+              <span className="pb-pagehead__meta" data-testid="run-spend" tabIndex={0} style={{ flexShrink: 0 }}>
+                {runSpend}
+              </span>
+            </Tooltip>
+          ))}
           {/* Narrow: the info and the actions take a second line. */}
           {narrow && <div aria-hidden style={{ flexBasis: '100%', height: 0 }} />}
           {manifest?.worktree && <WorktreeInfoButton worktree={manifest.worktree} />}

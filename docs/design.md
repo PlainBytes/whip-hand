@@ -225,6 +225,27 @@ clock and the feed's own last line, and read as a hang whenever the two disagree
 is per scope: a pill owns one step's facts, and a stage row owns the rollup over its stage
 (step count, elapsed time, spend), and neither restates the other.
 
+Spend reads the same on every surface: a cost to the cent (`$0.42`, `format_usd`) and a
+compact token total (`950`, `12.3k`, `1.2M`, `format_tokens`, all four counts together),
+spelled once in `format.rs` and copied in the desktop's `format.ts`; only `run.log` keeps the
+runner's unrounded cost. The run as a whole is a third scope: its page head carries the run
+total beside its elapsed time (`run_usage`/`run_spend` in `run_tree.rs`, `lib/spend.ts` in the
+desktop), every row's spend added up, so every iteration of a loop counts, without turns,
+which do not add up across sessions. Every figure sums every execution it covers: each loop
+iteration is its own row holding only its own spend (`step:start` starts a row's usage over),
+so a folded step's pill or tree line adds up its iterations (`leaf_usage`, `leafUsage`), a
+stage's rollup adds up its steps' figures, and the run total is the sum of them all.
+What a token total is made of (input, cache read, cache write and output, then each model's
+cost and tokens, `usage_breakdown`) is never on the strip: a pill's popover lists it under its
+summary, and a stage row and the run total show it in a tooltip, which only exists when there
+is a breakdown. The TUI shows the same figures on its step tree's lines, its stage lines and
+its header, and the breakdown of the step its log is filtered to (Enter) above that log. A run,
+step or stage with no spend, or spend without tokens (copilot, opencode, runs recorded before
+tokens), shows no total, no `0 tokens` and no breakdown. A step whose session usage could not
+be read shows the figure it has (its harvest's), and the run's "Session usage unavailable"
+degradation says the figure is incomplete, in the run page's Degraded bar and as a
+`run:degraded` row in the log.
+
 ## The interactive handoff
 
 This is the part of the design that isn't just "call the CLI with different flags" — it's

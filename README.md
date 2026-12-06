@@ -646,7 +646,9 @@ as before. `whiphand desktop` starts the desktop app, looking beside `whiphand`,
 (and on Windows in the installer's folders); `WHIPHAND_DESKTOP` names the executable outright.
 
 - **Runs.** The runs list (`/` filters, `o` shows what is running in every recent workspace), and a
-  run's step tree beside its log, events, artifacts and diff (`1`-`4`). `n` starts a run from a
+  run's step tree beside its log, events, artifacts and diff (`1`-`4`). Agent steps, stages and the
+  run's header show what was spent (`$0.42 · 12.3k tokens`); Enter on a step filters the log to it
+  and shows its tokens by kind and by model above it. `n` starts a run from a
   form built from the workflow's inputs; `c` cancels, `r` resumes, `R` renames, `L` locks and `x`
   deletes.
 - **Interactive steps.** `t` (or Enter on the step) hands the terminal to the step's session: the

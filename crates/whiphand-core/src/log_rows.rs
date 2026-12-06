@@ -7,7 +7,7 @@
 //! summary reads them field by field the way the TS `switch` does.
 
 use crate::degradations::degradation_line;
-use crate::format::{format_bytes, stage_label};
+use crate::format::{format_bytes, format_tokens, format_usd, stage_label};
 use crate::jsval::{JsObject, JsValue, ObjExt};
 
 /// One line's budget, after which it is truncated with a marker.
@@ -278,13 +278,51 @@ pub fn usage_parts(usage: &JsObject, format_cost: impl Fn(&JsValue) -> String) -
         parts.push(format_cost(cost));
     }
     if let Some(tokens) = total_tokens(usage) {
-        parts.push(format!("{} tokens", s(&JsValue::Num(tokens))));
+        parts.push(format!("{} tokens", format_tokens(tokens)));
     }
     let premium = usage.prop("premiumRequests");
     if !premium.is_undefined() {
         parts.push(format!("{} premium requests", s(premium)));
     }
     parts
+}
+
+/// The labels of [`TOKEN_KEYS`] in a breakdown, in the same order.
+const TOKEN_LABELS: [&str; 4] = ["input", "cache read", "cache write", "output"];
+
+/// What an `N tokens` figure is made of, one line each: the four counts
+/// (those reported), then each model's cost and tokens. Empty when the
+/// usage counts no tokens and names no model, so a surface shows no
+/// breakdown at all rather than an empty one.
+pub fn usage_breakdown(usage: &JsObject) -> Vec<String> {
+    let mut lines = Vec::new();
+    let counts: Vec<String> = TOKEN_KEYS
+        .iter()
+        .zip(TOKEN_LABELS)
+        .filter_map(|(key, label)| {
+            let n = usage.prop(key).as_f64()?;
+            Some(format!("{label} {}", format_tokens(n)))
+        })
+        .collect();
+    if !counts.is_empty() {
+        lines.push(counts.join(" · "));
+    }
+    if let Some(models) = usage.prop("modelUsage").as_obj() {
+        for (model, one) in models.iter() {
+            let Some(one) = one.as_obj() else { continue };
+            let mut parts = vec![model.to_string()];
+            if let Some(cost) = one.prop("costUsd").as_f64() {
+                parts.push(format_usd(cost));
+            }
+            if let Some(tokens) = total_tokens(one) {
+                parts.push(format!("{} tokens", format_tokens(tokens)));
+            }
+            if parts.len() > 1 {
+                lines.push(parts.join(" · "));
+            }
+        }
+    }
+    lines
 }
 
 fn redacted_env_suffix(env: &JsValue) -> String {
@@ -766,11 +804,35 @@ mod tests {
             r#"{"turns":3,"costUsd":0.5,"lastAction":"Read a","inputTokens":2,"cacheReadTokens":9444,"cacheWriteTokens":21154,"outputTokens":4,"modelUsage":{"m":{"inputTokens":2}}}"#
         );
         let parts = |u: &JsObject| usage_parts(u, |usd| format!("${}", s(usd))).join(", ");
-        assert_eq!(parts(&merged), "3 turns, $0.5, 30604 tokens");
+        assert_eq!(parts(&merged), "3 turns, $0.5, 30.6k tokens");
         // A report without tokens renders exactly as it always has.
         assert_eq!(parts(&base), "2 turns, $0.5");
         let ev = obj! { "type" => "step:progress", "stepId" => "a", "progress" => report };
-        assert_eq!(summarize_event(&ev).unwrap().text, "3 turns, 30604 tokens");
+        assert_eq!(summarize_event(&ev).unwrap().text, "3 turns, 30.6k tokens");
+    }
+
+    #[test]
+    fn a_breakdown_lists_the_counts_reported_then_each_model() {
+        let usage = obj! {
+            "costUsd" => 0.42, "inputTokens" => 12u32, "cacheReadTokens" => 30_604u32,
+            "outputTokens" => 1_234u32,
+            "modelUsage" => obj! {
+                "claude-opus-4-5" => obj! { "inputTokens" => 10u32, "outputTokens" => 1_200u32, "costUsd" => 0.4 },
+                "claude-haiku-4-5" => obj! { "cacheReadTokens" => 30_604u32 },
+                "empty" => obj! {},
+            },
+        };
+        assert_eq!(
+            usage_breakdown(&usage),
+            [
+                "input 12 · cache read 30.6k · output 1.2k",
+                "claude-opus-4-5 · $0.40 · 1.2k tokens",
+                "claude-haiku-4-5 · 30.6k tokens",
+            ]
+        );
+        // Copilot's counters, or an older run's, have nothing to break down.
+        let copilot = obj! { "turns" => 3u32, "premiumRequests" => 1u32 };
+        assert!(usage_breakdown(&copilot).is_empty());
     }
 
     #[test]

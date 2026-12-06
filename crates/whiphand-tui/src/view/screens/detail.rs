@@ -5,7 +5,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, List, ListState, Paragraph, Tabs};
-use whiphand_core::run_tree::stage_stop_sentence;
+use whiphand_core::run_tree::{run_spend, stage_stop_sentence};
 
 use crate::model::Model;
 use crate::model::detail::{DiffState, Pane, RunDetail, Tab};
@@ -29,7 +29,7 @@ fn pane_block(title: Option<String>, focused: bool) -> Block<'static> {
     }
 }
 
-fn header(model: &Model, d: &RunDetail) -> Text<'static> {
+fn header(model: &Model, d: &RunDetail, width: u16) -> Text<'static> {
     let Some(manifest) = &d.manifest else {
         return Text::from(Line::from(vec![
             Span::styled(d.run_id.clone(), theme::bold()),
@@ -50,6 +50,16 @@ fn header(model: &Model, d: &RunDetail) -> Text<'static> {
     first.push(Span::raw(format!("  {}", r.elapsed)));
     if r.waiting {
         first.push(Span::styled("  waiting on you", theme::waiting()));
+    }
+    // The run total: every step and iteration, after the time it took; after
+    // "waiting on you" too, which must survive a narrow terminal. Only whole:
+    // half a total reads as a different figure.
+    if let Some(spend) = run_spend(&d.steps) {
+        let total = Span::styled(format!("  {spend}"), theme::dim());
+        let used: usize = first.iter().map(Span::width).sum();
+        if used + total.width() <= usize::from(width) {
+            first.push(total);
+        }
     }
     if let Some(subdir) = manifest.get("subdir").and_then(|s| s.as_str()) {
         first.push(Span::styled(format!("  in {subdir}"), theme::dim()));
@@ -89,7 +99,7 @@ pub fn render(model: &Model, frame: &mut Frame, area: Rect) {
         return;
     };
     let [head, body] = Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(area);
-    frame.render_widget(Paragraph::new(header(model, d)), head);
+    frame.render_widget(Paragraph::new(header(model, d, head.width)), head);
     let (tree_area, tabs_area) = if body.width >= SIDE_BY_SIDE {
         let [t, r] =
             Layout::horizontal([Constraint::Percentage(36), Constraint::Min(0)]).areas(body);
@@ -178,6 +188,15 @@ fn render_log(d: &RunDetail, frame: &mut Frame, area: Rect) {
     }
     let mut height = usize::from(area.height);
     let mut lines = Vec::new();
+    // Filtered to one step (Enter on it): what its token figure is made of,
+    // above its rows. The tree line already gives the totals.
+    for line in d.filtered_breakdown() {
+        if height <= 1 {
+            break;
+        }
+        lines.push(Line::styled(line, theme::dim()));
+        height -= 1;
+    }
     let at_top = d.log_scroll + height >= rows.len();
     if at_top && (!d.log.at_start || d.loading_earlier) && height > 1 {
         lines.push(Line::styled(

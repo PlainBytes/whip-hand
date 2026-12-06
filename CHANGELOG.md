@@ -16,6 +16,14 @@
   opencode step, or a transcript that is missing or unreadable), the step keeps the harvest's
   spend and the run shows a "Session usage unavailable" notice; the step still succeeds. The
   CLI now prints the spend line for interactive steps too.
+- The desktop run page shows the run's total cost and tokens beside its elapsed time, every
+  step and loop iteration added up. Hovering it, or a stage row, and opening a step's pill
+  break the tokens down into input, cache read, cache write and output, and by model. The TUI
+  shows each agent step's cost and tokens on its line in the step tree and the run total in the
+  header; Enter on a step shows its breakdown above its log. Token counts are now compact
+  everywhere (`12.3k tokens`, `1.2M tokens`), in the CLI and `run.log` too.
+- A loop step's pill and a stage's rollup now add up the spend of every iteration, not only the
+  newest one, so step, stage and run figures agree.
 - Copilot and opencode headless steps, and runs recorded before this, look as they did.
 
 ### Security policy

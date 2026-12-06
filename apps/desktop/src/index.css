@@ -68,29 +68,36 @@ body {
 .pb-pane--side + .pb-split__handle[aria-orientation="vertical"] .pb-split__grip { left: calc(var(--hairline) / 2); pointer-events: none; }
 
 /* Fields and switches, drawn as @plainbytes/ui Field draws them, on Fluent's
-   own controls: 32px, a surface fill, a 1px line-strong edge on all four
+   own controls (number fields included): 32px, a surface fill, a 1px line-strong edge on all four
    sides (no accent underline), radius-s corners, the 2px indigo ring hugging
    the edge on keyboard focus, a signal-fail edge when the control is
    invalid. Height stays Fluent's own (32px medium, 24px small). The class is
    doubled where Griffel's single-class rules would otherwise tie and win by
    load order. */
-.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox) {
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton) {
   background-color: var(--surface);
   border: var(--hairline) solid var(--line-strong);
   border-radius: var(--radius-s);
 }
-.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox)::after { display: none; }
-.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):hover { border-color: var(--ink-muted); }
-.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):has(:focus-visible) {
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton)::after { display: none; }
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):hover { border-color: var(--ink-muted); }
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):has(:focus-visible) {
   border-color: var(--indigo);
   outline: var(--focus-width) solid var(--indigo);
   outline-offset: 0;
 }
-.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):has([aria-invalid="true"]) { border-color: var(--signal-fail); }
-.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox):has(:disabled) {
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):has([aria-invalid="true"]) { border-color: var(--signal-fail); }
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):has(:disabled) {
   background-color: var(--surface-sunken);
   border-color: var(--line);
 }
+/* A number field draws Fluent's edge on a ::before layer inside the root,
+   not on the root: hidden, so the root's edge above is the only one. */
+.pb .fui-SpinButton.fui-SpinButton::before { display: none; }
+/* The ring is the field's own, drawn on its edge above. The package's
+   global :focus-visible ring would otherwise land on the input, textarea or
+   button inside too, a second ring 2px inside the first. */
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton) :focus-visible { outline: none; }
 /* Paths, commands, ids and names typed as code (`wh-mono` at the site). */
 .pb .wh-mono :is(input, textarea),
 .pb textarea.wh-mono { font: 400 13px/1.5 var(--font-mono); }

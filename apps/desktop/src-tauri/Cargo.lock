@@ -4994,7 +4994,7 @@ dependencies = [
 
 [[package]]
 name = "whiphand-agent"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -5013,7 +5013,7 @@ dependencies = [
 
 [[package]]
 name = "whiphand-core"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
@@ -5031,7 +5031,7 @@ dependencies = [
 
 [[package]]
 name = "whiphand-desktop"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "notify-rust",
  "serde",
@@ -5049,14 +5049,14 @@ dependencies = [
 
 [[package]]
 name = "whiphand-job"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "whiphand-protocol"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "serde",
  "serde_json",

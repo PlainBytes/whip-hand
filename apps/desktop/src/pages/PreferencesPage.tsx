@@ -176,7 +176,7 @@ export function PreferencesPage() {
       </Field>
       {showCustom && (
         <Field label="Editor command" hint="One executable name or path, no arguments. The folder is passed as its only argument.">
-          <Input
+          <Input className="wh-mono"
             value={commandDraft}
             onChange={(_e, data) => setCommandDraft(data.value)}
             onBlur={commitCommand}

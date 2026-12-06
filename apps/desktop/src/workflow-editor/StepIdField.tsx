@@ -85,7 +85,7 @@ export function StepIdField({ id, idsInTree, onRename, onErrorChange }: StepIdFi
 
   return (
     <Field label="Step ID" validationState={error ? 'error' : 'none'} validationMessage={error ?? undefined}>
-      <Input
+      <Input className="wh-mono"
         value={draft}
         onChange={(_e, data) => { setDraft(data.value); reportError(null); }}
         onBlur={commit}

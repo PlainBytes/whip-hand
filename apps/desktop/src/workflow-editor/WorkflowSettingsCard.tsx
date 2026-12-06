@@ -119,7 +119,7 @@ function ArgsEditor({ values, onChange }: { values: string[]; onChange: (next: s
       <Text size={200}>Args</Text>
       {values.map((value, i) => (
         <div key={i} style={LIST_ROW_STYLE}>
-          <Textarea
+          <Textarea className="wh-mono"
             aria-label={`Args ${i + 1}`}
             rows={1}
             style={narrow ? FILL_STYLE : undefined}
@@ -160,8 +160,8 @@ function PairsEditor({ label, addLabel, pairs, onChange }: {
           <div style={{ ...LIST_ROW_STYLE, ...(narrow ? { alignItems: 'flex-start' } : {}) }}>
           {/* On a phone the name and value stack in one column; the remove button stays beside them. */}
           <div style={narrow ? { ...FILL_STYLE, display: 'flex', flexDirection: 'column', gap: 4 } : { display: 'contents' }}>
-          <Input aria-label={`${label} ${i + 1} name`} value={pair.name} onChange={(_e, data) => patch(i, { name: data.value })} />
-          <Textarea aria-label={`${label} ${i + 1} value`} rows={1} placeholder="${NAME}" value={pair.value} onChange={(_e, data) => patch(i, { value: data.value })} />
+          <Input className="wh-mono" aria-label={`${label} ${i + 1} name`} value={pair.name} onChange={(_e, data) => patch(i, { name: data.value })} />
+          <Textarea className="wh-mono" aria-label={`${label} ${i + 1} value`} rows={1} placeholder="${NAME}" value={pair.value} onChange={(_e, data) => patch(i, { value: data.value })} />
           </div>
           <Button size="small" appearance="subtle" aria-label={`Remove ${label} ${i + 1}`} onClick={() => onChange(pairs.filter((_p, j) => j !== i))}>×</Button>
           </div>
@@ -352,7 +352,7 @@ export function WorkflowSettingsCard({
               return (
                 <div key={row.key} style={rowStyle(narrow)}>
                   <Field label="Server name" validationState={problem ? 'error' : 'none'} validationMessage={problem}>
-                    <Input value={row.name} onChange={(_e, data) => patchServer(i, { name: data.value })} />
+                    <Input className="wh-mono" value={row.name} onChange={(_e, data) => patchServer(i, { name: data.value })} />
                   </Field>
                   <Field label="Server type">
                     <Dropdown
@@ -366,7 +366,7 @@ export function WorkflowSettingsCard({
                   {row.kind === 'stdio' ? (
                     <>
                       <Field label="Command">
-                        <Input value={row.command} onChange={(_e, data) => patchServer(i, { command: data.value })} />
+                        <Input className="wh-mono" value={row.command} onChange={(_e, data) => patchServer(i, { command: data.value })} />
                       </Field>
                       <ArgsEditor values={row.args} onChange={args => patchServer(i, { args })} />
                       <PairsEditor label="Env" addLabel="Add env variable" pairs={row.env} onChange={env => patchServer(i, { env })} />
@@ -416,7 +416,7 @@ export function WorkflowSettingsCard({
               return (
                 <div key={row.key} style={rowStyle(narrow)}>
                   <Field label="Name" validationState={problem ? 'error' : 'none'} validationMessage={problem}>
-                    <Input value={row.name} onChange={(_e, data) => renameInputRow(i, data.value)} />
+                    <Input className="wh-mono" value={row.name} onChange={(_e, data) => renameInputRow(i, data.value)} />
                   </Field>
                   <Field label="Prompt">
                     <Input

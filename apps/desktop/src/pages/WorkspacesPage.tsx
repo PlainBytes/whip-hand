@@ -1,8 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Badge, Button, createTableColumn, DataGrid, DataGridBody, DataGridCell, DataGridHeader,
-  DataGridHeaderCell, DataGridRow, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface,
-  DialogTitle, Text, Tooltip, type TableColumnDefinition,
+  Button,
+  createTableColumn,
+  DataGrid,
+  DataGridBody,
+  DataGridCell,
+  DataGridHeader,
+  DataGridHeaderCell,
+  DataGridRow,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Text,
+  Tooltip,
+  type TableColumnDefinition,
 } from '@fluentui/react-components';
 import { DeleteRegular, FolderOpenRegular, PinOffRegular, PinRegular } from '@fluentui/react-icons';
 import { useAgentClient } from '../agent/agent-context.tsx';
@@ -18,6 +32,7 @@ import { Page } from '../components/Page.tsx';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { RecentWorkspace, WorkspaceDetails, WorkspaceGit } from '../shared/protocol.gen.ts';
 import { formatStarted } from './run-columns.tsx';
+import { Tag } from '../components/Tag.tsx';
 
 // Stable reference: an inline `?? []` in a zustand selector loops forever.
 const EMPTY_RECENTS: RecentWorkspace[] = [];
@@ -84,14 +99,14 @@ function WorkspaceCard({ w, actions }: { w: WorkspaceDetails; actions: ColumnAct
     <div
       data-testid={`workspace-card-${w.path}`}
       style={{
-        display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 12px', borderRadius: 6,
+        display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 12px', borderRadius: 'var(--radius-m)',
         border: '1px solid var(--colorNeutralStroke2)', background: 'var(--colorNeutralBackground1)',
       }}
     >
       <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
         <WorkspaceDot path={w.path} identityKey={w.identityKey} />
         <Text weight="semibold" truncate wrap={false} style={{ flex: 1, minWidth: 0 }}>{basename(w.path)}</Text>
-        {actions.isCurrent(w) && <Badge appearance="tint" color="brand" size="small">Current</Badge>}
+        {actions.isCurrent(w) && <Tag tone="indigo">current</Tag>}
         {w.pinned && <PinRegular aria-label="Pinned" />}
       </span>
       <Text size={100} truncate wrap={false} style={dim}>{w.path}</Text>
@@ -116,7 +131,7 @@ const makeColumns = (actions: ColumnActions): TableColumnDefinition<WorkspaceDet
         <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <Text weight="semibold" truncate wrap={false}>{basename(w.path)}</Text>
-            {isCurrent(w) && <Badge appearance="tint" color="brand" size="small">Current</Badge>}
+            {isCurrent(w) && <Tag tone="indigo">current</Tag>}
           </span>
           <Text size={100} truncate wrap={false} style={{ color: 'var(--colorNeutralForeground3)' }}>
             {w.path}
@@ -321,8 +336,8 @@ export function WorkspacesPage() {
                 </div>
               </DialogContent>
               <DialogActions>
+                <Button autoFocus onClick={() => setRemoving(null)}>Cancel</Button>
                 <Button appearance="primary" onClick={() => void confirmRemove(removing)}>Remove</Button>
-                <Button onClick={() => setRemoving(null)}>Cancel</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
-  Badge, Button, MessageBar, MessageBarBody, Text,
+  Button,
+  Text,
 } from '@fluentui/react-components';
 import {
   Copy20Regular, Delete20Regular, Edit20Regular, Play20Regular,
@@ -13,6 +14,8 @@ import { dataFlow, ordinals as ordinalsOf, type DataFlowEntry } from '../../lib/
 import { StepTrack } from './StepTrack.tsx';
 import { DangerButton } from '../DangerButton.tsx';
 import { useNarrowLayout } from '../../lib/use-narrow-layout.ts';
+import { Tag } from '../Tag.tsx';
+import { PbMessageBar } from '../PbMessageBar.tsx';
 
 /** One entry of the listWorkflows result: a parsed workflow, or the error that stopped it parsing. */
 export type WorkflowEntry = ListWorkflowsResult[number];
@@ -119,8 +122,8 @@ export function WorkflowLane({
         }}
       >
         <Text weight="semibold" size={500}>{entry.name}</Text>
-        {entry.source === 'workspace' && <Badge appearance="tint" color="informative">Workspace</Badge>}
-        {entry.source === 'global' && <Badge appearance="tint" color="brand">Global</Badge>}
+        {entry.source === 'workspace' && <Tag>workspace</Tag>}
+        {entry.source === 'global' && <Tag>global</Tag>}
         {workflow && (
           <Text size={200} style={{ color: 'var(--colorNeutralForeground3)' }}>{stepAndLoopCounts(workflow)}</Text>
         )}
@@ -156,9 +159,7 @@ export function WorkflowLane({
         )}
 
         {!workflow ? (
-          <MessageBar intent="error">
-            <MessageBarBody>{entry.error ?? 'This workflow could not be read.'}</MessageBarBody>
-          </MessageBar>
+          <PbMessageBar intent="error">{entry.error ?? 'This workflow could not be read.'}</PbMessageBar>
         ) : (
           <StepTrack
             steps={workflow.steps}

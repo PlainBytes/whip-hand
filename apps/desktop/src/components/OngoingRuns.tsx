@@ -1,11 +1,10 @@
-import { Badge, Button, Spinner, Tooltip } from '@fluentui/react-components';
-import { DismissFilled, PauseFilled } from '@fluentui/react-icons';
+import { Button, Tooltip } from '@fluentui/react-components';
 import { WorkspaceDot } from './WorkspaceDot.tsx';
 import { RowGlyph, RowTrailing, SIDEBAR_ROW_GAP, SIDEBAR_ROW_STYLE } from './sidebar-row.tsx';
 import { isWaitingJob, type JobState } from '../state/store.ts';
 import { AWAIT_LABEL, manualLabel } from '../lib/await-copy.ts';
-import { STATUS_BADGE_SIZE, STATUS_SPINNER_SIZE, WAITING_BADGE_COLOR } from '../lib/status-style.ts';
 import { basename } from '../lib/workspace-identity.ts';
+import { StatusMark } from './StatusMark.tsx';
 
 /** Beyond this, the rest collapse into a single "+N more" row into Activity. */
 const MAX_ROWS = 5;
@@ -53,8 +52,8 @@ export function sameOngoingRows(a: readonly JobState[], b: readonly JobState[]):
 export type RunStatus = 'running' | 'waiting' | 'failed';
 
 /**
- * The row's trailing marker, mirroring the shape of `StepStatusIcon`: a
- * spinner while the run is live, and a filled circular badge once it's
+ * The row's trailing marker, mirroring the shape of `StepStatusIcon`: the
+ * hexagon spinner while the run is live, and a filled square mark once it's
  * waiting on the human (or failed). `failed` is not reachable from this list
  * today — `ongoingJobs` filters to `!job.finished`, so a failed run leaves
  * the sidebar the moment it fails — but is kept ready for if that selector
@@ -64,15 +63,11 @@ export type RunStatus = 'running' | 'waiting' | 'failed';
 export function RunStatusIcon({ status }: { status: RunStatus }) {
   switch (status) {
     case 'running':
-      return <Spinner size={STATUS_SPINNER_SIZE} />;
+      return <StatusMark tone="running" aria-label="Running" />;
     case 'waiting':
-      return (
-        <Badge appearance="filled" shape="circular" color={WAITING_BADGE_COLOR} size={STATUS_BADGE_SIZE} icon={<PauseFilled />} />
-      );
+      return <StatusMark tone="wait" aria-label="Waiting on you" />;
     case 'failed':
-      return (
-        <Badge appearance="filled" shape="circular" color="danger" size={STATUS_BADGE_SIZE} icon={<DismissFilled />} />
-      );
+      return <StatusMark tone="fail" aria-label="Failed" />;
   }
 }
 

@@ -1,20 +1,17 @@
-import { Button, CounterBadge, Tooltip, type CounterBadgeProps } from '@fluentui/react-components';
+import { Button, Tooltip } from '@fluentui/react-components';
 import { pagesInGroup, type NavGroup, type PageDef, type PageId } from '../nav.ts';
 import { PanelLeftContractRegular, PanelLeftExpandRegular } from '@fluentui/react-icons';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 import { OngoingRuns, sameOngoingRows } from './OngoingRuns.tsx';
 import {
-  RowGlyph, RowTrailing, SIDEBAR_GROUP_GAP, SIDEBAR_RAIL_ROW_STYLE, SIDEBAR_ROW_GAP, SIDEBAR_ROW_STYLE,
+  RowGlyph, SIDEBAR_GROUP_GAP, SIDEBAR_RAIL_ROW_STYLE, SIDEBAR_ROW_GAP, SIDEBAR_ROW_STYLE,
   SIDEBAR_WIDTH_COLLAPSED, SIDEBAR_WIDTH_EXPANDED,
 } from './sidebar-row.tsx';
-import { WAITING_BADGE_COLOR, STATUS_BADGE_SIZE } from '../lib/status-style.ts';
+import { NavCount } from './NavCount.tsx';
 import { useAppStore, ongoingJobs, waitingJobs, type JobState } from '../state/store.ts';
 import { useAppStoreStable } from '../state/use-stable-selector.ts';
 import { useCapabilities } from '../capabilities.tsx';
 import { IS_MAC } from '../lib/tab-shortcuts.ts';
-
-/** Fluent's CounterBadge restricts `color` in its types only — see NavItem. */
-type CounterBadgeColor = CounterBadgeProps['color'];
 
 /**
  * A navigation list, not a TabList. Fluent's Tab carries role="tab", which
@@ -51,7 +48,7 @@ function RemoteAccessIndicator({ collapsed }: { collapsed: boolean }) {
           <span
             aria-hidden
             style={{
-              width: 8, height: 8, borderRadius: '50%',
+              width: 8, height: 8, borderRadius: 'var(--radius-xs)',
               background: 'var(--colorPaletteGreenForeground1)', flexShrink: 0,
             }}
           />
@@ -118,33 +115,21 @@ function NavItem({ def, selected, disabled, collapsed, badge, badgeUrgent, onSel
 }) {
   // The badge is aria-hidden, so the count has to reach the name here.
   const name = badge > 0 ? `${def.label} (${badge} running)` : def.label;
-  const badgeColor = (badgeUrgent ? WAITING_BADGE_COLOR : 'informative') as CounterBadgeColor;
   // Collapsed passes no children at all: any child, even `false`, makes Fluent
   // treat the button as labelled and add the icon's label-side margin, which
   // pulls the icon off centre.
   const children = collapsed ? undefined : (
     <>
       {def.label}
-      {badge > 0 && (
-        <RowTrailing>
-          <CounterBadge
-            aria-hidden
-            count={badge}
-            appearance="filled"
-            size={STATUS_BADGE_SIZE}
-            // Fluent's CounterBadge type omits 'warning' from `color`, but
-            // the styles are the shared Badge ones — the yellow fill and its
-            // dark number render exactly like any other filled warning badge.
-            color={badgeColor}
-          />
-        </RowTrailing>
-      )}
+      {badge > 0 && <NavCount count={badge} urgent={badgeUrgent} />}
     </>
   );
   const button = (
     <Button
       appearance="subtle"
-      icon={<def.icon />}
+      // PlainBytes marks the current item by its ground and an indigo icon,
+      // not by a bar: one accent, no second colour for "you are here".
+      icon={<def.icon style={{ color: selected ? 'var(--indigo)' : 'var(--ink-muted)' }} />}
       disabled={disabled}
       aria-current={selected ? 'page' : undefined}
       aria-label={badge > 0 || collapsed ? name : undefined}
@@ -156,7 +141,9 @@ function NavItem({ def, selected, disabled, collapsed, badge, badgeUrgent, onSel
         ...SIDEBAR_ROW_STYLE,
         ...(collapsed ? SIDEBAR_RAIL_ROW_STYLE : null),
         width: '100%',
-        background: selected ? 'var(--colorNeutralBackground2)' : undefined,
+        fontSize: 13,
+        fontWeight: 600,
+        background: selected ? 'var(--surface-selected)' : undefined,
       }}
     >
       {children}
@@ -165,20 +152,6 @@ function NavItem({ def, selected, disabled, collapsed, badge, badgeUrgent, onSel
 
   return (
     <div style={{ position: 'relative' }}>
-      {selected && (
-        // An overlay, not `borderLeft`: a border widens the button's box by
-        // 2px, pushing its content 1px right of every other sidebar row —
-        // the exact drift this rail is meant to remove. An overlay also
-        // can't collide with Fluent's own focus-visible inset shadow the way
-        // an `inset` box-shadow would.
-        <span
-          aria-hidden
-          style={{
-            position: 'absolute', left: 0, top: 4, bottom: 4, width: 2,
-            borderRadius: 1, background: 'var(--colorBrandForeground1)',
-          }}
-        />
-      )}
       {collapsed ? (
         <Tooltip content={name} relationship="label" positioning="after">
           {button}
@@ -186,7 +159,10 @@ function NavItem({ def, selected, disabled, collapsed, badge, badgeUrgent, onSel
       ) : button}
       {collapsed && badge > 0 && (
         <span aria-hidden style={{ position: 'absolute', top: 3, right: 3, display: 'flex', pointerEvents: 'none' }}>
-          <CounterBadge aria-hidden dot count={badge} appearance="filled" size="small" color={badgeColor} />
+          <span
+            className="pb-status__mark"
+            style={{ background: badgeUrgent ? 'var(--signal-wait)' : 'var(--indigo)' }}
+          />
         </span>
       )}
     </div>
@@ -251,7 +227,9 @@ export function Sidebar({ page, onSelectPage, onOpenRun, collapsed = false, onTo
         // (Preferences, …) past the window's bottom edge.
         minHeight: 0,
         overflow: 'hidden',
-        borderRight: '1px solid var(--colorNeutralStroke2)',
+        // The PlainBytes app shell: a sunken sidebar, one hairline to the main column.
+        background: 'var(--surface-sunken)',
+        borderRight: '1px solid var(--line)',
         padding: 8,
         width: collapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH_EXPANDED,
         flexShrink: 0,

@@ -21,7 +21,7 @@ export const SIDEBAR_ROW_STYLE: CSSProperties = {
   // 24 + 3·2 + 1·2 = 32px. Horizontal stays 12px, matching Fluent's Button.
   padding: '3px 12px',
   border: '1px solid transparent',
-  borderRadius: 4,
+  borderRadius: 'var(--radius-m)',
 };
 
 /**

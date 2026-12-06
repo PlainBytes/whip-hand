@@ -82,8 +82,10 @@ describe('DiffFileView', () => {
     const { container, unmount } = render(<DiffFileView file={entry()} />);
     expect(container.querySelectorAll('[data-side="left"]').length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('switch', { name: /side by side/i }));
+    expect(screen.getByRole('button', { name: 'Side by side' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Unified' }));
     expect(container.querySelectorAll('[data-side="left"]')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Unified' })).toHaveAttribute('aria-pressed', 'true');
     unmount();
 
     const again = render(<DiffFileView file={entry()} />);
@@ -135,13 +137,15 @@ describe('DiffFileView', () => {
     // It is a fact about the file, not about how it is being looked at.
     const file = entry({ patch: 'diff --git a/x b/x\n@@ -1,2 +1,2 @@\n-a\r\n-b\r\n+a\n+b\n' });
     render(<DiffFileView file={file} />);
-    fireEvent.click(screen.getByRole('switch', { name: /side by side/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Unified' }));
     expect(screen.getByTestId('diff-line-endings-only')).toBeInTheDocument();
   });
 
   it('names a rename with both paths', () => {
     render(<DiffFileView file={entry({ oldPath: 'src/old.ts', status: 'renamed' })} />);
-    expect(screen.getByTestId('diff-file-path')).toHaveTextContent('src/old.ts → src/x.ts');
+    const header = screen.getByTestId('diff-file-path');
+    expect(header.querySelector('.pb-panehead__name')).toHaveTextContent('x.ts');
+    expect(header.querySelector('.pb-panehead__meta')).toHaveTextContent('from src/old.ts');
   });
 
   describe('a file past the old 2000-row cap', () => {

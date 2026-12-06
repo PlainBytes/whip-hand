@@ -10,8 +10,15 @@ import {
 } from '@dnd-kit/core';
 import { getEventCoordinates } from '@dnd-kit/utilities';
 import {
-  Badge, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  MessageBar, MessageBarBody, Spinner, Text, Tooltip,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Text,
+  Tooltip,
 } from '@fluentui/react-components';
 import { Add20Regular, Delete20Regular, Dismiss20Regular, Save20Regular, Sparkle20Regular } from '@fluentui/react-icons';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
@@ -36,6 +43,9 @@ import { StepSummary } from '../components/StepSummary.tsx';
 import { projectDrop, type DropProjection } from '../lib/drag-projection.ts';
 import type { EditorRow } from '../lib/editor-model.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
+import { Tag } from '../components/Tag.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 export interface WorkflowEditorProps {
   workflow: Workflow;
@@ -517,7 +527,7 @@ export function WorkflowEditor({
       >
         {blocked && (
           <span style={{
-            position: 'absolute', right: 0, top: 2, padding: '0 6px', borderRadius: 4, fontSize: 12,
+            position: 'absolute', right: 0, top: 2, padding: '0 6px', borderRadius: 'var(--radius-s)', fontSize: 12,
             background: 'var(--colorPaletteRedBackground1)', color: 'var(--colorPaletteRedForeground1)',
             border: `1px solid ${color}`, whiteSpace: 'nowrap', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis',
           }}>
@@ -604,8 +614,8 @@ export function WorkflowEditor({
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <Text weight="semibold" size={500}>
             Edit workflow: {name}
-            {source === 'workspace' && <Badge appearance="tint" color="informative" style={{ marginLeft: 8 }}>Workspace</Badge>}
-            {source === 'global' && <Badge appearance="tint" color="brand" style={{ marginLeft: 8 }}>Global</Badge>}
+            {source === 'workspace' && <Tag style={{ marginLeft: 8 }}>workspace</Tag>}
+            {source === 'global' && <Tag style={{ marginLeft: 8 }}>global</Tag>}
           </Text>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <DangerButton
@@ -637,7 +647,7 @@ export function WorkflowEditor({
             <Button
               appearance="primary"
               disabled={saving}
-              icon={saving ? <Spinner size="tiny" /> : <Save20Regular />}
+              icon={saving ? <PbSpinner /> : <Save20Regular />}
               onClick={() => void save()}
             >
               {saving ? 'Saving…' : 'Save'}
@@ -658,20 +668,18 @@ export function WorkflowEditor({
       )}
       <div ref={bodyRef} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {saveError && (
-          <MessageBar intent="error">
+          <PbMessageBar intent="error" word="Not saved">
             {/* A WorkflowError-style server message is several lines, joined with '\n  - '. */}
-            <MessageBarBody style={{ whiteSpace: 'pre-wrap' }}>{saveError}</MessageBarBody>
-          </MessageBar>
+            <span style={{ whiteSpace: 'pre-wrap' }}>{saveError}</span>
+          </PbMessageBar>
         )}
         {showProblems && allProblems.length > 0 && (
-          <MessageBar intent="error">
-            <MessageBarBody>
+          <PbMessageBar intent="error">
               <div>{allProblems.length} problem{allProblems.length === 1 ? '' : 's'}:</div>
               <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
                 {allProblems.map((problem, i) => <li key={`${i}:${problem}`}>{problem}</li>)}
               </ul>
-            </MessageBarBody>
-          </MessageBar>
+            </PbMessageBar>
         )}
         <WorkflowSettingsCard
           workflow={draft}
@@ -757,8 +765,8 @@ export function WorkflowEditor({
               <div
                 data-testid="drag-overlay"
                 style={{
-                  border: '1px solid var(--colorBrandStroke1)', borderRadius: 4, padding: '6px 10px',
-                  background: 'var(--colorNeutralBackground1)', boxShadow: 'var(--shadow16)', cursor: 'grabbing',
+                  border: '1px solid var(--colorBrandStroke1)', borderRadius: 'var(--radius-m)', padding: '6px 10px',
+                  background: 'var(--surface-raised)', boxShadow: 'var(--shadow-overlay)', cursor: 'grabbing',
                 }}
               >
                 <StepSummary

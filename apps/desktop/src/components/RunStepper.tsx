@@ -13,7 +13,6 @@ import type { StepAwaiting } from './run-stepper/types.ts';
 // The public entry point for this component: callers import these from here,
 // wherever they now live.
 export { StepDetails, StepStatusIcon } from './run-stepper/StepPill.tsx';
-export { stepStatusColor } from './run-stepper/step-facts.ts';
 export type { StepAwaiting } from './run-stepper/types.ts';
 
 /**
@@ -225,8 +224,9 @@ export function RunStepper({
                 // room.
                 <div
                   aria-hidden
+                  className="pb-steps__link"
                   data-testid={`step-connector-${node.key}`}
-                  style={{ flex: '0 0 12px', height: 1, background: 'var(--colorNeutralStroke2)' }}
+                  style={{ flex: '0 0 12px' }}
                 />
               )}
               {nodeView(node)}

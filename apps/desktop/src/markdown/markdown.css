@@ -1,12 +1,13 @@
 /*
- * GitHub-faithful prose, written entirely against Fluent's palette tokens so
- * it follows the app's light/dark theme with no stylesheet to swap — the same
- * reasoning as the hljs block in index.css.
+ * Prose in the app's PlainBytes type scale (@plainbytes/ui rules/apps.md:
+ * h1 app-title, h2 app-heading, body app-body capped at 70 characters),
+ * written against Fluent's tokens so it follows the light/dark theme with no
+ * stylesheet to swap. pb-theme.ts gives those tokens their PlainBytes values.
  */
 .whiphand-markdown {
   color: var(--colorNeutralForeground1);
   font-size: var(--fontSizeBase300);
-  line-height: 1.6;
+  line-height: 1.45;
   overflow-wrap: break-word;
 }
 
@@ -20,16 +21,16 @@
 .whiphand-markdown h5,
 .whiphand-markdown h6 {
   margin: 24px 0 16px;
-  font-weight: var(--fontWeightSemibold);
-  line-height: 1.25;
+  font-weight: 600;
+  line-height: 1.35;
   /* Sticky page chrome must not cover a heading jumped to by anchor or find. */
   scroll-margin-top: 16px;
 }
 
-.whiphand-markdown h1 { font-size: var(--fontSizeHero700); }
-.whiphand-markdown h2 { font-size: var(--fontSizeBase600); }
-.whiphand-markdown h3 { font-size: var(--fontSizeBase500); }
-.whiphand-markdown h4 { font-size: var(--fontSizeBase400); }
+.whiphand-markdown h1 { font-size: 20px; font-weight: 650; line-height: 1.3; letter-spacing: -0.01em; }
+.whiphand-markdown h2 { font-size: 16px; }
+.whiphand-markdown h3,
+.whiphand-markdown h4 { font-size: var(--fontSizeBase300); }
 .whiphand-markdown h5,
 .whiphand-markdown h6 { font-size: var(--fontSizeBase300); color: var(--colorNeutralForeground2); }
 
@@ -48,6 +49,9 @@
 
 .whiphand-markdown ul,
 .whiphand-markdown ol { padding-left: 24px; }
+.whiphand-markdown p,
+.whiphand-markdown li,
+.whiphand-markdown blockquote { max-width: 70ch; }
 .whiphand-markdown li + li { margin-top: 4px; }
 .whiphand-markdown li > ul,
 .whiphand-markdown li > ol { margin-bottom: 0; }
@@ -75,7 +79,6 @@
 
 .whiphand-markdown code {
   padding: 2px 5px;
-  border-radius: var(--borderRadiusSmall);
   background: var(--colorNeutralBackground3);
   font-family: var(--fontFamilyMonospace);
   font-size: 0.9em;
@@ -84,7 +87,6 @@
 .whiphand-markdown pre {
   padding: 12px;
   border: 1px solid var(--colorNeutralStroke2);
-  border-radius: var(--borderRadiusMedium);
   background: var(--colorNeutralBackground2);
   overflow-x: auto;
 }
@@ -111,7 +113,6 @@
   display: inline-block;
   padding: 4px 8px;
   border: 1px dashed var(--colorNeutralStroke2);
-  border-radius: var(--borderRadiusSmall);
   color: var(--colorNeutralForeground3);
   font-size: var(--fontSizeBase200);
 }
@@ -125,7 +126,6 @@
   color: var(--colorNeutralForeground4);
   text-decoration: none;
   opacity: 0;
-  transition: opacity 100ms ease;
 }
 
 .whiphand-markdown h1:hover .whiphand-markdown-anchor,
@@ -149,7 +149,6 @@
   top: 4px;
   right: 4px;
   opacity: 0;
-  transition: opacity 100ms ease;
 }
 
 /* Keyboard users get the bar too — hover alone would strand them. */
@@ -175,7 +174,6 @@
   margin-bottom: 16px;
   padding: 12px;
   border: 1px solid var(--colorNeutralStroke2);
-  border-radius: var(--borderRadiusMedium);
   background: var(--colorNeutralBackground1);
   overflow-x: auto;
 }
@@ -203,7 +201,6 @@
 
 .whiphand-markdown mark {
   padding: 0 1px;
-  border-radius: var(--borderRadiusSmall);
   background: var(--colorPaletteYellowBackground2);
   color: var(--colorNeutralForeground1);
 }

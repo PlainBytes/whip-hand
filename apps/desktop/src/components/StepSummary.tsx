@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react';
-import { Badge, Button, Text } from '@fluentui/react-components';
+import { Button, Text } from '@fluentui/react-components';
 import type { Step } from '../shared/types.ts';
 import { isCommandStep, isContainerStep, isLoopStep, isStagesStep } from '../shared/steps.ts';
 import { ATTACHMENTS_REF } from '../shared/attachments.ts';
+import { Tag } from './Tag.tsx';
 
-const KIND_COLOR = {
-  agent: 'informative', command: 'severe', manual: 'important',
-  approval: 'important', loop: 'brand', stages: 'brand',
+/** Kinds are neutral; the two that give a workflow its structure are indigo. */
+const KIND_TONE = {
+  agent: 'neutral', command: 'neutral', manual: 'neutral',
+  approval: 'neutral', loop: 'indigo', stages: 'indigo',
 } as const;
 
 export interface StepSummaryProps {
@@ -58,21 +60,21 @@ export function StepSummary({
         display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0,
         opacity: disabled ? 0.55 : 1,
         background: highlight ? HIGHLIGHT_BACKGROUND[highlight] : undefined,
-        borderRadius: 4,
+        borderRadius: 'var(--radius-s)',
       }}
     >
       <Text size={200} style={{ minWidth: 18, textAlign: 'right', color: 'var(--colorNeutralForeground3)' }}>
         {ordinal}
       </Text>
       <Text weight="semibold" data-testid="step-summary-step-id">{step.id}</Text>
-      <Badge appearance="tint" color={KIND_COLOR[step.kind]} size="small">{step.kind}</Badge>
-      {!isContainerStep(step) && step.verdict && <Badge appearance="tint" color="success" size="small">verdict</Badge>}
-      {endsLoop && <Badge appearance="tint" color="brand" size="small">ends loop</Badge>}
-      {disabled && <Badge appearance="tint" color="subtle" size="small">disabled</Badge>}
+      <Tag tone={KIND_TONE[step.kind]}>{step.kind}</Tag>
+      {!isContainerStep(step) && step.verdict && <Tag tone="ok">verdict</Tag>}
+      {endsLoop && <Tag tone="indigo">ends loop</Tag>}
+      {disabled && <Tag>disabled</Tag>}
       {!!problemCount && (
-        <Badge appearance="tint" color="danger" size="small">
+        <Tag tone="fail">
           {problemCount} problem{problemCount === 1 ? '' : 's'}
-        </Badge>
+        </Tag>
       )}
       {isLoopStep(step) ? (
         <Text size={200} style={{ marginLeft: 'auto', color: 'var(--colorNeutralForeground3)' }}>

@@ -6,9 +6,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  MessageBar, MessageBarBody, Spinner, Tab, TabList, Text,
+  Text,
 } from '@fluentui/react-components';
-import { DocumentText48Regular, Edit20Regular, Save20Regular, Dismiss20Regular } from '@fluentui/react-icons';
+import { Copy16Regular, DocumentText48Regular, Edit16Regular, Save16Regular, Dismiss16Regular } from '@fluentui/react-icons';
 import { CodeEditor } from './CodeEditor.tsx';
 import { DismissibleWarning } from './DismissibleWarning.tsx';
 import { EmptyState } from './EmptyState.tsx';
@@ -26,6 +26,11 @@ import { useShortcut } from '../lib/use-global-shortcut.ts';
 import { PdfView } from '../pdf/PdfView.tsx';
 import { formatBytes } from '../shared/format.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { copyText } from '../lib/copy-text.ts';
+import { PaneHeader } from './PaneHeader.tsx';
+import { SegmentedSwitch } from './SegmentedSwitch.tsx';
+import { PbSpinner } from './PbSpinner.tsx';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 interface Loaded {
   path: string;
@@ -79,8 +84,26 @@ export interface DocContext {
   openExternal?: (url: string) => void;
 }
 
+/**
+ * `path` as the header shows it: relative to `root` when it lies inside, with
+ * `/` separators whatever the platform wrote.
+ */
+export function displayPath(path: string, root: string | undefined): string {
+  let shown = path;
+  if (root) {
+    const base = root.replace(/[\\/]+$/, '');
+    if (path.startsWith(`${base}/`) || path.startsWith(`${base}\\`)) shown = path.slice(base.length + 1);
+  }
+  return shown.replace(/\\/g, '/');
+}
+
 export interface FilePreviewProps {
   path: string | null;
+  /**
+   * The workspace or run directory the header shows `path` relative to. The
+   * absolute path stays in the Copy path action and the tooltip.
+   */
+  rootPath?: string;
   onDirtyChange: (dirty: boolean) => void;
   /** New-file flow: open straight in edit mode, since there's nothing to render. */
   startInEditMode?: boolean;
@@ -101,7 +124,7 @@ export interface FilePreviewProps {
 }
 
 export function FilePreview({
-  path, onDirtyChange, startInEditMode, reloadToken, docContext, live,
+  path, rootPath, onDirtyChange, startInEditMode, reloadToken, docContext, live,
 }: FilePreviewProps) {
   const fs = useFileSystem();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -634,58 +657,185 @@ export function FilePreview({
   const hasEditableContent = loaded !== null
     && (loaded.kind === 'markdown' || loaded.kind === 'text');
 
-  // Both host pages wrap this component in a `display: flex` pane so the
-  // preview can fill it. Every one of these early returns is the pane's
-  // *sole* child, so it is a flex item too — and a row-direction flex item's
-  // default `align-self: stretch` would silently stretch each of these to
-  // the pane's full height. For an <img> that also distorts its aspect ratio,
-  // and since the pane is `overflow: hidden`, a tall image would lose its
-  // scrollbar and simply clip. `alignSelf: 'flex-start'` opts every one of
-  // these back into sizing to its own content, matching the pre-Task-9
-  // layout; the image also gets `maxHeight`/`objectFit` so a tall one
-  // shrinks to fit instead of needing to scroll (there is no scroll
-  // container out here — that only exists on the editable/markdown path).
-  const earlyReturnStyle = { alignSelf: 'flex-start' as const };
   if (!path) {
     return (
-      <EmptyState icon={<DocumentText48Regular />}>Select a file to preview it.</EmptyState>
+      <EmptyState icon={<DocumentText48Regular />} title="No file selected">Select a file to preview it.</EmptyState>
     );
   }
+
+  // The header shows in every state, loading and failed ones included, so the
+  // reader always sees which file the pane is about. The path is relative;
+  // the absolute one is the tooltip and what Copy path copies.
+  const shownFile = loaded?.path ?? path;
+  const isMarkdown = loaded?.kind === 'markdown';
+  const ready = !error && tooLarge === null && !loading && loaded !== null;
+  const editable = ready && isTextKind(loaded.kind);
+  const showToggle = ready && isMarkdown && !editing;
+
+  const header = (
+    <PaneHeader
+      path={displayPath(shownFile, rootPath)}
+      tooltip={shownFile}
+      meta={ready ? formatBytes(loaded.size) : undefined}
+      actions={(
+        <>
+          {showToggle && (
+            <SegmentedSwitch
+              label="View"
+              options={[{ value: 'rendered', label: 'Rendered' }, { value: 'source', label: 'Source' }]}
+              value={view}
+              onChange={next => {
+                lastView = next;
+                setView(next);
+              }}
+            />
+          )}
+          <Button
+            appearance="subtle"
+            size="small"
+            icon={<Copy16Regular />}
+            aria-label="Copy path"
+            title={shownFile}
+            onClick={() => void copyText(shownFile).catch(() => {})}
+          />
+          {/* At most one labelled action, last: Edit, or Save and Cancel. */}
+          {editable && (editing ? (
+            <>
+              <Button size="small" appearance="primary" icon={<Save16Regular />} onClick={() => void save()}>Save</Button>
+              <Button size="small" icon={<Dismiss16Regular />} onClick={cancelEdit}>Cancel</Button>
+            </>
+          ) : (
+            <Button size="small" icon={<Edit16Regular />} onClick={startEdit}>Edit</Button>
+          ))}
+        </>
+      )}
+    />
+  );
+
+  /** A body that only says something: padded, and as tall as its content. */
+  const note = (content: React.ReactNode) => <div style={{ padding: '12px 16px' }}>{content}</div>;
+
+  let body: React.ReactNode;
   if (error) {
-    return (
-      <MessageBar intent="error" style={earlyReturnStyle}>
-        <MessageBarBody>Could not open this file: {error}</MessageBarBody>
-      </MessageBar>
+    body = note(
+      <PbMessageBar intent="error">Could not open this file: {error}</PbMessageBar>,
+    );
+  } else if (tooLarge !== null) {
+    body = note(<Text>Too large to preview ({formatBytes(tooLarge)}).</Text>);
+  } else if (!ready) {
+    body = note(<PbSpinner label="Opening…" />);
+  } else if (loaded.kind === 'pdf') {
+    // A PDF fills the pane and scrolls inside it. As with the text, there is
+    // no Edit and no Ctrl/Cmd-F (`findable` is false) over it.
+    body = <PdfView path={loaded.path} bytes={loaded.bytes ?? new Uint8Array()} />;
+  } else if (loaded.kind === 'binary') {
+    body = note(<Text>Binary file — {formatBytes(loaded.size)}.</Text>);
+  } else if (!editable) {
+    body = (
+      <div className="pb-pane__scroll" tabIndex={0} style={{ padding: '12px 16px' }}>
+        <img
+          src={loaded.imageUrl}
+          alt={shownFile}
+          // A tall image shrinks to fit rather than needing to scroll.
+          style={{ display: 'block', maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+        />
+      </div>
+    );
+  } else {
+    const notices = saveError !== null || diskChanged || (findOpen && findable);
+    body = (
+      <>
+        {notices && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 12px 0' }}>
+            {saveError && (
+              <PbMessageBar intent="error">Could not save this file: {saveError}</PbMessageBar>
+            )}
+
+            {diskChanged && (
+              <DismissibleWarning
+                dismissKey={`disk-changed:${path}`}
+                /*
+                 * Withdrawn once reloading is known to be impossible: a button
+                 * that has already failed for a reason that will not change is
+                 * worse than no button, since pressing it looks like nothing
+                 * happening. A retryable failure keeps it.
+                 */
+                actions={(reloadBlocked === null || reloadBlocked.retryable) && (
+                  <Button size="small" onClick={() => void reload({ overwriteDraft: true })}>Reload</Button>
+                )}
+              >
+                This file changed on disk while you were editing it.
+                {reloadBlocked && ` ${reloadBlocked.reason}`}
+              </DismissibleWarning>
+            )}
+
+            {findOpen && findable && (
+              <FindBar
+                query={findQuery}
+                total={findTotal}
+                unreachable={findCounts.unreachable}
+                activeIndex={findActive}
+                // The source view counts by scanning text; there is nothing marked
+                // there to step to, so the controls say so rather than moving a
+                // counter over a document that never scrolls.
+                canStep={view === 'rendered'}
+                focusToken={findFocusToken}
+                onQueryChange={setFindQuery}
+                onStep={step}
+                onClose={closeFind}
+              />
+            )}
+          </div>
+        )}
+
+        <div
+          data-testid="preview-scroll"
+          ref={scrollRef}
+          className="pb-pane__scroll"
+          // Focusable so a keyboard user can scroll it without needing to tab
+          // into something inside first, and so a Ctrl/Cmd-F handler can
+          // attach to it directly.
+          tabIndex={0}
+          style={{ padding: editing ? 0 : '12px 16px' }}
+        >
+          {editing ? (
+            // Highlighted by the same highlight.js call, and the same language
+            // map, as the Source view below — editing a file and reading it
+            // should not be two different-looking things. CodeEditor owns its
+            // own layout rather than a pile of overrides on Fluent's Textarea
+            // (which fought this scroll container over its own max-height).
+            <CodeEditor
+              value={draft}
+              onChange={setDraft}
+              language={languageForPath(loaded.path)}
+              onKeyDown={event => {
+                if ((event.ctrlKey || event.metaKey) && event.key === 's') {
+                  event.preventDefault();
+                  void save();
+                }
+              }}
+            />
+          ) : isMarkdown && view === 'rendered' ? (
+            <Markdown
+              text={loaded.text ?? ''}
+              resolve={docContext?.resolve}
+              onNavigate={docContext?.onNavigate}
+              openExternal={docContext?.openExternal}
+              loadImage={loadImage}
+              find={findOpen ? { query: findQuery, activeIndex: findActive, onMatchCount: reportCounts } : undefined}
+            />
+          ) : (
+            <pre style={{ margin: 0 }} data-testid="preview-source">
+              <code
+                className="hljs"
+                dangerouslySetInnerHTML={{ __html: highlightCode(loaded.text ?? '', languageForPath(loaded.path)) }}
+              />
+            </pre>
+          )}
+        </div>
+      </>
     );
   }
-  if (tooLarge !== null) {
-    return <Text style={earlyReturnStyle}>Too large to preview ({formatBytes(tooLarge)}).</Text>;
-  }
-  if (loading || !loaded) return <Spinner size="tiny" label="Opening…" style={earlyReturnStyle} />;
-
-  const editable = isTextKind(loaded.kind);
-  if (!editable) {
-    if (loaded.kind === 'pdf') {
-      // Not held to earlyReturnStyle: a PDF fills the pane and scrolls
-      // inside it, as the editable branch below does. PdfView's root is
-      // that same flex item — and, as with the text, there is no Edit and
-      // no Ctrl/Cmd-F (`findable` is false) over it.
-      return <PdfView path={loaded.path} bytes={loaded.bytes ?? new Uint8Array()} />;
-    }
-    if (loaded.kind === 'binary') {
-      return <Text style={earlyReturnStyle}>Binary file — {formatBytes(loaded.size)}. {loaded.path}</Text>;
-    }
-    return (
-      <img
-        src={loaded.imageUrl}
-        alt={loaded.path}
-        style={{ ...earlyReturnStyle, maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
-      />
-    );
-  }
-
-  const isMarkdown = loaded.kind === 'markdown';
-  const showToggle = isMarkdown && !editing;
 
   return (
     <div
@@ -706,123 +856,10 @@ export function FilePreview({
           closeFind();
         }
       }}
-      style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, width: '100%', height: '100%', minHeight: 0 }}
+      style={{ display: 'flex', flexDirection: 'column', flex: 1, width: '100%', height: '100%', minWidth: 0, minHeight: 0 }}
     >
-      {/* Wraps rather than overflowing when the pane is phone-narrow. */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <Text weight="semibold" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{loaded.path}</Text>
-        <div style={{ flex: 1 }} />
-        {showToggle && (
-          <TabList
-            size="small"
-            selectedValue={view}
-            onTabSelect={(_event, data) => {
-              const next = data.value as View;
-              lastView = next;
-              setView(next);
-            }}
-          >
-            <Tab value="rendered">Rendered</Tab>
-            <Tab value="source">Source</Tab>
-          </TabList>
-        )}
-        {/* Beside the file they act on — the same place on both pages that
-            host this pane. */}
-        {editing ? (
-          <>
-            <Button appearance="primary" icon={<Save20Regular />} onClick={() => void save()}>Save</Button>
-            <Button icon={<Dismiss20Regular />} onClick={cancelEdit}>Cancel</Button>
-          </>
-        ) : (
-          <Button icon={<Edit20Regular />} onClick={startEdit}>Edit</Button>
-        )}
-      </div>
-
-      {saveError && (
-        <MessageBar intent="error">
-          <MessageBarBody>Could not save this file: {saveError}</MessageBarBody>
-        </MessageBar>
-      )}
-
-      {diskChanged && (
-        <DismissibleWarning
-          dismissKey={`disk-changed:${path}`}
-          /*
-           * Withdrawn once reloading is known to be impossible: a button
-           * that has already failed for a reason that will not change is
-           * worse than no button, since pressing it looks like nothing
-           * happening. A retryable failure keeps it.
-           */
-          actions={(reloadBlocked === null || reloadBlocked.retryable) && (
-            <Button size="small" onClick={() => void reload({ overwriteDraft: true })}>Reload</Button>
-          )}
-        >
-          This file changed on disk while you were editing it.
-          {reloadBlocked && ` ${reloadBlocked.reason}`}
-        </DismissibleWarning>
-      )}
-
-      {findOpen && findable && (
-        <FindBar
-          query={findQuery}
-          total={findTotal}
-          unreachable={findCounts.unreachable}
-          activeIndex={findActive}
-          // The source view counts by scanning text; there is nothing marked
-          // there to step to, so the controls say so rather than moving a
-          // counter over a document that never scrolls.
-          canStep={view === 'rendered'}
-          focusToken={findFocusToken}
-          onQueryChange={setFindQuery}
-          onStep={step}
-          onClose={closeFind}
-        />
-      )}
-
-      <div
-        data-testid="preview-scroll"
-        ref={scrollRef}
-        // Focusable so a keyboard user can scroll it without needing to tab
-        // into something inside first, and so a Ctrl/Cmd-F handler can
-        // attach to it directly.
-        tabIndex={0}
-        style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
-      >
-        {editing ? (
-          // Highlighted by the same highlight.js call, and the same language
-          // map, as the Source view below — editing a file and reading it
-          // should not be two different-looking things. CodeEditor owns its
-          // own layout rather than a pile of overrides on Fluent's Textarea
-          // (which fought this scroll container over its own max-height).
-          <CodeEditor
-            value={draft}
-            onChange={setDraft}
-            language={languageForPath(loaded.path)}
-            onKeyDown={event => {
-              if ((event.ctrlKey || event.metaKey) && event.key === 's') {
-                event.preventDefault();
-                void save();
-              }
-            }}
-          />
-        ) : loaded.kind === 'markdown' && view === 'rendered' ? (
-          <Markdown
-            text={loaded.text ?? ''}
-            resolve={docContext?.resolve}
-            onNavigate={docContext?.onNavigate}
-            openExternal={docContext?.openExternal}
-            loadImage={loadImage}
-            find={findOpen ? { query: findQuery, activeIndex: findActive, onMatchCount: reportCounts } : undefined}
-          />
-        ) : (
-          <pre style={{ margin: 0 }} data-testid="preview-source">
-            <code
-              className="hljs"
-              dangerouslySetInnerHTML={{ __html: highlightCode(loaded.text ?? '', languageForPath(loaded.path)) }}
-            />
-          </pre>
-        )}
-      </div>
+      {header}
+      {body}
 
       {conflict !== null && (
         // Mounted only while there's an actual conflict, not rendered-but-
@@ -839,7 +876,7 @@ export function FilePreview({
                 Overwrite it with your version, or reload theirs and lose your edits?
               </DialogContent>
               <DialogActions>
-                <Button appearance="primary" onClick={() => void applySave(draft)}>Overwrite</Button>
+                <Button onClick={() => setConflict(null)}>Cancel</Button>
                 <Button
                   onClick={() => {
                     if (!conflict) return;
@@ -855,7 +892,7 @@ export function FilePreview({
                 >
                   Reload
                 </Button>
-                <Button onClick={() => setConflict(null)}>Cancel</Button>
+                <Button appearance="primary" onClick={() => void applySave(draft)}>Overwrite</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>

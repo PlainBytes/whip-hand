@@ -1,31 +1,51 @@
 /**
- * Presentational tree for the Files page: renders the flat node map from
- * use-file-tree as a Fluent v9 FlatTree (which brings keyboard navigation and
- * the treeitem/aria wiring with it), windowed so only the rows near the
- * viewport are rendered. Owns no data — the page passes state
- * down so the same nodes drive the preview pane.
+ * The PlainBytes file tree (`pb-tree`) for the Files page and a run's
+ * artifacts: 28px rows indented 16px a level, a twisty, a single-stroke icon
+ * and the name, under a PaneHeader titled with the tree's label. Renders the
+ * flat node map from use-file-tree, windowed so only the rows near the
+ * viewport are in the DOM. Owns no data: the page passes state down so the
+ * same nodes drive the preview pane.
+ *
+ * Keyboard: the tree is one tab stop (a roving tabindex on the focused row,
+ * else the selected one, else the first). Up and Down move; Right opens a
+ * folder, then steps into it; Left closes it, then steps to the parent; Home
+ * and End jump to the ends; Enter or Space opens the row; a letter jumps to
+ * the next name starting with it. F2 renames, Delete (Cmd+Backspace on a
+ * Mac) deletes, and Shift+F10 or the context-menu key opens the row's menu,
+ * as a right click does.
  *
  * Operations live on the rows rather than in a page toolbar. A toolbar has
  * to answer "which folder does this act on?" with selection state the user
  * cannot see; a row action answers it by being on the row. Each action is
  * labelled with its own target ("New file in docs"), so the label is the
- * answer even for a screen reader.
+ * answer even for a screen reader. The icon buttons show on hover and on the
+ * selected row; they stay out of the tab order, since the keys and the menu
+ * reach the same actions.
+ *
+ * Long file names are cut in the middle so the end and the extension stay;
+ * folders end in an ellipsis. The full name is the row's tooltip. The tree
+ * never scrolls sideways.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import {
-  Button, FlatTree, FlatTreeItem, Text, TreeItemLayout, treeItemLayoutClassNames, type FlatTreeProps,
+  Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, Text, useRestoreFocusTarget,
 } from '@fluentui/react-components';
 import {
-  Delete20Regular,
-  Document20Regular,
-  DocumentAdd20Regular,
-  Folder20Regular,
-  FolderAdd20Regular,
-  Rename20Regular,
+  ChevronDown16Regular,
+  ChevronRight16Regular,
+  ArrowCollapseAll16Regular,
+  Delete16Regular,
+  Document16Regular,
+  DocumentAdd16Regular,
+  Folder16Regular,
+  FolderAdd16Regular,
+  Rename16Regular,
 } from '@fluentui/react-icons';
 import { flattenVisible, visibleRowValue, type TreeNode, type TreeNodes, type VisibleTreeRow } from '../files/tree-model.ts';
 import { spacerHeights, useVirtualRows, VIRTUAL_SCROLLER_PROPS } from '../lib/use-virtual-rows.ts';
 import { DangerButton } from './DangerButton.tsx';
+import { IS_MAC } from '../lib/keymap/chord.ts';
+import { PaneHeader } from './PaneHeader.tsx';
 
 /** Callbacks the row actions fire, each with the path of its own row. */
 export interface FileTreeActions {
@@ -44,200 +64,261 @@ export interface FileTreeProps extends Partial<FileTreeActions> {
   selectedPath: string | null;
   onToggle: (path: string) => void;
   onSelect: (path: string) => void;
+  /** The pane header's title and the tree's accessible name. */
+  label?: string;
+  /** A count for the header, such as the number of artifacts. */
+  count?: number;
+  /** More header actions, before collapse-all. */
+  headerActions?: ReactNode;
 }
 
-/**
- * The actions for one row, rendered into TreeItemLayout's `actions` slot —
- * Fluent hides that slot until the row is hovered or focused, and `visible`
- * forces it open for the selected row so the current target stays on screen
- * without the mouse.
- */
-function RowActions({
-  node, actions,
-}: {
-  node: TreeNode;
-  actions: Partial<FileTreeActions>;
-}) {
-  const { onCreateFile, onCreateFolder, onRename, onDelete } = actions;
+const ROW_HEIGHT = 28;
+/** Files longer than this are cut in the middle… */
+const SPLIT_AFTER = 16;
+/** …keeping this many characters at the end. */
+const TAIL = 10;
 
+/** The name as the row draws it: whole, or a head that ellipsises and a fixed tail. */
+function RowName({ node }: { node: TreeNode }) {
+  if (node.kind === 'file' && node.name.length > SPLIT_AFTER) {
+    return (
+      <span className="pb-tree__name pb-tree__name--split">
+        <span className="pb-tree__head">{node.name.slice(0, -TAIL)}</span>
+        <span className="pb-tree__tail">{node.name.slice(-TAIL)}</span>
+      </span>
+    );
+  }
+  return <span className="pb-tree__name">{node.name}</span>;
+}
+
+/** The actions for one row, as icon buttons beside its name. */
+function RowActions({ node, actions }: { node: TreeNode; actions: Partial<FileTreeActions> }) {
+  const { onCreateFile, onCreateFolder, onRename, onDelete } = actions;
   // Clicks must not reach the row: on a folder the row toggles expansion,
   // so "New file" would also open the folder underneath the dialog.
-  const act = (run?: (path: string) => void) => (event: React.MouseEvent) => {
+  const act = (run?: (path: string) => void) => (event: MouseEvent) => {
     event.stopPropagation();
     run?.(node.path);
   };
-
+  const button = (label: string, icon: React.JSX.Element, run: (path: string) => void) => (
+    <Button
+      appearance="subtle"
+      size="small"
+      icon={icon}
+      aria-label={label}
+      title={label}
+      tabIndex={-1}
+      onClick={act(run)}
+    />
+  );
   return (
-    <>
-      {node.kind === 'dir' && onCreateFile && (
-        <Button
-          appearance="subtle"
-          size="small"
-          icon={<DocumentAdd20Regular />}
-          aria-label={`New file in ${node.name}`}
-          title={`New file in ${node.name}`}
-          onClick={act(onCreateFile)}
-        />
-      )}
-      {node.kind === 'dir' && onCreateFolder && (
-        <Button
-          appearance="subtle"
-          size="small"
-          icon={<FolderAdd20Regular />}
-          aria-label={`New folder in ${node.name}`}
-          title={`New folder in ${node.name}`}
-          onClick={act(onCreateFolder)}
-        />
-      )}
-      {onRename && (
-        <Button
-          appearance="subtle"
-          size="small"
-          icon={<Rename20Regular />}
-          aria-label={`Rename ${node.name}`}
-          title={`Rename ${node.name}`}
-          onClick={act(onRename)}
-        />
-      )}
+    <span className="wh-tree__actions">
+      {node.kind === 'dir' && onCreateFile && button(`New file in ${node.name}`, <DocumentAdd16Regular />, onCreateFile)}
+      {node.kind === 'dir' && onCreateFolder && button(`New folder in ${node.name}`, <FolderAdd16Regular />, onCreateFolder)}
+      {onRename && button(`Rename ${node.name}`, <Rename16Regular />, onRename)}
       {onDelete && (
         <DangerButton
           variant="subtle"
           size="small"
-          icon={<Delete20Regular />}
+          icon={<Delete16Regular />}
           aria-label={`Delete ${node.name}`}
           title={`Delete ${node.name}`}
+          tabIndex={-1}
           onClick={act(onDelete)}
         />
       )}
-    </>
+    </span>
+  );
+}
+
+/**
+ * The key that deletes a row. Delete everywhere, and on a Mac, whose laptops
+ * have no forward-delete key, Cmd+Backspace as in Finder. Plain Backspace is
+ * left alone: it is too easy to press by habit.
+ */
+export function isDeleteKey(event: { key: string; metaKey: boolean }, mac = IS_MAC): boolean {
+  return event.key === 'Delete' || (mac && event.key === 'Backspace' && event.metaKey);
+}
+
+/** The delete key as the row menu shows it. */
+export function deleteKeyLabel(mac = IS_MAC): string {
+  return mac ? '⌘⌫' : 'Del';
+}
+
+function hasActions(actions: Partial<FileTreeActions>): boolean {
+  return Boolean(actions.onCreateFile || actions.onCreateFolder || actions.onRename || actions.onDelete);
+}
+
+/** The row menu: the same actions as the buttons, for the keyboard and a right click. */
+function RowMenu({
+  node, actions, target, onClose,
+}: {
+  node: TreeNode;
+  actions: Partial<FileTreeActions>;
+  target: HTMLElement;
+  /** `restoreFocus` is false when an action ran: it decides where focus goes next. */
+  onClose: (restoreFocus: boolean) => void;
+}) {
+  const { onCreateFile, onCreateFolder, onRename, onDelete } = actions;
+  // The click that runs an action also closes the menu: Fluent reports that
+  // close after the item's onClick, once the action may have opened a dialog
+  // that owns focus, so this close must not hand focus back to the row too.
+  const acted = useRef(false);
+  const run = (fn: (path: string) => void) => () => {
+    acted.current = true;
+    // The row takes focus before the action runs, so a dialog the action
+    // opens hands focus back to the row when it closes (rows are restore
+    // targets), not to this menu item, which is gone by then.
+    target.focus();
+    onClose(false);
+    fn(node.path);
+  };
+  return (
+    <Menu
+      open
+      positioning={{ target, position: 'below', align: 'start' }}
+      onOpenChange={(_e, data) => { if (!data.open && !acted.current) onClose(true); }}
+    >
+      <MenuPopover>
+        <MenuList>
+          {node.kind === 'dir' && onCreateFile && (
+            <MenuItem icon={<DocumentAdd16Regular />} onClick={run(onCreateFile)}>New file in {node.name}</MenuItem>
+          )}
+          {node.kind === 'dir' && onCreateFolder && (
+            <MenuItem icon={<FolderAdd16Regular />} onClick={run(onCreateFolder)}>New folder in {node.name}</MenuItem>
+          )}
+          {onRename && (
+            <MenuItem icon={<Rename16Regular />} secondaryContent="F2" onClick={run(onRename)}>Rename {node.name}</MenuItem>
+          )}
+          {onDelete && (
+            <>
+              <MenuDivider />
+              <MenuItem
+                icon={<Delete16Regular />}
+                secondaryContent={deleteKeyLabel()}
+                className="wh-menu-danger"
+                onClick={run(onDelete)}
+              >
+                Delete {node.name}
+              </MenuItem>
+            </>
+          )}
+        </MenuList>
+      </MenuPopover>
+    </Menu>
   );
 }
 
 interface RowProps {
   row: VisibleTreeRow;
-  selectedPath: string | null;
-  /** The row Fluent has asked to reveal (hover or focus), if any. */
-  revealedPath: string | null;
-  onReveal: (path: string | null) => void;
-  onSelect: (path: string) => void;
-  actions: Partial<FileTreeActions>;
-  /** For the virtualizer: the row's index, and the ref it measures through. */
   index: number;
+  selected: boolean;
+  open: boolean;
+  tabbable: boolean;
+  actions: Partial<FileTreeActions>;
   measure: (element: HTMLElement | null) => void;
+  onActivate: (row: VisibleTreeRow) => void;
+  onFocusRow: (value: string) => void;
+  onContextMenu: (row: VisibleTreeRow, element: HTMLElement) => void;
 }
 
-function TreeRow({ row, selectedPath, revealedPath, onReveal, onSelect, actions, index, measure }: RowProps) {
-  const aria = {
-    value: visibleRowValue(row),
+function TreeRow({ row, index, selected, open, tabbable, actions, measure, onActivate, onFocusRow, onContextMenu }: RowProps) {
+  const value = visibleRowValue(row);
+  // Marks the row as a place focus may return to. Fluent's dialogs hand focus
+  // back through tabster, which only remembers marked elements: without it a
+  // dialog opened from the row menu would leave focus on the page body.
+  const restoreTarget = useRestoreFocusTarget();
+  const common = {
+    ...restoreTarget,
+    ref: measure,
+    role: 'treeitem',
+    className: 'pb-tree__row',
+    'data-index': index,
+    'data-value': value,
     'aria-level': row.level,
     'aria-setsize': row.setSize,
     'aria-posinset': row.posInSet,
-    'data-index': index,
-    ref: measure,
+    tabIndex: tabbable ? 0 : -1,
+    onFocus: () => onFocusRow(value),
+    style: { '--depth': row.level - 1 } as React.CSSProperties,
   };
-  if (row.kind === 'error') {
+  if (row.kind !== 'node') {
     return (
-      <FlatTreeItem {...aria} parentValue={row.parent} itemType="leaf">
-        <TreeItemLayout>
-          <Text size={200}>Could not open this folder: {row.message}</Text>
-        </TreeItemLayout>
-      </FlatTreeItem>
+      <div {...common} aria-selected={false} style={{ ...common.style, cursor: 'default' }}>
+        <span className="pb-tree__twisty" />
+        <Text size={200} style={{ color: 'var(--ink-muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {row.kind === 'error' ? `Could not open this folder: ${row.message}` : `…and ${row.count} more`}
+        </Text>
+      </div>
     );
   }
-  if (row.kind === 'truncated') {
-    return (
-      <FlatTreeItem {...aria} parentValue={row.parent} itemType="leaf">
-        <TreeItemLayout>
-          <Text size={200}>…and {row.count} more</Text>
-        </TreeItemLayout>
-      </FlatTreeItem>
-    );
-  }
-
   const { node } = row;
-  const path = node.path;
-  const selected = selectedPath === path;
-  // Both kinds get the highlight: a directory is the target of its own
-  // create/rename/delete actions, so an unhighlighted one left the user
-  // guessing what was selected.
-  const layout = {
-    iconBefore: node.kind === 'dir' ? <Folder20Regular /> : <Document20Regular />,
-    onClick: () => onSelect(path),
-    onContextMenu: (event: React.MouseEvent) => {
-      event.preventDefault();
-      onSelect(path);
-    },
-    style: { background: selected ? 'var(--colorNeutralBackground1Selected)' : undefined },
-    // Names never wrap: a deep name that outgrows the panel scrolls
-    // the tree sideways instead of hiding behind a wrapped line.
-    main: { style: { whiteSpace: 'nowrap' as const, overflow: 'visible' } },
-    // Controlled for every row, always: letting `visible` appear only
-    // on the selected row flips the slot between uncontrolled and
-    // controlled, which Fluent warns about. Fluent still decides when
-    // hover/focus *wants* the actions open (onVisibilityChange); we
-    // simply also hold them open for the selected row, so the current
-    // target stays on screen without the pointer.
-    actions: {
-      visible: selected || revealedPath === path,
-      onVisibilityChange: (_event: unknown, data: { visible: boolean }) =>
-        onReveal(data.visible ? path : null),
-      children: <RowActions node={node} actions={actions} />,
-    },
-  };
+  const dir = node.kind === 'dir';
   return (
-    <FlatTreeItem
-      {...aria}
-      parentValue={row.parent}
-      itemType={node.kind === 'file' ? 'leaf' : 'branch'}
+    <div
+      {...common}
       aria-selected={selected}
+      aria-expanded={dir ? open : undefined}
+      // The name alone: the action buttons inside must not read as part of it.
+      aria-label={node.name}
+      title={node.name}
+      onClick={() => onActivate(row)}
+      onContextMenu={event => {
+        event.preventDefault();
+        onContextMenu(row, event.currentTarget);
+      }}
     >
-      <TreeItemLayout {...layout}>{node.name}</TreeItemLayout>
-    </FlatTreeItem>
+      <span className="pb-tree__twisty" aria-hidden>
+        {dir && (open ? <ChevronDown16Regular /> : <ChevronRight16Regular />)}
+      </span>
+      {dir
+        ? <Folder16Regular className="pb-icon" aria-hidden style={{ flexShrink: 0 }} />
+        : <Document16Regular className="pb-icon" aria-hidden style={{ flexShrink: 0 }} />}
+      <RowName node={node} />
+      {hasActions(actions) && <RowActions node={node} actions={actions} />}
+    </div>
   );
 }
 
 export function FileTree(props: FileTreeProps) {
-  const { root, nodes, expanded, selectedPath, onToggle, onSelect, ...actions } = props;
+  const {
+    root, nodes, expanded, selectedPath, onToggle, onSelect, label = 'Files', count, headerActions, ...actions
+  } = props;
   const rootNode = nodes[root];
-  /** Which row's actions Fluent currently wants shown (hover or focus). */
-  const [revealedPath, setRevealedPath] = useState<string | null>(null);
 
   // Flat and windowed: an expanded run's artifacts are thousands of rows,
   // and only the ones near the viewport are in the DOM.
   const rows = useMemo(() => flattenVisible(nodes, root, expanded), [nodes, root, expanded]);
   const indexByValue = useMemo(() => new Map(rows.map((row, i) => [visibleRowValue(row), i])), [rows]);
+  const openSet = useMemo(() => new Set(expanded), [expanded]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const virtual = useVirtualRows({
     count: rows.length,
     scrollRef,
-    estimateSize: 32,
+    estimateSize: ROW_HEIGHT,
     getItemKey: index => visibleRowValue(rows[index]),
   });
   const { before, after } = spacerHeights(virtual);
 
+  /** The row that last had focus; it keeps the tab stop. */
+  const [focused, setFocused] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ node: TreeNode; target: HTMLElement } | null>(null);
+
+  const tabbableIndex = (() => {
+    if (focused !== null && indexByValue.has(focused)) return indexByValue.get(focused)!;
+    if (selectedPath !== null && indexByValue.has(selectedPath)) return indexByValue.get(selectedPath)!;
+    return 0;
+  })();
+
   /**
-   * Fluent moves focus by walking the rows in the DOM, which with a window is
-   * not all of them: Home, End and ArrowLeft to a parent scrolled out of the
-   * window would stop at its edge. Those three bring the target in first.
-   * ArrowUp/ArrowDown need nothing: the next row is in the overscan, and
-   * focusing it scrolls the window along.
+   * The tree keeps one tab stop, and it must be a row that is in the DOM. When
+   * the focused or selected row has scrolled out of the rendered window, the
+   * first rendered row takes it, or Tab would skip the whole tree.
    */
-  const handleNavigation: FlatTreeProps['onNavigation'] = (event, data) => {
-    let index = -1;
-    if (data.type === 'Home') index = 0;
-    else if (data.type === 'End') index = rows.length - 1;
-    else if (data.type === 'ArrowLeft' && data.parentValue !== undefined) {
-      const target = indexByValue.get(String(data.parentValue)) ?? -1;
-      // From inside a row's actions, ArrowLeft goes back to the row itself.
-      const inActions = data.target.querySelector(`.${treeItemLayoutClassNames.actions}`)?.contains(document.activeElement);
-      const rendered = scrollRef.current?.querySelector(`[data-index="${target}"]`);
-      if (!inActions && !rendered) index = target;
-    }
-    if (index < 0) return;
-    event.preventDefault();
-    virtual.scrollToIndex(index, { align: 'auto' });
-    focusRowWhenRendered(index);
-  };
+  const virtualItems = virtual.getVirtualItems();
+  const renderedTabStop = virtualItems.some(item => item.index === tabbableIndex)
+    ? tabbableIndex
+    : virtualItems[0]?.index;
 
   /**
    * The row renders a frame or more after the scroll that brings it in; focus
@@ -252,39 +333,171 @@ export function FileTree(props: FileTreeProps) {
     });
   }
 
+  function moveTo(index: number): void {
+    if (index < 0 || index >= rows.length) return;
+    setFocused(visibleRowValue(rows[index]));
+    const rendered = scrollRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`);
+    if (rendered) {
+      rendered.focus();
+      rendered.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    virtual.scrollToIndex(index, { align: 'auto' });
+    focusRowWhenRendered(index);
+  }
+
+  /** Click, Enter or Space: select the row; a folder also opens or closes. */
+  function activate(row: VisibleTreeRow): void {
+    if (row.kind !== 'node') return;
+    setFocused(row.node.path);
+    onSelect(row.node.path);
+    if (row.node.kind === 'dir') onToggle(row.node.path);
+  }
+
+  function openMenu(row: VisibleTreeRow, element: HTMLElement): void {
+    if (row.kind !== 'node') return;
+    setFocused(row.node.path);
+    onSelect(row.node.path);
+    if (hasActions(actions)) setMenu({ node: row.node, target: element });
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    const rowElement = (event.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
+    if (!rowElement || rowElement !== event.target) return;
+    const index = Number(rowElement.dataset.index);
+    const row = rows[index];
+    if (!row) return;
+    const node = row.kind === 'node' ? row.node : null;
+    const isOpenDir = node?.kind === 'dir' && openSet.has(node.path);
+
+    if (isDeleteKey(event)) {
+      if (!node || !actions.onDelete) return;
+      event.preventDefault();
+      actions.onDelete(node.path);
+      return;
+    }
+
+    switch (event.key) {
+      case 'ArrowDown': moveTo(index + 1); break;
+      case 'ArrowUp': moveTo(index - 1); break;
+      case 'Home': moveTo(0); break;
+      case 'End': moveTo(rows.length - 1); break;
+      case 'ArrowRight':
+        if (node?.kind !== 'dir') return;
+        if (!isOpenDir) onToggle(node.path);
+        else if (rows[index + 1]?.level > row.level) moveTo(index + 1);
+        break;
+      case 'ArrowLeft':
+        if (isOpenDir) onToggle(node!.path);
+        else if (row.parent !== undefined && indexByValue.has(row.parent)) moveTo(indexByValue.get(row.parent)!);
+        else return;
+        break;
+      case 'Enter':
+      case ' ':
+        activate(row);
+        break;
+      case 'F2':
+        if (!node || !actions.onRename) return;
+        actions.onRename(node.path);
+        break;
+      case 'ContextMenu':
+        openMenu(row, rowElement);
+        break;
+      case 'F10':
+        if (!event.shiftKey) return;
+        openMenu(row, rowElement);
+        break;
+      default: {
+        // Type-ahead: the next row whose name starts with this letter.
+        if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
+        const letter = event.key.toLowerCase();
+        for (let step = 1; step <= rows.length; step += 1) {
+          const candidate = rows[(index + step) % rows.length];
+          if (candidate.kind === 'node' && candidate.node.name.toLowerCase().startsWith(letter)) {
+            moveTo((index + step) % rows.length);
+            break;
+          }
+        }
+      }
+    }
+    event.preventDefault();
+  }
+
+  // The root counts as expanded in useFileTree; it has no row to close.
+  const openFolders = expanded.filter(path => path !== root);
+  const collapseAll = () => {
+    for (const path of openFolders) onToggle(path);
+  };
+
   return (
-    <div ref={scrollRef} {...VIRTUAL_SCROLLER_PROPS} style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
-      {rootNode?.error ? (
-        <Text size={200}>Could not open this folder: {rootNode.error}</Text>
-      ) : (
-        <FlatTree
-          aria-label="Workspace files"
-          // Grow with the widest row so the wrapper below scrolls horizontally.
-          style={{ minWidth: 'max-content' }}
-          // treegrid: the right arrow key walks from a row into its actions,
-          // so the row operations are reachable without a mouse.
-          navigationMode="treegrid"
-          openItems={expanded}
-          onOpenChange={(_event, data) => onToggle(data.value as string)}
-          onNavigation={handleNavigation}
-        >
-          <div role="none" aria-hidden="true" style={{ height: before }} />
-          {virtual.getVirtualItems().map(item => (
-            <TreeRow
-              key={item.key}
-              row={rows[item.index]}
-              index={item.index}
-              measure={virtual.measureElement}
-              selectedPath={selectedPath}
-              revealedPath={revealedPath}
-              onReveal={setRevealedPath}
-              onSelect={onSelect}
-              actions={actions}
+    <>
+      <PaneHeader
+        title={label}
+        meta={count}
+        actions={(
+          <>
+            {headerActions}
+            <Button
+              appearance="subtle"
+              size="small"
+              icon={<ArrowCollapseAll16Regular />}
+              aria-label="Collapse all folders"
+              title="Collapse all folders"
+              disabled={openFolders.length === 0}
+              onClick={collapseAll}
             />
-          ))}
-          <div role="none" aria-hidden="true" style={{ height: after }} />
-        </FlatTree>
+          </>
+        )}
+      />
+      <div ref={scrollRef} {...VIRTUAL_SCROLLER_PROPS} className="pb-pane__scroll">
+        {rootNode?.error ? (
+          <Text size={200} style={{ display: 'block', padding: 12 }}>Could not open this folder: {rootNode.error}</Text>
+        ) : (
+          <div role="tree" aria-label={label} className="pb-tree" onKeyDown={onKeyDown}>
+            <div role="none" aria-hidden="true" style={{ height: before }} />
+            {virtualItems.map(item => {
+              const row = rows[item.index];
+              const value = visibleRowValue(row);
+              return (
+                <TreeRow
+                  key={item.key}
+                  row={row}
+                  index={item.index}
+                  selected={row.kind === 'node' && row.node.path === selectedPath}
+                  open={openSet.has(value)}
+                  tabbable={item.index === renderedTabStop}
+                  actions={actions}
+                  measure={virtual.measureElement}
+                  onActivate={activate}
+                  onFocusRow={setFocused}
+                  onContextMenu={openMenu}
+                />
+              );
+            })}
+            <div role="none" aria-hidden="true" style={{ height: after }} />
+          </div>
+        )}
+      </div>
+      {menu && (
+        <RowMenu
+          node={menu.node}
+          actions={actions}
+          target={menu.target}
+          onClose={restoreFocus => {
+            const target = menu.target;
+            setMenu(null);
+            if (!restoreFocus) return;
+            // Dismissed without an action. The menu has no trigger to hand
+            // focus back to, so give it to the row, unless focus already
+            // went somewhere (an outside click lands where it was aimed).
+            requestAnimationFrame(() => {
+              const active = document.activeElement;
+              const lost = active === null || active === document.body;
+              if (lost && target.isConnected) target.focus();
+            });
+          }}
+        />
       )}
-    </div>
+    </>
   );
 }

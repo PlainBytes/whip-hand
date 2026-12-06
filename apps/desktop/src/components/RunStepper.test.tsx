@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { RunStepper, StepDetails, StepStatusIcon } from './RunStepper.tsx';
-import { hasInjectedStyle } from '../test/badge-style.ts';
 import { executionKey, type StepState } from '../state/store.ts';
 
 function steps(): StepState[] {
@@ -87,26 +86,27 @@ describe('RunStepper', () => {
 // ---------------------------------------------------------------------------
 
 describe('StepStatusIcon', () => {
-  it('renders filled badges at the shared 24px status size for done, failed and interrupted', () => {
-    const cases: Array<[StepState['status'], string]> = [
-      ['done', 'var(--colorPaletteGreenBackground3)'],
-      ['failed', 'var(--colorPaletteRedBackground3)'],
-      ['interrupted', 'var(--colorPaletteDarkOrangeBackground3)'],
+  it('marks done, failed, interrupted and pending with a named PlainBytes square', () => {
+    const cases: Array<[StepState['status'], string, string]> = [
+      ['done', 'ok', 'Done'],
+      ['failed', 'fail', 'Failed'],
+      ['interrupted', 'interrupted', 'Interrupted'],
+      ['pending', 'pending', 'Pending'],
     ];
-    for (const [status, fill] of cases) {
-      const { container, unmount } = render(<StepStatusIcon status={status} />);
-      const badge = container.querySelector('.fui-Badge') as HTMLElement;
-      expect(badge, `${status} renders a filled badge`).not.toBeNull();
-      expect(hasInjectedStyle(badge, 'background-color', fill)).toBe(true);
-      expect(hasInjectedStyle(badge, 'height', '24px')).toBe(true);
+    for (const [status, tone, name] of cases) {
+      const { unmount } = render(<StepStatusIcon status={status} />);
+      const mark = screen.getByRole('img', { name });
+      expect(mark).toHaveClass('pb-status', `is-${tone}`);
+      expect(mark.querySelector('.pb-status__mark')).not.toBeNull();
       unmount();
     }
   });
 
   it('keeps running a spinner', () => {
     const { container } = render(<StepStatusIcon status="running" />);
-    expect(container.querySelector('[role="progressbar"]')).not.toBeNull();
-    expect(container.querySelector('.fui-Badge')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Running' })).toHaveClass('is-running');
+    expect(container.querySelector('svg.pb-spin-hex')).not.toBeNull();
+    expect(container.querySelector('.pb-status__mark')).toBeNull();
   });
 
   it('renders nothing for disabled', () => {

@@ -30,9 +30,9 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Button, Field, MessageBar, MessageBarBody, Spinner, Text, Textarea, Tooltip,
+  Button, Field, Text, Textarea, Tooltip,
 } from '@fluentui/react-components';
-import { ArrowLeft20Regular, ArrowClockwise20Regular } from '@fluentui/react-icons';
+import { ArrowLeft20Regular, ArrowClockwise16Regular } from '@fluentui/react-icons';
 import { AttentionBadge } from '../components/AttentionBadge.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { FilePreview, type DocContext } from '../components/FilePreview.tsx';
@@ -42,11 +42,13 @@ import { DiffFileList } from '../diff/DiffFileList.tsx';
 import { DiffFileView } from '../diff/DiffFileView.tsx';
 import type { WorkingDiff } from '../diff/types.ts';
 import { DIFF_SOURCE_ID, type ReviewRequest } from './model.ts';
-import { RECESSED_SURFACE } from '../components/recessed-surface.ts';
-import { TreePreviewSplit } from '../components/TreePreviewSplit.tsx';
-import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
+import { SplitView } from '../components/SplitView.tsx';
+import { PaneHeader } from '../components/PaneHeader.tsx';
+import { SPLIT_NARROW_MAX_WIDTH, useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { FileComment, ManualChoice } from '../shared/types.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 /** The rail width the Files browser and the Artifacts tab both use. */
 const RAIL_WIDTH = 320;
@@ -71,6 +73,8 @@ export function ReviewOverlay({
 }: ReviewOverlayProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const narrow = useNarrowLayout();
+  /** The split view shows one pane at a time: the list must then carry the diff's state. */
+  const splitNarrow = useNarrowLayout(SPLIT_NARROW_MAX_WIDTH);
   /** Narrow only: whether the detail (a diff or an artifact) is showing instead of the list. */
   const [detailOpen, setDetailOpen] = useState(false);
 
@@ -102,6 +106,8 @@ export function ReviewOverlay({
     () => files.find(f => f.path === selectedFile) ?? files[0],
     [files, selectedFile],
   );
+  /** Loading, failed, not a repo, or no changes: there is no file to open. */
+  const noDiffFile = diffLoading || diffError !== null || diff === null || activeFile === undefined;
 
   /** Blank drafts don't count as "commented" — they're not going in the artifact either. */
   const fileComments: FileComment[] = useMemo(
@@ -124,65 +130,96 @@ export function ReviewOverlay({
     setSelectedFile(path);
     setDetailOpen(true);
   }
-  const detailTitle = source?.kind === 'diff' ? activeFile?.path : source?.label;
+
+  /** What the diff is doing when there is no file to show: one sentence, the same in either pane. */
+  const diffStatus = diffLoading ? (
+    <EmptyState action={<PbSpinner label="Reading the working tree…" />} />
+  ) : diffError !== null ? (
+    <PbMessageBar intent="error" data-testid="review-diff-error">Could not read the changes: {diffError}</PbMessageBar>
+  ) : diff === null ? (
+    // null means "not a git repo" — and only that. An empty list is
+    // a different sentence, below.
+    <EmptyState title="Not a git repository">This workspace isn&apos;t a git repository, so there is no diff to show.</EmptyState>
+  ) : (
+    <EmptyState>No changes in the working tree.</EmptyState>
+  );
 
   const railContent = (
     <>
-    <Text
-      size={200}
-      weight="semibold"
-      style={{ display: 'block', padding: '8px 8px 4px', color: 'var(--colorNeutralForeground3)' }}
-    >
-      TO REVIEW
-    </Text>
-    {request.sources.map(entry => (
-      <div
-        key={entry.id}
-        role="button"
-        tabIndex={0}
-        data-testid={`review-source-${entry.id}`}
-        aria-pressed={entry.id === sourceId}
-        onClick={() => chooseSource(entry)}
-        onKeyDown={event => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            chooseSource(entry);
-          }
-        }}
-        style={{
-          display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer',
-          padding: '4px 8px',
-          background: entry.id === sourceId ? 'var(--colorNeutralBackground1Selected)' : undefined,
-        }}
-      >
-        <Text size={200}>{entry.label}</Text>
-        {entry.kind === 'diff' && diff !== null && (
-          <Text size={100} style={{ marginLeft: 'auto', color: 'var(--colorNeutralForeground3)' }}>
-            {diff.files.length}
-          </Text>
+      <PaneHeader title="To review" />
+      <div className="pb-pane__scroll">
+        <div className="pb-tree" style={{ paddingBottom: 0 }}>
+          {request.sources.map(entry => (
+            <div
+              key={entry.id}
+              role="button"
+              tabIndex={0}
+              data-testid={`review-source-${entry.id}`}
+              aria-pressed={entry.id === sourceId}
+              className="pb-tree__row"
+              onClick={() => chooseSource(entry)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  chooseSource(entry);
+                }
+              }}
+              style={entry.id === sourceId ? { background: 'var(--surface-selected)' } : undefined}
+            >
+              <span className="pb-tree__name">{entry.label}</span>
+              {entry.kind === 'diff' && diff !== null && (
+                <span className="pb-tree__meta">{diff.files.length}</span>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/*
+          On a phone the list is all there is until a file is opened, and
+          these states have no file to open: say what happened here, with
+          Refresh, or the list would just be empty.
+        */}
+        {splitNarrow && source?.kind === 'diff' && noDiffFile && (
+          <div
+            data-testid="review-diff-status"
+            style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}
+          >
+            {diffStatus}
+            <Button
+              appearance="secondary"
+              icon={<ArrowClockwise16Regular />}
+              data-testid="review-diff-refresh"
+              disabled={diffLoading}
+              title="Re-read the working tree"
+              onClick={onRefreshDiff}
+            >
+              Refresh
+            </Button>
+          </div>
+        )}
+        {source?.kind === 'diff' && diff !== null && (
+          <DiffFileList
+            files={files}
+            selectedPath={activeFile?.path ?? null}
+            onSelect={chooseFile}
+            filesTruncated={diff.filesTruncated}
+            commentedPaths={commentedPaths}
+          />
         )}
       </div>
-    ))}
-
-    {source?.kind === 'diff' && diff !== null && (
-      <div>
-        <Text
-          size={200}
-          weight="semibold"
-          style={{ display: 'block', padding: '8px 8px 4px', color: 'var(--colorNeutralForeground3)' }}
-        >
-          FILES
-        </Text>
-        <DiffFileList
-          files={files}
-          selectedPath={activeFile?.path ?? null}
-          onSelect={chooseFile}
-          filesTruncated={diff.filesTruncated}
-          commentedPaths={commentedPaths}
-        />
-      </div>
-    )}
     </>
+  );
+  const refresh = (
+    <Button
+      appearance="subtle"
+      size="small"
+      icon={<ArrowClockwise16Regular />}
+      data-testid="review-diff-refresh"
+      disabled={diffLoading}
+      aria-label="Refresh"
+      title="Re-read the working tree"
+      onClick={onRefreshDiff}
+    />
   );
   const mainContent = (
     <>
@@ -190,52 +227,32 @@ export function ReviewOverlay({
       <EmptyState>Nothing was attached to this decision — read the instructions above.</EmptyState>
     ) : source.kind === 'artifact' ? (
       <FileSystemProvider fs={fs}>
-        <FilePreview path={source.path} onDirtyChange={() => {}} docContext={docContext} />
+        <FilePreview path={source.path} rootPath={request.root} onDirtyChange={() => {}} docContext={docContext} />
       </FileSystemProvider>
     ) : (
       /*
-        Refresh sits outside the branch below, not inside the
-        happy path: a failed read, a tree that changed under you, and an
-        empty result are exactly the states where re-reading is the thing
-        you want, and burying the button in the success case put it
-        everywhere except where it was needed.
+        Refresh is in every state's header, not only the happy path's: a
+        failed read, a tree that changed under you, and an empty result are
+        exactly the states where re-reading is the thing you want.
       */
-      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, gap: 8 }}>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
-          <Button
-            appearance="subtle"
-            size="small"
-            icon={<ArrowClockwise20Regular />}
-            data-testid="review-diff-refresh"
-            disabled={diffLoading}
-            title="Re-read the working tree"
-            onClick={onRefreshDiff}
-          >
-            Refresh
-          </Button>
-        </div>
-        {diffLoading ? (
-          <EmptyState><Spinner size="tiny" /> Reading the working tree…</EmptyState>
-        ) : diffError !== null ? (
-          <MessageBar intent="error" data-testid="review-diff-error">
-            <MessageBarBody>Could not read the changes: {diffError}</MessageBarBody>
-          </MessageBar>
-        ) : diff === null ? (
-          // null means "not a git repo" — and only that. An empty list is
-          // a different sentence, below.
-          <EmptyState>This workspace isn&apos;t a git repository, so there is no diff to show.</EmptyState>
-        ) : activeFile === undefined ? (
-          <EmptyState>No changes in the working tree.</EmptyState>
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }}>
+        {noDiffFile ? (
+          <>
+            <PaneHeader title="Changes" actions={refresh} />
+            <div style={{ padding: '12px 16px' }}>{diffStatus}</div>
+          </>
         ) : (
           <>
-            <DiffFileView file={activeFile} />
+            <DiffFileView file={activeFile} actions={refresh} />
             {request.capture?.perFile && (
-              <FileCommentBox
-                key={activeFile.path}
-                path={activeFile.path}
-                value={comments[activeFile.path] ?? ''}
-                onChange={body => setComments(current => ({ ...current, [activeFile.path]: body }))}
-              />
+              <div style={{ flexShrink: 0, padding: '8px 12px', borderTop: 'var(--hairline) solid var(--line)' }}>
+                <FileCommentBox
+                  key={activeFile.path}
+                  path={activeFile.path}
+                  value={comments[activeFile.path] ?? ''}
+                  onChange={body => setComments(current => ({ ...current, [activeFile.path]: body }))}
+                />
+              </div>
             )}
           </>
         )}
@@ -278,7 +295,7 @@ export function ReviewOverlay({
           <span
             tabIndex={0}
             data-testid="review-instructions"
-            style={{ display: 'inline-flex', borderRadius: 4 }}
+            style={{ display: 'inline-flex', borderRadius: 'var(--radius-s)' }}
           >
             <AttentionBadge label={request.badge} />
           </span>
@@ -291,30 +308,17 @@ export function ReviewOverlay({
         )}
       </div>
 
-      {narrow ? (
-        <TreePreviewSplit
-          tree={railContent}
-          preview={mainContent}
-          hasSelection={detailOpen}
-          onBack={() => setDetailOpen(false)}
-          detailTitle={detailTitle}
-          storageKey="review-overlay-rail"
-        />
-      ) : (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
-          <div style={{ width: RAIL_WIDTH, flexShrink: 0, minHeight: 0, overflow: 'auto' }}>
-            {railContent}
-          </div>
-          <div
-            style={{
-              ...RECESSED_SURFACE,
-              flex: 1, minWidth: 0, minHeight: 0, display: 'flex', overflow: 'hidden',
-            }}
-          >
-            {mainContent}
-          </div>
-        </div>
-      )}
+      <SplitView
+        side={railContent}
+        main={mainContent}
+        storageKey="whiphand.review.railWidth"
+        defaultSize={RAIL_WIDTH}
+        label="Resize review list"
+        showMain={detailOpen}
+        onBack={() => setDetailOpen(false)}
+        backLabel="To review"
+        backName="Back to review"
+      />
 
       <DecisionBar request={request} fileComments={fileComments} onResolve={onResolve} narrow={narrow} />
     </div>
@@ -375,9 +379,7 @@ function DecisionBar({
       }}
     >
       {error && (
-        <MessageBar intent="error" data-testid="review-error">
-          <MessageBarBody>{error}</MessageBarBody>
-        </MessageBar>
+        <PbMessageBar intent="error" data-testid="review-error">{error}</PbMessageBar>
       )}
       <div style={narrow ? { display: 'flex', flexDirection: 'column', gap: 8 } : { display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
         {capture && (
@@ -415,9 +417,10 @@ function DecisionBar({
                 title={choice.hint}
                 style={narrow ? { flex: 1, minWidth: 0 } : undefined}
                 disabled={busy !== null || missingFor(choice.value)}
+                icon={busy === choice.value ? <PbSpinner /> : undefined}
                 onClick={() => void resolve(choice.value)}
               >
-                {busy === choice.value ? <Spinner size="tiny" /> : choice.label}
+                {choice.label}
               </Button>
             ))}
           </div>

@@ -48,7 +48,7 @@ describe('ResizablePane', () => {
   it('clamps stored widths that are out of range', () => {
     window.localStorage.setItem(KEY, '50');
     const { unmount } = renderPane();
-    expect(paneWidth()).toBe('200px');
+    expect(paneWidth()).toBe('180px');
     unmount();
     window.localStorage.setItem(KEY, '900');
     renderPane();
@@ -65,7 +65,7 @@ describe('ResizablePane', () => {
     renderPane();
     expect(separator()).toHaveAttribute('aria-orientation', 'vertical');
     expect(separator()).toHaveAttribute('aria-valuenow', '320');
-    expect(separator()).toHaveAttribute('aria-valuemin', '200');
+    expect(separator()).toHaveAttribute('aria-valuemin', '180');
     expect(separator()).toHaveAttribute('aria-valuemax', '600');
     expect(separator()).toHaveAttribute('tabindex', '0');
   });
@@ -87,8 +87,44 @@ describe('ResizablePane', () => {
     expect(paneWidth()).toBe('600px');
     expect(window.localStorage.getItem(KEY)).toBe('600');
     fireEvent.keyDown(separator(), { key: 'Home' });
-    expect(paneWidth()).toBe('200px');
-    expect(window.localStorage.getItem(KEY)).toBe('200');
+    expect(paneWidth()).toBe('180px');
+    expect(window.localStorage.getItem(KEY)).toBe('180');
+  });
+
+  it('steps 64px with Shift and an arrow key', () => {
+    renderPane();
+    fireEvent.keyDown(separator(), { key: 'ArrowRight', shiftKey: true });
+    expect(paneWidth()).toBe('384px');
+    fireEvent.keyDown(separator(), { key: 'ArrowLeft', shiftKey: true });
+    fireEvent.keyDown(separator(), { key: 'ArrowLeft', shiftKey: true });
+    expect(paneWidth()).toBe('256px');
+  });
+
+  it('resets to the default with Enter', () => {
+    window.localStorage.setItem(KEY, '500');
+    renderPane();
+    fireEvent.keyDown(separator(), { key: 'Enter' });
+    expect(paneWidth()).toBe('320px');
+    expect(window.localStorage.getItem(KEY)).toBe('320');
+  });
+
+  it('leaves the other pane its minimum', () => {
+    stubParentWidth(500);
+    renderPane();
+    fireEvent.keyDown(separator(), { key: 'End' });
+    // 500 × 0.6 would be 300; the main pane keeps 280, so the side gets 220.
+    expect(paneWidth()).toBe('220px');
+    expect(separator()).toHaveAttribute('aria-valuemax', '220');
+  });
+
+  it('marks the handle while it is dragged, and draws the grip', () => {
+    renderPane();
+    expect(separator()).toHaveClass('pb-split__handle');
+    expect(separator().querySelector('.pb-split__grip')).not.toBeNull();
+    fireEvent.pointerDown(separator(), { button: 0, clientX: 320, pointerId: 1 });
+    expect(separator()).toHaveClass('is-dragging');
+    fireEvent.pointerUp(separator(), { clientX: 320, pointerId: 1 });
+    expect(separator()).not.toHaveClass('is-dragging');
   });
 
   it('resets to the default on double-click', () => {
@@ -147,8 +183,8 @@ describe('ResizablePane', () => {
       renderHeight({ label: 'Resize steps' });
       expect(separator()).toHaveAttribute('aria-orientation', 'horizontal');
       expect(separator()).toHaveAccessibleName('Resize steps');
-      expect(separator().style.cursor).toBe('row-resize');
-      expect(separator().style.height).toBe('8px');
+      // Cursor and size come from the pb-split__handle rules in index.css.
+      expect(separator()).toHaveClass('pb-split__handle');
       expect(paneEl().compareDocumentPosition(separator()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(paneEl().style.display).toBe('flex');
       expect(paneEl().style.flexDirection).toBe('column');

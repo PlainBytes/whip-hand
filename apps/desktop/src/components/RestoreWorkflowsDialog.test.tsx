@@ -69,9 +69,9 @@ describe('RestoreWorkflowsDialog', () => {
     const feature = await screen.findByRole('checkbox', { name: 'feature' });
     expect(calls[0]).toEqual({ method: 'listShippedWorkflows', params: { workdir: '/ws', scope: 'project' } });
     expect(screen.getByText('Plan, build and review a feature')).toBeInTheDocument();
-    expect(screen.getByText('Missing')).toBeInTheDocument();
-    expect(screen.getByText('Up to date')).toBeInTheDocument();
-    expect(screen.getByText('Modified')).toBeInTheDocument();
+    expect(screen.getByText('missing')).toBeInTheDocument();
+    expect(screen.getByText('up to date')).toBeInTheDocument();
+    expect(screen.getByText('modified')).toBeInTheDocument();
 
     expect(feature).toBeChecked();
     expect(feature).toBeEnabled();
@@ -81,10 +81,10 @@ describe('RestoreWorkflowsDialog', () => {
     const iterate = screen.getByRole('checkbox', { name: 'iterate' });
     expect(iterate).not.toBeChecked();
     expect(iterate).toBeEnabled();
-    expect(screen.queryByText('Will be replaced')).not.toBeInTheDocument();
+    expect(screen.queryByText('will be replaced')).not.toBeInTheDocument();
 
     fireEvent.click(iterate);
-    expect(screen.getByText('Will be replaced')).toBeInTheDocument();
+    expect(screen.getByText('will be replaced')).toBeInTheDocument();
   });
 
   it('restoring missing-only sends the names and an empty replace, then reports success', async () => {

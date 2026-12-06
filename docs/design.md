@@ -1569,9 +1569,10 @@ Three principles hold the desktop shell to the same guarantees as the CLI:
 **Workspace-scoped navigation.** The sidebar is organized by scope, since mixing the two
 was the actual confusion:
 
-- **Top** — the workspace switcher: colour dot, name, path. Pinned workspaces sort first;
-  Ctrl/Cmd+K opens a filter-as-you-type switcher. The colour is an FNV-1a hash of the
-  absolute path, so two workspaces named the same are still tellable apart.
+- **Top** — the workspace switcher: colour square, name, path. Pinned workspaces sort first;
+  Ctrl/Cmd+K opens a filter-as-you-type switcher. The colour is one of the PlainBytes
+  `cat-1` to `cat-8` identity colours, picked by an FNV-1a hash of the absolute path, so
+  two workspaces named the same are still tellable apart.
 - **Upper block** — pages that act on the open workspace: Runs, Workflows, Files, Settings.
   Disabled, not hidden, when no workspace is open.
 - **Lower block** — pages that outlive any workspace: Activity, Doctor, Preferences. These
@@ -1641,6 +1642,75 @@ drop line, gives the reason:
 Reference order is not checked when a step moves. A move that leaves an `inputs:` entry
 pointing at a later step is still reported at Save by the agent's validator, like any
 other broken reference.
+
+### Visual style
+
+The desktop and web app follow the PlainBytes design system, published as
+[`@plainbytes/ui`](https://plainbytes.github.io/PlainBytes.Ui/). Its `rules/apps.md` is the
+source of truth for how the app looks; this section records only how Whiphand wires it in.
+
+- `index.css` loads the package's fonts, tokens and `pb-*` rules, and `<body>` carries
+  `pb pb-app`. The fonts ship in the bundle; nothing is fetched at runtime.
+- Fluent stays. `src/lib/pb-theme.ts` builds the light and dark Fluent themes from the tokens
+  (brand ramp, surfaces, signals, the radius scale, `shadow-overlay` only on what floats,
+  Archivo and JetBrains Mono), so components written against Fluent's tokens pick the style
+  up without change. Menus, popovers and dialogs are raised onto `surface-raised` in
+  `index.css` by their `fui-*` classes, since Fluent paints them with the pane background.
+- Inline styles that set a corner use the radius tokens (`var(--radius-s)` and so on), never
+  raw pixels.
+- A list beside its detail is one pattern everywhere (the Files page, a run's Artifacts tab,
+  the review overlay): `SplitView` frames a sunken side pane and the main pane in one
+  hairline border with a draggable divider (`ResizablePane`, width stored per view), and
+  each pane starts with a `PaneHeader`. A file's header shows its path relative to the
+  workspace or run; the absolute path is only in the tooltip and Copy path. Views of the
+  same content (Rendered/Source, Unified/Side by side) are a `SegmentedSwitch` in that
+  header. Under 600px the split becomes list then detail, and the detail's header starts
+  with "← Files".
+- `FileTree` is our own `pb-tree`, not Fluent's tree: one tab stop with the usual tree keys,
+  F2 and Delete for the row actions, and Shift+F10 or a right click for the row menu. The
+  review's changed-files list uses the same rows.
+- Live work shows `PbSpinner`, never Fluent's round `Spinner`: the hexagon for one thing
+  running (a step, a run, a busy button, a loading pane), the rhombi for connecting. It
+  always has a word beside it or in its accessible name, and a busy button says what it is
+  doing ("Deleting", "Saving").
+- A status is a square mark and a word (`StatusWord`, `StatusBadge`): filled for an
+  outcome, hollow for interrupted, cancelled and pending, the hexagon spinner for running.
+  A mark stands alone (`StatusMark`) only on a control whose name or caption already says
+  the state, such as a run tab, a sidebar row or a step tile. "Waiting on you" is amber
+  and may repeat; never circles, never magenta.
+- A kind or flag is a `Tag`, lower case: neutral for kinds and counts, indigo for loop,
+  stages and ends loop, and ok, fail or wait only when the tag states an outcome. A
+  workspace's colour is an 8px `pb-swatch` beside its name.
+- A run's steps are `pb-step` tiles joined by `pb-steps__link` hairlines: mono number,
+  status mark, name, and a caption with what the step uses and how long it took. The edge
+  says the state (indigo running, amber waiting, red failed); a succeeded step keeps the
+  hairline. The current step has `aria-current="step"`, a 2px indigo edge and the indigo
+  tint. Loops and stages are hairline frames.
+- The shell is the PlainBytes app shell: a `surface-sunken` sidebar with one hairline to
+  the main column. The current nav item has `surface-selected` and an indigo icon, with no
+  bar beside it. Counts are mono text (`NavCount`), amber behind the waiting mark when a
+  run waits on you. A page head sits on the page's own ground with a hairline under it,
+  and its meta, such as a run's elapsed time, is mono.
+- Tabs are 13px/600, muted until selected; a count is `pb-tab__count`. Tabs are never
+  italic: a preview run tab is set in regular weight instead. A run tab's status mark
+  follows its label rather than leading it, because the workspace swatch already leads.
+- A page head's actions are a `pb-toolbar` of subtle icon buttons named by their
+  tooltips, with a `pb-toolbar__sep` hairline before Delete.
+- A message about the whole view is a `PbMessageBar`: tint band, square mark, a bold word,
+  the sentence, and at most two actions on the right. The word defaults per intent (Note,
+  Done, Check, Error) and should be named where the site knows better ("Agent down").
+  `DismissibleWarning` is the same bar with a dismiss button.
+- Dialogs are 480px with a hairline edge over the `scrim`. Actions run safe first,
+  committing last; a destructive dialog focuses its safe action and is the one place a
+  filled danger button appears. In a menu the destructive item comes last, after a
+  divider, in `signal-fail` (`wh-menu-danger`).
+- An empty pane is an `EmptyState`: a 40px `line-strong` glyph, an optional 16px title,
+  one sentence and at most one action, centred.
+- Code that bakes colours in reads the tokens directly: the terminal (`ansi-*` on
+  `surface-sunken`), mermaid diagrams and the workspace `cat-*` colours.
+- One deliberate exception: the System, Light and Dark preference stays. The rules say the
+  theme follows the system with no toggle; Whiphand keeps the preference and mirrors it to
+  `data-theme` on `<html>`, which the token CSS honours.
 
 ## Out of scope
 

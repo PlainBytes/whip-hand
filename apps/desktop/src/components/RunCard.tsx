@@ -38,7 +38,7 @@ export function RunCard({ run, waiting, stages, workspace, onOpen, actions }: Ru
       data-testid={`run-card-${run.runId}`}
       style={{
         display: 'flex', alignItems: 'stretch', gap: 4,
-        border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: 6,
+        border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: 'var(--radius-m)',
         background: tokens.colorNeutralBackground1,
       }}
     >
@@ -79,7 +79,7 @@ export function RunCard({ run, waiting, stages, workspace, onOpen, actions }: Ru
         </span>
         {workspace !== undefined && (
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            <WorkspaceDot path={workspace.path} identityKey={workspace.identityKey} size={12} />
+            <WorkspaceDot path={workspace.path} identityKey={workspace.identityKey} />
             <Text size={200} truncate wrap={false} style={{ minWidth: 0 }}>{basename(workspace.path)}</Text>
           </span>
         )}

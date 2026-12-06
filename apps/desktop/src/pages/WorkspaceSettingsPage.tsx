@@ -6,11 +6,8 @@ import {
   Field,
   Input,
   Link,
-  MessageBar,
-  MessageBarBody,
   Option,
   SpinButton,
-  Spinner,
   Text,
 } from '@fluentui/react-components';
 import { Save20Regular } from '@fluentui/react-icons';
@@ -23,6 +20,8 @@ import { spinInteger } from '../lib/spin-value.ts';
 import type { WorkspaceConfig, OnFindings } from '../shared/types.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 /** Seeded when the override checkbox is first turned on from "inherit". */
 const DEFAULT_OVERRIDE_MAX_RETAINED = 10;
@@ -227,7 +226,7 @@ export function WorkspaceSettingsPage() {
       <DismissibleWarning dismissKey="workspace-settings-rewrite" persist>
         Saving rewrites the config file — comments in a hand-edited config file are not preserved.
       </DismissibleWarning>
-      {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+      {error && <PbMessageBar intent="error">{error}</PbMessageBar>}
 
       <Field label="Default runner">
         <Dropdown
@@ -393,7 +392,7 @@ export function WorkspaceSettingsPage() {
       <Button
         appearance="primary"
         disabled={!dirty || saving || form.artifacts_dir.trim() === ''}
-        icon={saving ? <Spinner size="tiny" /> : <Save20Regular />}
+        icon={saving ? <PbSpinner /> : <Save20Regular />}
         onClick={() => void handleSave()}
       >
         {saving ? 'Saving…' : 'Save'}

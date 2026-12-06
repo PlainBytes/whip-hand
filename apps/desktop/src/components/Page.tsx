@@ -27,7 +27,7 @@ import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
  *
  * Sizing: 20px icons on default-size buttons, 16px icons on size="small"
  * buttons. A button whose label swaps while working (e.g. "Saving...")
- * swaps its icon slot to <Spinner size="tiny" /> for the duration instead
+ * swaps its icon slot to <PbSpinner /> for the duration instead
  * of adding a second one.
  *
  * Icons are imported directly at each call site (no shared re-export
@@ -65,8 +65,9 @@ export function Page({
           flexShrink: 0,
           boxSizing: 'border-box',
           padding: narrow ? '8px 12px' : '12px 16px',
-          background: 'var(--colorNeutralBackground2)',
-          borderBottom: '1px solid var(--colorNeutralStroke2)',
+          // The PlainBytes page head: on the page's own ground, a hairline under.
+          minHeight: narrow ? undefined : 56,
+          borderBottom: '1px solid var(--line)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'flex-end',

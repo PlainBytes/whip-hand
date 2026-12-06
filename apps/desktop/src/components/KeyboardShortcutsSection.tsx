@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, MessageBar, MessageBarBody, Text } from '@fluentui/react-components';
+import { Button, Text } from '@fluentui/react-components';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { ACTIONS, type ActionDef, type ActionGroup } from '../lib/keymap/actions.ts';
 import { IS_MAC, chordFromEvent, chordLabel, formatChord, parseChord, sameChord } from '../lib/keymap/chord.ts';
@@ -7,6 +7,7 @@ import type { KeymapOverrides } from '../lib/keymap/keymap.ts';
 import { setKeybindings, useKeymap } from '../lib/keymap/use-keymap.ts';
 import { useAppStore } from '../state/store.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 const GROUP_LABELS: Record<ActionGroup, string> = {
   tabs: 'Tabs',
@@ -122,7 +123,7 @@ export function KeyboardShortcutsSection() {
       <Text size={200}>
         Some chords, such as Ctrl+W and Ctrl+T, may be taken by the webview or browser and never reach Whiphand.
       </Text>
-      {message && <MessageBar intent={message.intent}><MessageBarBody>{message.text}</MessageBarBody></MessageBar>}
+      {message && <PbMessageBar intent={message.intent}>{message.text}</PbMessageBar>}
       {groups.map(group => (
         <div key={group} role="group" aria-label={GROUP_LABELS[group]} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <Text weight="semibold">{GROUP_LABELS[group]}</Text>

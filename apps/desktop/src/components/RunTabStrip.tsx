@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, type MouseEvent } from 'react';
 import {
-  Badge, Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, Text, Tooltip,
+  Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, MenuTrigger, Tab, Text, Tooltip,
   renderTabList_unstable, useTabListContextValues_unstable, useTabListStyles_unstable, useTabList_unstable,
   type TabListProps,
 } from '@fluentui/react-components';
@@ -102,7 +102,7 @@ function CloseButton({ label, onClose }: { label: string; onClose: () => void })
         // The Tab underneath would otherwise select itself on the same click.
         onClick={event => { event.stopPropagation(); onClose(); }}
         onDoubleClick={event => event.stopPropagation()}
-        style={{ display: 'inline-flex', padding: 2, borderRadius: 4, cursor: 'pointer' }}
+        style={{ display: 'inline-flex', padding: 2, borderRadius: 'var(--radius-s)', cursor: 'pointer' }}
       >
         <Dismiss12Regular />
       </span>
@@ -127,17 +127,23 @@ function RunTabItem({ tab, position, onClose, onPin }: { tab: RunTab; position: 
       value={tab.key}
       onDoubleClick={onPin}
       {...middleClick(onClose)}
-      icon={<WorkspaceDot path={tab.workdir} identityKey={tab.identityKey} size={12} />}
+      icon={<WorkspaceDot path={tab.workdir} identityKey={tab.identityKey} />}
     >
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         <Text
           truncate
           wrap={false}
-          style={{ fontStyle: tab.preview ? 'italic' : undefined, maxWidth: 160 }}
+          // A preview tab is set in regular weight, never italic: PlainBytes
+          // tabs are never italicised, and the weight still tells a tab that
+          // the next opened run replaces from one that stays.
+          style={{ fontWeight: tab.preview ? 400 : undefined, maxWidth: 160 }}
           data-testid={`run-tab-title-${tab.key}`}
         >
           {label}
         </Text>
+        {/* After the label, not before it as PlainBytes Tabs place it: the
+            workspace swatch already leads the tab, and two squares side by
+            side would not say which is which. */}
         {status !== null && <RunStatusIcon status={status} />}
         {/* A span, not a Button: the Tab is already a <button>, and nesting one is invalid. */}
         <CloseButton label={label} onClose={onClose} />
@@ -172,7 +178,7 @@ function DraftTabItem({ tab, position, onClose }: { tab: DraftTab; position: num
     <Tab
       value={tab.key}
       {...middleClick(onClose)}
-      icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} size={12} />}
+      icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} />}
     >
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         <Edit12Regular aria-hidden data-testid={`draft-tab-glyph-${tab.key}`} />
@@ -201,7 +207,7 @@ function OverflowItem({ tab, onPick }: { tab: AnyTab; onPick: () => void }) {
   });
   const [workdir = '', identityKey = ''] = workspace.split('\u0000');
   return (
-    <MenuItem icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} size={12} />} onClick={onPick}>
+    <MenuItem icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} />} onClick={onPick}>
       {title}
     </MenuItem>
   );
@@ -233,7 +239,7 @@ function NarrowTabItems({ tab, active, onPick, onClose }: {
   return (
     <>
       <MenuItem
-        icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} size={12} />}
+        icon={<WorkspaceDot path={workdir} identityKey={identityKey || undefined} />}
         secondaryContent={state}
         aria-current={active ? 'true' : undefined}
         onClick={onPick}
@@ -467,9 +473,14 @@ export function RunTabStrip() {
               </MenuList>
             </MenuPopover>
           </Menu>
-          <Badge appearance="tint" color="informative" aria-label={`${tabs.length} open tabs`} style={{ marginInline: 8, flexShrink: 0 }}>
+          <span
+            className="pb-tab__count"
+            role="img"
+            aria-label={`${tabs.length} open tabs`}
+            style={{ marginInline: 8, flexShrink: 0 }}
+          >
             {tabs.length}
-          </Badge>
+          </span>
         </div>
         {goToShortcuts}
         {discard.dialog}

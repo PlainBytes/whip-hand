@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
-import { Spinner, Text } from '@fluentui/react-components';
+import { Text } from '@fluentui/react-components';
 import { useAppStore } from '../state/store.ts';
 import { useCapabilities } from '../capabilities.tsx';
 import { requiresWorkspace, type PageId } from '../nav.ts';
@@ -8,6 +8,7 @@ import { NewRunForm } from './NewRunForm.tsx';
 import type { RunAgain } from '../lib/new-run-draft.ts';
 import { Page } from './Page.tsx';
 import type { Scope } from '../shared/types.ts';
+import { PbSpinner } from './PbSpinner.tsx';
 
 /**
  * Pages load on first visit, not with the app entry: together they pull in
@@ -187,7 +188,7 @@ function PageBody({ page, onNavigate }: PageContentProps) {
 function PageLoading() {
   return (
     <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <Spinner size="small" />
+      <PbSpinner size="l" aria-label="Loading" />
     </div>
   );
 }

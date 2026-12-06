@@ -84,7 +84,7 @@ export function WorkspaceSwitcher({ compact = false, onNavigate }: {
         aria-label={currentLabel}
         style={{ ...SIDEBAR_ROW_STYLE, ...SIDEBAR_RAIL_ROW_STYLE, width: '100%' }}
         icon={workspacePath
-          ? <WorkspaceDot path={workspacePath} identityKey={identityKey ?? current?.identityKey} />
+          ? <WorkspaceDot path={workspacePath} identityKey={identityKey ?? current?.identityKey} size={16} />
           : <FolderOpenRegular />}
       />
     </Tooltip>

@@ -278,25 +278,6 @@ export function FilesPage() {
               onChange={(_event, data) => tree.setShowHidden(data.checked)}
               label="Show hidden files"
             />
-            {/*
-              * Every other create lives on the row it acts on. The workspace
-              * root has no row of its own, so its two live here — named after
-              * their target, like the row actions are.
-              */}
-            <Button
-              size="small"
-              icon={<DocumentAdd16Regular />}
-              onClick={() => guarded({ kind: 'ops', mode: 'newFile', target: root })}
-            >
-              New file in {basename(root)}
-            </Button>
-            <Button
-              size="small"
-              icon={<FolderAdd16Regular />}
-              onClick={() => guarded({ kind: 'ops', mode: 'newFolder', target: root })}
-            >
-              New folder in {basename(root)}
-            </Button>
           </div>
         </div>
     </>}>
@@ -316,11 +297,35 @@ export function FilesPage() {
             onCreateFolder={dirPath => guarded({ kind: 'ops', mode: 'newFolder', target: dirPath })}
             onRename={path => guarded({ kind: 'ops', mode: 'rename', target: path })}
             onDelete={path => guarded({ kind: 'delete', path })}
+            // Every other create lives on the row it acts on. The workspace
+            // root has no row of its own, so its two live in the tree's
+            // header, named after their target like the row actions are.
+            headerActions={(
+              <>
+                <Button
+                  appearance="subtle"
+                  size="small"
+                  icon={<DocumentAdd16Regular />}
+                  aria-label={`New file in ${basename(root)}`}
+                  title={`New file in ${basename(root)}`}
+                  onClick={() => guarded({ kind: 'ops', mode: 'newFile', target: root })}
+                />
+                <Button
+                  appearance="subtle"
+                  size="small"
+                  icon={<FolderAdd16Regular />}
+                  aria-label={`New folder in ${basename(root)}`}
+                  title={`New folder in ${basename(root)}`}
+                  onClick={() => guarded({ kind: 'ops', mode: 'newFolder', target: root })}
+                />
+              </>
+            )}
           />
         )}
         preview={(
           <FilePreview
             path={selectedNode?.kind === 'dir' ? null : selectedPath}
+            rootPath={workspacePath}
             onDirtyChange={noteDirty}
             startInEditMode={openInEditMode}
             docContext={docContext}
@@ -398,10 +403,10 @@ export function FilesPage() {
                 {deleteError ? ` — ${deleteError}` : ''}
               </DialogContent>
               <DialogActions>
+                <Button autoFocus disabled={deleteBusy} onClick={() => setDeleting(null)}>Cancel</Button>
                 <DangerButton disabled={deleteBusy} onClick={() => void confirmDelete()}>
                   Delete
                 </DangerButton>
-                <Button disabled={deleteBusy} onClick={() => setDeleting(null)}>Cancel</Button>
               </DialogActions>
             </DialogBody>
           </DialogSurface>

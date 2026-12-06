@@ -387,7 +387,7 @@ describe('RunDetailPage', () => {
     fireEvent.click(pill);
     const popover = await screen.findByTestId('step-popover-review');
     expect(popover).toHaveTextContent('exit 0');
-    expect(popover).toHaveTextContent('VERDICT: PASS');
+    expect(popover).toHaveTextContent('verdict: pass');
     expect(screen.queryByRole('button', { name: /cancel run/i })).not.toBeInTheDocument();
   });
 
@@ -419,7 +419,7 @@ describe('RunDetailPage', () => {
     fireEvent.click(await screen.findByTestId('step-card-lint'));
     const popover = await screen.findByTestId('step-popover-lint');
     expect(popover).toHaveTextContent('exit 1');
-    expect(popover).toHaveTextContent('VERDICT: FAIL');
+    expect(popover).toHaveTextContent('verdict: fail');
   });
 
   it('shows Cancel while the job is running, and calls cancelRun with the jobId after confirming the dialog', async () => {
@@ -620,7 +620,7 @@ describe('RunDetailPage', () => {
     fireEvent.click(screen.getByRole('tab', { name: /artifacts/i }));
     await screen.findByRole('treeitem', { name: /review\.md/ });
     fireEvent.keyDown(screen.getByRole('separator', { name: /resize file list/i }), { key: 'ArrowRight' });
-    expect(window.localStorage.getItem('whiphand.run.artifactsTreeWidth')).toBe('336');
+    expect(window.localStorage.getItem('whiphand.run.artifactsTreeWidth')).toBe('296');
     expect(window.localStorage.getItem('whiphand.files.treeWidth')).toBeNull();
     window.localStorage.clear();
   });
@@ -1156,7 +1156,7 @@ describe('RunDetailPage', () => {
 
     expect(await screen.findByTestId('step-card-implement')).toBeInTheDocument();
     // The bug: an abandoned run used to spin on its in-flight step forever.
-    expect(document.querySelector('.fui-Spinner')).toBeNull();
+    expect(document.querySelector('.pb-spin')).toBeNull();
     // Where the run stopped is marked on the step itself, not restated above it.
     expect(screen.getByTestId('step-ordinal-implement')).toHaveTextContent('2');
     expect(screen.getByTestId('step-card-implement')).toHaveAttribute('data-current', 'true');
@@ -1179,7 +1179,9 @@ describe('RunDetailPage', () => {
       });
 
       const panel = await screen.findByTestId('run-degraded');
-      expect(panel).toHaveTextContent('Degraded');
+      // The bar's own bold word, not the default "Check" plus a second title.
+      expect(panel.querySelector('.pb-msg__word')).toHaveTextContent(/^Degraded$/);
+      expect(panel.querySelector('.fui-MessageBarTitle')).toBeNull();
       const lines = within(panel).getAllByTestId('run-degradation');
       expect(lines).toHaveLength(2);
       expect(lines[0]).toHaveTextContent('Read-only tree guard off (not a git repository) — not a git repository');
@@ -1372,7 +1374,7 @@ describe('RunDetailPage', () => {
     expect(screen.getByTestId('step-card-plan')).toHaveAttribute('data-current', 'true');
     // A genuinely running step does spin — which is what makes the
     // "no spinner" assertion on the interrupted run above meaningful.
-    expect(document.querySelector('.fui-Spinner')).not.toBeNull();
+    expect(document.querySelector('.pb-spin')).not.toBeNull();
   });
 
   it('opens a popover with the details of a step other than the current one', async () => {

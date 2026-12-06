@@ -85,9 +85,9 @@ describe('WorkspacesPage', () => {
     await respond(transport, 'describeWorkspaces', { workspaces: WORKSPACES });
     await screen.findByText('recent');
 
-    expect(within(rowOf('recent')).getByText('Current')).toBeInTheDocument();
+    expect(within(rowOf('recent')).getByText('current')).toBeInTheDocument();
     expect(within(rowOf('recent')).getByRole('button', { name: 'Open recent' })).toBeDisabled();
-    expect(within(rowOf('plain')).queryByText('Current')).not.toBeInTheDocument();
+    expect(within(rowOf('plain')).queryByText('current')).not.toBeInTheDocument();
     expect(within(rowOf('plain')).getByRole('button', { name: 'Open plain' })).toBeEnabled();
   });
 

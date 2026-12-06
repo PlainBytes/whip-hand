@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import {
   Button,
-  CounterBadge,
   Dialog,
   DialogActions,
   DialogBody,
@@ -14,15 +13,11 @@ import {
   Input,
   Menu,
   type MenuButtonProps,
-  MenuItem,
+  MenuDivider, MenuItem,
   MenuList,
   MenuPopover,
   MenuTrigger,
-  MessageBar,
-  MessageBarBody,
-  MessageBarTitle,
   SplitButton,
-  Spinner,
   Tab,
   TabList,
   Text,
@@ -39,7 +34,7 @@ import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore, executionKey, type JobState, type StepState } from '../state/store.ts';
 import type { RunDetail as RunDetailResult } from '../agent/client.ts';
 import { summarizeEvent, parseLogLine, type LogRow } from '../shared/log-rows.ts';
-import { AttentionBadge } from '../components/AttentionBadge.tsx';
+import { StatusMark } from '../components/StatusMark.tsx';
 import { DangerButton } from '../components/DangerButton.tsx';
 import { OpenInEditorButton } from '../components/OpenInEditorButton.tsx';
 import { WorktreeInfoButton } from '../components/WorktreeInfoButton.tsx';
@@ -80,6 +75,8 @@ import { DEFAULT_EDITOR, editorLabel, openRunInEditor } from '../lib/editor.ts';
 import { useShortcut } from '../lib/use-global-shortcut.ts';
 import { isModalOpen } from '../lib/tab-shortcuts.ts';
 import { spacerHeights, useVirtualRows, VIRTUAL_SCROLLER_PROPS } from '../lib/use-virtual-rows.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 export interface RunDetailPageProps {
   /** The job whose live event stream to follow, when opened from a just-started run. */
@@ -1212,9 +1209,9 @@ export function RunDetailPage({
             </Text>
           )}
           {runElapsed !== null && (
-            <Text data-testid="run-elapsed" style={{ color: 'var(--colorNeutralForeground3)', flexShrink: 0 }}>
+            <span className="pb-pagehead__meta" data-testid="run-elapsed" style={{ flexShrink: 0 }}>
               {runElapsed}
-            </Text>
+            </span>
           )}
           {/* Narrow: the info and the actions take a second line. */}
           {narrow && <div aria-hidden style={{ flexBasis: '100%', height: 0 }} />}
@@ -1226,7 +1223,9 @@ export function RunDetailPage({
               </Text>
             </Tooltip>
           )}
-          <div style={{ display: 'flex', gap: 8, marginLeft: 'auto', flexShrink: 0, ...(narrow ? { flexWrap: 'wrap', justifyContent: 'flex-end' } : {}) }}>
+          {/* A PlainBytes toolbar: subtle icon buttons whose tooltips name
+              them, a hairline before the destructive one. */}
+          <div className="pb-toolbar" style={{ marginLeft: 'auto', flexShrink: 0, ...(narrow ? { flexWrap: 'wrap', justifyContent: 'flex-end' } : {}) }}>
             {job?.ptyActive && effectiveJobId && (
               <Tooltip
                 content={
@@ -1237,10 +1236,10 @@ export function RunDetailPage({
                 relationship="description"
               >
                 <Button
-                  appearance="secondary"
+                  appearance="subtle"
                   aria-label={endingSession ? 'Ending…' : 'End session'}
                   disabled={endingSession}
-                  icon={endingSession ? <Spinner size="tiny" /> : <PlugDisconnected20Regular />}
+                  icon={endingSession ? <PbSpinner /> : <PlugDisconnected20Regular />}
                   onClick={() => void handleEndSession()}
                 />
               </Tooltip>
@@ -1250,9 +1249,9 @@ export function RunDetailPage({
                 <DialogTrigger disableButtonEnhancement>
                   <Tooltip content={cancelling ? 'Cancelling…' : 'Cancel'} relationship="label">
                     <Button
-                      appearance="secondary"
+                      appearance="subtle"
                       disabled={cancelling}
-                      icon={cancelling ? <Spinner size="tiny" /> : <Stop20Regular />}
+                      icon={cancelling ? <PbSpinner /> : <Stop20Regular />}
                     />
                   </Tooltip>
                 </DialogTrigger>
@@ -1261,12 +1260,12 @@ export function RunDetailPage({
                     <DialogTitle>Cancel this run?</DialogTitle>
                     <DialogContent>This stops the run in progress. It cannot be resumed.</DialogContent>
                     <DialogActions style={narrowDialog.actions}>
-                      <Button appearance="secondary" onClick={() => setConfirmOpen(false)}>
+                      <Button autoFocus appearance="secondary" onClick={() => setConfirmOpen(false)}>
                         Keep running
                       </Button>
-                      <Button appearance="primary" onClick={() => void handleConfirmCancel()}>
+                      <DangerButton onClick={() => void handleConfirmCancel()}>
                         Confirm cancel
-                      </Button>
+                      </DangerButton>
                     </DialogActions>
                   </DialogBody>
                 </DialogSurface>
@@ -1288,7 +1287,7 @@ export function RunDetailPage({
                           onClick: () => void handleResume(),
                           'aria-label': resuming ? 'Resuming…' : 'Resume',
                         }}
-                        icon={resuming ? <Spinner size="tiny" /> : <PlayCircle20Regular />}
+                        icon={resuming ? <PbSpinner /> : <PlayCircle20Regular />}
                       />
                     </Tooltip>
                   )}
@@ -1341,9 +1340,10 @@ export function RunDetailPage({
                       <Button
                         appearance="primary"
                         disabled={resuming || parsePositiveInt(extraIterationsRaw) === undefined}
+                        icon={resuming ? <PbSpinner /> : undefined}
                         onClick={() => void handleConfirmExtraIterations()}
                       >
-                        {resuming ? <Spinner size="tiny" /> : 'Resume'}
+                        {resuming ? 'Resuming' : 'Resume'}
                       </Button>
                     </DialogActions>
                   </DialogBody>
@@ -1365,7 +1365,7 @@ export function RunDetailPage({
             {!narrow && !isRunning && typeof manifest?.workflow === 'string' && (
               <Tooltip content="Run again" relationship="label">
                 <Button
-                  appearance="secondary"
+                  appearance="subtle"
                   icon={<Replay20Regular />}
                   onClick={() => onRunAgain(
                     manifest.workflow as string,
@@ -1378,7 +1378,7 @@ export function RunDetailPage({
             {!narrow && !isRunning && manifest?.worktree && effectiveRunId && (
               <Tooltip content="Continue in worktree" relationship="label">
                 <Button
-                  appearance="secondary"
+                  appearance="subtle"
                   icon={<BranchFork20Regular />}
                   data-testid="continue-in-worktree-button"
                   onClick={() => onContinueInWorktree(
@@ -1414,7 +1414,7 @@ export function RunDetailPage({
                 {(!narrow && (
                   <DialogTrigger disableButtonEnhancement>
                     <Tooltip content="Rename" relationship="label">
-                      <Button appearance="secondary" icon={<Rename20Regular />} />
+                      <Button appearance="subtle" icon={<Rename20Regular />} />
                     </Tooltip>
                   </DialogTrigger>
                 )) as unknown as JSX.Element}
@@ -1441,9 +1441,10 @@ export function RunDetailPage({
                       <Button
                         appearance="primary"
                         disabled={renaming}
+                        icon={renaming ? <PbSpinner /> : undefined}
                         onClick={() => void handleConfirmRename()}
                       >
-                        {renaming ? <Spinner size="tiny" /> : 'Save'}
+                        {renaming ? 'Saving' : 'Save'}
                       </Button>
                     </DialogActions>
                   </DialogBody>
@@ -1453,14 +1454,15 @@ export function RunDetailPage({
             {!narrow && effectiveRunId && (
               <Tooltip content={manifest?.locked ? 'Locked' : 'Lock'} relationship="label">
                 <ToggleButton
-                  appearance="secondary"
+                  appearance="subtle"
                   checked={!!manifest?.locked}
                   disabled={locking}
-                  icon={locking ? <Spinner size="tiny" /> : manifest?.locked ? <LockClosed20Regular /> : <LockOpen20Regular />}
+                  icon={locking ? <PbSpinner /> : manifest?.locked ? <LockClosed20Regular /> : <LockOpen20Regular />}
                   onClick={() => void handleToggleLock()}
                 />
               </Tooltip>
             )}
+            {!narrow && effectiveRunId && <span aria-hidden className="pb-toolbar__sep" />}
             {!narrow && effectiveRunId && (
               <Tooltip content="Delete" relationship="label">
                 <DangerButton variant="subtle" icon={<Delete20Regular />} onClick={() => setDeleteOpen(true)} />
@@ -1469,7 +1471,7 @@ export function RunDetailPage({
             {narrow && effectiveRunId && (
               <Menu positioning="below-end">
                 <MenuTrigger disableButtonEnhancement>
-                  <Button appearance="secondary" aria-label="More actions" icon={<MoreHorizontal20Regular />} />
+                  <Button appearance="subtle" aria-label="More actions" icon={<MoreHorizontal20Regular />} />
                 </MenuTrigger>
                 <MenuPopover>
                   <MenuList>
@@ -1537,7 +1539,13 @@ export function RunDetailPage({
                     >
                       {manifest?.locked ? 'Unlock' : 'Lock'}
                     </MenuItem>
-                    <MenuItem icon={<Delete20Regular />} onClick={() => setDeleteOpen(true)}>
+                    {/* Destructive last, after a hairline, in signal-fail (PlainBytes Menu). */}
+                    <MenuDivider />
+                    <MenuItem
+                      icon={<Delete20Regular />}
+                      className="wh-menu-danger"
+                      onClick={() => setDeleteOpen(true)}
+                    >
                       Delete
                     </MenuItem>
                   </MenuList>
@@ -1569,24 +1577,18 @@ export function RunDetailPage({
       {(openError || manifestError || runErrorMessage) && (
         <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {openError && (
-            <MessageBar intent="error" data-testid="run-open-error">
-              <MessageBarBody>{openError}</MessageBarBody>
-            </MessageBar>
+            <PbMessageBar intent="error" data-testid="run-open-error">{openError}</PbMessageBar>
           )}
           {manifestError && (
-            <MessageBar intent="error" data-testid="run-detail-error">
-              <MessageBarBody>Could not load run details: {manifestError}</MessageBarBody>
-            </MessageBar>
+            <PbMessageBar intent="error" data-testid="run-detail-error">Could not load run details: {manifestError}</PbMessageBar>
           )}
           {runErrorMessage && (
-            <MessageBar intent="error" data-testid="run-error">
-              <MessageBarBody>
+            <PbMessageBar intent="error" data-testid="run-error">
                 {stageStop !== undefined && (
                   <div data-testid="run-error-stage">Run {stageStop}.</div>
                 )}
                 Run error: {runErrorMessage}
-              </MessageBarBody>
-            </MessageBar>
+              </PbMessageBar>
           )}
         </div>
       )}
@@ -1596,9 +1598,9 @@ export function RunDetailPage({
         <div style={{ flexShrink: 0, paddingTop: 8 }}>
           <DismissibleWarning
             dismissKey={`degraded:${degradations.map(d => `${d.capability}:${d.stepId ?? ''}`).join(',')}`}
+            word="Degraded"
             data-testid="run-degraded"
           >
-            <MessageBarTitle>Degraded</MessageBarTitle>
             {degradations.map(d => (
               <div key={`${d.capability}:${d.stepId ?? ''}`} data-testid="run-degradation">{degradationLine(d)}</div>
             ))}
@@ -1749,29 +1751,24 @@ export function RunDetailPage({
         style={{ flexShrink: 0 }}
       >
         <Tab value="terminal">
-          Terminal
-          {/* Where the attention actually is. A badge, not a character spliced
-              into the label: the Artifacts tab beside it already carries a
-              CounterBadge, and a bullet in a string has no accessible name. */}
+          {/* Where the attention actually is: an amber mark before the label,
+              as PlainBytes document tabs carry their status, named so a
+              reader hears it (a bullet in a string would have no name). */}
           {job?.awaiting && job.awaiting.stepId === job.ptyStepId && (
-            <AttentionBadge
-              compact
-              label={AWAIT_LABEL[job.awaiting.reason]}
+            <StatusMark
+              tone="wait"
+              aria-label={AWAIT_LABEL[job.awaiting.reason]}
               data-testid="tab-awaiting"
+              style={{ marginInlineEnd: 6 }}
             />
           )}
+          Terminal
         </Tab>
         <Tab value="artifacts">
           Artifacts
-          {/* A bare number next to a word could be anything; a counter badge says "how many". */}
+          {/* The PlainBytes tab count: mono on a sunken chip, so it reads as "how many". */}
           {artifacts.length > 0 && (
-            <CounterBadge
-              appearance="filled"
-              color="informative"
-              size="small"
-              count={artifacts.length}
-              style={{ marginInlineStart: 6 }}
-            />
+            <span className="pb-tab__count" style={{ marginInlineStart: 6 }}>{artifacts.length}</span>
           )}
         </Tab>
         <Tab value="logs">Logs</Tab>
@@ -1887,10 +1884,13 @@ export function RunDetailPage({
                       current.includes(path) ? current.filter(p => p !== path) : [...current, path]
                     ))}
                     onSelect={setSelectedArtifactPath}
+                    label="Artifacts"
+                    count={artifacts.length}
                   />
                 )}
                 preview={(
                   <FilePreview
+                    rootPath={runDir}
                     path={selectedArtifactNode?.kind === 'dir' ? null : selectedArtifactPath}
                     onDirtyChange={setArtifactDirty}
                     docContext={artifactDocContext}
@@ -1968,7 +1968,7 @@ export function RunDetailPage({
                 data-testid="log-filter-step"
                 value={logStepFilter}
                 onChange={e => setLogStepFilter(e.target.value)}
-                style={{ height: 32, borderRadius: 4 }}
+                style={{ height: 32, borderRadius: 'var(--radius-s)' }}
               >
                 <option value="">All steps</option>
                 {logStepIds.map(id => <option key={id} value={id}>{id}</option>)}
@@ -2006,9 +2006,7 @@ export function RunDetailPage({
           </div>
 
           {finishedLogError && (
-            <MessageBar intent="error" data-testid="log-read-error">
-              <MessageBarBody>Could not read run.log: {finishedLogError}</MessageBarBody>
-            </MessageBar>
+            <PbMessageBar intent="error" data-testid="log-read-error">Could not read run.log: {finishedLogError}</PbMessageBar>
           )}
 
           <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex' }}>

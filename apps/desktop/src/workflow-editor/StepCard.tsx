@@ -110,7 +110,7 @@ export function StepCard({
     <div
       data-testid={`step-card-${step.id}`}
       style={{
-        border: '1px solid var(--colorNeutralStroke2)', borderRadius: 4,
+        border: '1px solid var(--colorNeutralStroke2)', borderRadius: 'var(--radius-m)',
         background: dimmed ? 'var(--colorNeutralBackground2)' : 'var(--colorNeutralBackground1)',
       }}
     >
@@ -123,7 +123,7 @@ export function StepCard({
             aria-label={`Drag to move ${step.id}`}
             title={`Drag to move ${step.id}`}
             style={{
-              display: 'inline-flex', alignItems: 'center', padding: 2, borderRadius: 4,
+              display: 'inline-flex', alignItems: 'center', padding: 2, borderRadius: 'var(--radius-s)',
               color: 'var(--colorNeutralForeground3)', cursor: 'grab',
               // Touch drags start from a press-and-hold (TouchSensor's delay);
               // until then a swipe on the handle still pans the page.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ReviewOverlay, type ReviewOverlayProps } from './ReviewOverlay.tsx';
 import { DIFF_SOURCE_ID, type ReviewRequest } from './model.ts';
 import { FakeFileSystem } from '../files/fake-fs.ts';
@@ -217,6 +217,18 @@ describe('ReviewOverlay', () => {
     expect(screen.getByTestId('empty-state')).toHaveTextContent('No changes in the working tree.');
   });
 
+  it('shows an artifact relative to the workspace, not by its absolute path', () => {
+    renderOverlay({
+      request: request({
+        sources: [{ kind: 'artifact', id: 'a', label: 'plan.md', path: '/ws/.whiphand/runs/r1/plan.md' }],
+        root: '/ws',
+      }),
+    });
+    const header = screen.getByTestId('pane-file');
+    expect(header).toHaveTextContent('.whiphand/runs/r1/plan.md');
+    expect(header).not.toHaveTextContent('/ws/');
+  });
+
   it('surfaces a failed diff read instead of showing nothing', () => {
     renderOverlay({
       request: request({ sources: [{ kind: 'diff', id: DIFF_SOURCE_ID, label: 'Changes' }] }),
@@ -359,7 +371,7 @@ describe('ReviewOverlay on a phone', () => {
     diff: TWO_FILE_DIFF,
   });
 
-  it('shows the file list first, then one file under Back to files, and Back returns', () => {
+  it('shows the file list first, then one file under ← To review, and Back returns', () => {
     narrow();
     renderOverlay(reviewProps());
     expect(screen.getByRole('listbox', { name: 'Changed files' })).toBeInTheDocument();
@@ -369,11 +381,44 @@ describe('ReviewOverlay on a phone', () => {
     expect(screen.queryByRole('listbox', { name: 'Changed files' })).toBeNull();
     expect(screen.getAllByTestId('diff-file-path')).toHaveLength(1);
     expect(screen.getByTestId('diff-file-path')).toHaveTextContent('src/y.ts');
-    expect(screen.getByTestId('tree-preview-title')).toHaveTextContent('src/y.ts');
+    // The diff's own header starts with "← To review", the list's title.
+    const back = screen.getByRole('button', { name: 'Back to review' });
+    expect(back).toHaveTextContent('To review');
+    expect(back.closest('.pb-panehead')).toBe(screen.getByTestId('diff-file-path'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to review' }));
     expect(screen.getByRole('listbox', { name: 'Changed files' })).toBeInTheDocument();
     expect(screen.queryByTestId('diff-grid')).toBeNull();
+  });
+
+  // These states have no file to open, so the list is all a phone shows:
+  // it must say what happened and offer Refresh itself.
+  it.each<[string, Partial<ReviewOverlayProps>, string]>([
+    ['a failed read', { diffError: 'git exploded' }, 'Could not read the changes: git exploded'],
+    ['no changes', { diff: { files: [] } }, 'No changes in the working tree.'],
+    ['not a git repository', { diff: null }, 'Not a git repository'],
+    ['a read in progress', { diff: null, diffLoading: true }, 'Reading the working tree…'],
+  ])('shows %s in the list, with Refresh', (_name, state, text) => {
+    narrow();
+    const { onRefreshDiff } = renderOverlay({
+      request: request({ sources: [{ kind: 'diff', id: DIFF_SOURCE_ID, label: 'Changes' }] }),
+      ...state,
+    });
+    const status = screen.getByTestId('review-diff-status');
+    expect(status).toHaveTextContent(text);
+    const refresh = within(status).getByRole('button', { name: 'Refresh' });
+    if (state.diffLoading) {
+      expect(refresh).toBeDisabled();
+    } else {
+      fireEvent.click(refresh);
+      expect(onRefreshDiff).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('keeps the list free of the diff state once there are files', () => {
+    narrow();
+    renderOverlay(reviewProps());
+    expect(screen.queryByTestId('review-diff-status')).toBeNull();
   });
 
   it('opens an artifact full width and goes back to the list', () => {
@@ -383,9 +428,9 @@ describe('ReviewOverlay on a phone', () => {
       diff: DIFF,
     });
     fireEvent.click(screen.getByTestId('review-source-a'));
-    expect(screen.getByTestId('tree-preview-title')).toHaveTextContent('review.md');
+    expect(screen.getByTestId('pane-file')).toHaveTextContent('review.md');
     expect(screen.queryByRole('listbox', { name: 'Changed files' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to review' }));
     expect(screen.getByTestId('review-source-a')).toBeInTheDocument();
   });
 
@@ -411,7 +456,7 @@ describe('ReviewOverlay on a phone', () => {
     fireEvent.click(screen.getByTestId('review-comment-toggle'));
     fireEvent.change(screen.getByTestId('review-file-comment'), { target: { value: 'c1' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back to files' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to review' }));
     expect(screen.getByTestId('review-note')).toHaveValue('my note');
     expect(screen.getByTestId('diff-file-commented-src/x.ts')).toBeInTheDocument();
 

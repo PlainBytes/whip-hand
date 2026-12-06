@@ -9,12 +9,13 @@
  * the button waits.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Button, MessageBar, MessageBarActions, MessageBarBody, MessageBarTitle } from '@fluentui/react-components';
+import { Button } from '@fluentui/react-components';
 import { Dismiss20Regular } from '@fluentui/react-icons';
 import { useAppStore } from '../state/store.ts';
 import { DismissibleWarning } from './DismissibleWarning.tsx';
 import { createTauriUpdater, type AvailableUpdate, type InstallKind, type Updater } from '../lib/updater.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 /** Not instant: yields to startup work (workspace restore, agent connect) that matters more. */
 const CHECK_DELAY_MS = 5000;
@@ -64,18 +65,21 @@ export function UpdateBanner({
 
   if (phase.kind === 'up-to-date') {
     return (
-      <MessageBar intent="success">
-        <MessageBarBody>Whiphand is up to date.</MessageBarBody>
-        <MessageBarActions
-          containerAction={
-            <Button
-              appearance="transparent"
-              icon={<Dismiss20Regular />}
-              onClick={() => setPhase({ kind: 'unchecked' })}
-            />
-          }
-        />
-      </MessageBar>
+      <PbMessageBar
+        intent="success"
+        word="Up to date"
+        actions={
+          <Button
+            appearance="subtle"
+            size="small"
+            aria-label="Dismiss"
+            icon={<Dismiss20Regular />}
+            onClick={() => setPhase({ kind: 'unchecked' })}
+          />
+        }
+      >
+        Whiphand is up to date.
+      </PbMessageBar>
     );
   }
 
@@ -83,10 +87,10 @@ export function UpdateBanner({
     return (
       <DismissibleWarning
         dismissKey="update-error"
+        word="Could not check for updates"
         onDismiss={() => setPhase({ kind: 'unchecked' })}
         actions={<Button size="small" onClick={() => runCheck(true)}>Retry</Button>}
       >
-        <MessageBarTitle>Could not check for updates</MessageBarTitle>
         {phase.message}
       </DismissibleWarning>
     );
@@ -94,9 +98,7 @@ export function UpdateBanner({
 
   if (phase.kind === 'installing') {
     return (
-      <MessageBar intent="info">
-        <MessageBarBody>Installing the update — Whiphand will restart shortly.</MessageBarBody>
-      </MessageBar>
+      <PbMessageBar intent="info" word="Installing">Whiphand will restart shortly.</PbMessageBar>
     );
   }
 
@@ -113,6 +115,7 @@ export function UpdateBanner({
   return (
     <DismissibleWarning
       dismissKey={`update-available:${phase.update.version}`}
+      word="Update available"
       actions={canInstall ? (
         <Button size="small" appearance="primary" disabled={hasActiveRun} onClick={onInstall}>
           Install and restart
@@ -121,7 +124,6 @@ export function UpdateBanner({
         <Button size="small" onClick={() => void updater.openReleasePage()}>Open release page</Button>
       )}
     >
-      <MessageBarTitle>Update available</MessageBarTitle>
       Whiphand {phase.update.version} is available.
       {canInstall && hasActiveRun && ' Installing will wait until the current run finishes.'}
     </DismissibleWarning>

@@ -3,6 +3,7 @@
  * is the app's heaviest dependency); a diagram that fails to parse falls back to showing the source.
  */
 import { useEffect, useId, useState } from 'react';
+import { tokens } from '@plainbytes/ui/tokens';
 import { useDarkTheme } from '../lib/use-dark-theme.ts';
 import { CodeBlock } from './CodeBlock.tsx';
 
@@ -26,6 +27,49 @@ function idNonce(): string {
     return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   }
   return `${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+}
+
+/**
+ * mermaid bakes colours into its SVG, so it can't follow CSS tokens: give it
+ * the PlainBytes values by hand. apps.md limits diagrams to surface, ink,
+ * line-strong and indigo.
+ */
+export function mermaidThemeVariables(dark: boolean): Record<string, string | boolean> {
+  const mode = dark ? 'dark' : 'light';
+  const surface = tokens.color.surface[mode];
+  const ink = tokens.color.ink[mode];
+  const line = tokens.color['line-strong'][mode];
+  const indigo = tokens.color.indigo[mode];
+  return {
+    darkMode: dark,
+    fontFamily: '"Archivo", "Helvetica Neue", Arial, sans-serif',
+    background: surface,
+    primaryColor: surface,
+    primaryTextColor: ink,
+    primaryBorderColor: indigo,
+    secondaryColor: surface,
+    secondaryTextColor: ink,
+    secondaryBorderColor: line,
+    tertiaryColor: surface,
+    tertiaryTextColor: ink,
+    tertiaryBorderColor: line,
+    lineColor: line,
+    textColor: ink,
+    mainBkg: surface,
+    nodeBorder: indigo,
+    clusterBkg: surface,
+    clusterBorder: line,
+    edgeLabelBackground: surface,
+    titleColor: ink,
+    noteBkgColor: surface,
+    noteTextColor: ink,
+    noteBorderColor: line,
+    actorBkg: surface,
+    actorBorder: indigo,
+    actorTextColor: ink,
+    signalColor: ink,
+    signalTextColor: ink,
+  };
 }
 
 export function Mermaid({ code }: { code: string }) {
@@ -55,7 +99,8 @@ export function Mermaid({ code }: { code: string }) {
           // Diagram text comes from an LLM-written artifact: no click handlers,
           // no raw HTML in labels.
           securityLevel: 'strict',
-          theme: dark ? 'dark' : 'default',
+          theme: 'base',
+          themeVariables: mermaidThemeVariables(dark),
           // On a parse failure, mermaid 11 builds its own "Syntax error"
           // graphic, serializes it, and only then throws — after the point
           // where it would otherwise remove the temp DOM node it drew into.

@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { Button, FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { Sidebar, SIDEBAR_WIDTH_COLLAPSED } from './Sidebar.tsx';
 import { RunStatusIcon } from './OngoingRuns.tsx';
-import { hasInjectedStyle } from '../test/badge-style.ts';
 import { AgentClient } from '../agent/client.ts';
 import { MockTransport } from '../agent/transport.ts';
 import { AgentClientProvider } from '../agent/agent-context.tsx';
@@ -102,7 +101,7 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: 'Activity (2 running)' })).toBeInTheDocument();
   });
 
-  it('paints the Activity badge in the waiting colour at the shared status size when urgent', () => {
+  it('turns the Activity count amber behind the waiting mark when urgent', () => {
     const job = (jobId: string, workdir: string, awaiting = false) => ({
       jobId, workdir, finished: false, stepOrder: [], steps: {}, currentExecution: {},
       events: [], logTail: [], logRows: [], activityTail: [], hasNarrated: false, ptyActive: false, ptyDataBuffer: [], ptyDataBaseIndex: 0,
@@ -111,16 +110,16 @@ describe('Sidebar', () => {
     });
     useAppStore.setState({ workspacePath: '/ws/a', jobs: { j1: job('j1', '/ws/a', true) } });
     renderSidebar();
-    const badge = screen.getByRole('button', { name: /^Activity/ })
-      .querySelector('.fui-CounterBadge') as HTMLElement;
-    // Waiting is the yellow warning fill — not `danger` red, which means
-    // failed — and the marker is the one shared 24px status size.
-    expect(hasInjectedStyle(badge, 'background-color', 'var(--colorPaletteYellowBackground3)')).toBe(true);
-    expect(hasInjectedStyle(badge, 'background-color', 'var(--colorPaletteRedBackground3)')).toBe(false);
-    expect(hasInjectedStyle(badge, 'height', '24px')).toBe(true);
+    const count = screen.getByRole('button', { name: /^Activity/ })
+      .querySelector('.pb-side__count') as HTMLElement;
+    // Waiting is amber (signal-wait), not red, which means failed; the
+    // square mark gives the urgency a shape as well as a colour.
+    expect(count).toHaveTextContent('1');
+    expect(count.style.color).toBe('var(--signal-wait)');
+    expect(count.querySelector('.pb-status__mark')).not.toBeNull();
   });
 
-  it('keeps a merely-running Activity count informative, not the waiting colour', () => {
+  it('keeps a merely-running Activity count muted, not the waiting colour', () => {
     const job = (jobId: string, workdir: string) => ({
       jobId, workdir, finished: false, stepOrder: [], steps: {}, currentExecution: {},
       events: [], logTail: [], logRows: [], activityTail: [], hasNarrated: false, ptyActive: false, ptyDataBuffer: [], ptyDataBaseIndex: 0,
@@ -128,9 +127,11 @@ describe('Sidebar', () => {
     });
     useAppStore.setState({ workspacePath: '/ws/a', jobs: { j1: job('j1', '/ws/a') } });
     renderSidebar();
-    const badge = screen.getByRole('button', { name: /^Activity/ })
-      .querySelector('.fui-CounterBadge') as HTMLElement;
-    expect(hasInjectedStyle(badge, 'background-color', 'var(--colorPaletteYellowBackground3)')).toBe(false);
+    const count = screen.getByRole('button', { name: /^Activity/ })
+      .querySelector('.pb-side__count') as HTMLElement;
+    expect(count).toHaveTextContent('1');
+    expect(count.style.color).toBe('');
+    expect(count.querySelector('.pb-status__mark')).toBeNull();
   });
 
   it('shows no badge when nothing is running', () => {
@@ -224,25 +225,25 @@ describe('Sidebar', () => {
       useAppStore.setState({ workspacePath: '/ws', jobs: { j1: liveJob('j1'), j2: liveJob('j2') } });
       renderSidebar('runs', undefined, true);
       const button = screen.getByRole('button', { name: 'Activity (2 running)' });
-      const badge = button.parentElement!.querySelector('.fui-CounterBadge') as HTMLElement;
-      expect(badge).not.toBeNull();
-      expect(badge.closest('[aria-hidden="true"]')).not.toBeNull();
-      expect(hasInjectedStyle(badge, 'background-color', 'var(--colorPaletteYellowBackground3)')).toBe(false);
+      const mark = button.parentElement!.querySelector('.pb-status__mark') as HTMLElement;
+      expect(mark).not.toBeNull();
+      expect(mark.closest('[aria-hidden="true"]')).not.toBeNull();
+      expect(mark.style.background).toBe('var(--indigo)');
     });
 
     it('paints the badge in the waiting colour when a job needs an answer', () => {
       useAppStore.setState({ workspacePath: '/ws', jobs: { j1: liveJob('j1', true) } });
       renderSidebar('runs', undefined, true);
-      const badge = screen.getByRole('button', { name: 'Activity (1 running)' })
-        .parentElement!.querySelector('.fui-CounterBadge') as HTMLElement;
-      expect(hasInjectedStyle(badge, 'background-color', 'var(--colorPaletteYellowBackground3)')).toBe(true);
+      const mark = screen.getByRole('button', { name: 'Activity (1 running)' })
+        .parentElement!.querySelector('.pb-status__mark') as HTMLElement;
+      expect(mark.style.background).toBe('var(--signal-wait)');
     });
 
     it('renders no badge when nothing is running', () => {
       useAppStore.setState({ workspacePath: '/ws', jobs: {} });
       renderSidebar('runs', undefined, true);
       const button = screen.getByRole('button', { name: 'Activity' });
-      expect(button.parentElement!.querySelector('.fui-CounterBadge')).toBeNull();
+      expect(button.parentElement!.querySelector('.pb-status__mark')).toBeNull();
     });
 
     it('marks the selected page current and disables gated pages', () => {
@@ -413,13 +414,14 @@ describe('Sidebar', () => {
       const buttons = within(section).getAllByRole('button');
       // The leading glyph slot is the first aria-hidden span in the row, ahead
       // of the trailing status icon; the colour dot, when there is one, is
-      // the circular span nested inside it.
+      // the PlainBytes swatch nested inside it.
       const glyphOf = (i: number) => buttons[i].querySelector('span[aria-hidden]') as HTMLElement;
       const dotOf = (i: number) => glyphOf(i).querySelector('span');
+      const colourOf = (i: number) => dotOf(i)!.style.getPropertyValue('--cat');
 
-      expect(dotOf(0)!.style.background).toBe(`var(${workspaceColorVar('/repos/alpha')})`);
-      expect(dotOf(1)!.style.background).toBe(`var(${workspaceColorVar('/repos/beta')})`);
-      expect(dotOf(0)!.style.background).not.toBe(dotOf(1)!.style.background);
+      expect(colourOf(0)).toBe(`var(${workspaceColorVar('/repos/alpha')})`);
+      expect(colourOf(1)).toBe(`var(${workspaceColorVar('/repos/beta')})`);
+      expect(colourOf(0)).not.toBe(colourOf(1));
 
       // No workdir: no dot, but the slot itself is still the same 20×20
       // footprint, so the name below still lines up on the label column.
@@ -529,28 +531,18 @@ describe('Sidebar', () => {
   });
 
   describe('RunStatusIcon', () => {
-    it('renders a spinner for running, a yellow pause badge for waiting, and a red badge for failed', () => {
+    it('renders a spinner for running, an amber square for waiting, and a red square for failed', () => {
       // `failed` is unreachable from the live sidebar list today (see OngoingRuns.tsx),
       // so this is the only place its branch gets exercised.
-      const { rerender } = render(<RunStatusIcon status="running" />);
-      expect(screen.getByRole('progressbar')).toBeInTheDocument();
+      const { rerender, container } = render(<RunStatusIcon status="running" />);
+      expect(screen.getByRole('img', { name: 'Running' })).toHaveClass('is-running');
+      expect(container.querySelector('svg.pb-spin-hex')).not.toBeNull();
 
-      // Waiting and failed are real filled badges at the shared 24px status
-      // size — the fill and the pause/dismiss symbol inside it come from the
-      // badge itself, so they can't drift apart the way hand-coloured icons
-      // used to.
       rerender(<RunStatusIcon status="waiting" />);
-      const waiting = document.querySelector('.fui-Badge') as HTMLElement;
-      expect(waiting).not.toBeNull();
-      expect(hasInjectedStyle(waiting, 'background-color', 'var(--colorPaletteYellowBackground3)')).toBe(true);
-      expect(hasInjectedStyle(waiting, 'color', 'var(--colorNeutralForeground1Static)')).toBe(true);
-      expect(hasInjectedStyle(waiting, 'height', '24px')).toBe(true);
+      expect(screen.getByRole('img', { name: 'Waiting on you' })).toHaveClass('pb-status', 'is-wait');
 
       rerender(<RunStatusIcon status="failed" />);
-      const failed = document.querySelector('.fui-Badge') as HTMLElement;
-      expect(failed).not.toBeNull();
-      expect(hasInjectedStyle(failed, 'background-color', 'var(--colorPaletteRedBackground3)')).toBe(true);
-      expect(hasInjectedStyle(failed, 'height', '24px')).toBe(true);
+      expect(screen.getByRole('img', { name: 'Failed' })).toHaveClass('pb-status', 'is-fail');
     });
   });
 });

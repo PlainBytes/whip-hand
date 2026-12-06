@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { PaneHeader } from './PaneHeader.tsx';
 import { TreePreviewSplit } from './TreePreviewSplit.tsx';
 
 function split(hasSelection: boolean, onBack = vi.fn()) {
   render(
     <TreePreviewSplit
       tree={<div>the tree</div>}
-      preview={<div>the preview</div>}
+      preview={<><PaneHeader title="Preview" /><div>the preview</div></>}
       hasSelection={hasSelection}
       onBack={onBack}
       storageKey="test.treeWidth"
@@ -40,7 +41,7 @@ describe('TreePreviewSplit', () => {
       expect(screen.queryByRole('separator')).not.toBeInTheDocument();
     });
 
-    it('shows only the preview under Back to files once a file is selected', () => {
+    it('shows only the preview, its header led by Back to files, once a file is selected', () => {
       narrow();
       const onBack = split(true);
       expect(screen.queryByText('the tree')).not.toBeInTheDocument();

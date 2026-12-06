@@ -10,8 +10,10 @@
  * The `+n −m` counts come from core's numstat pass, never from parsing the
  * patch — so a file whose patch a size cap dropped still shows honest numbers.
  */
+import { useState, type KeyboardEvent } from 'react';
 import { Text } from '@fluentui/react-components';
 import type { DiffFileEntry, DiffStatus } from './types.ts';
+import { ChangeCounts } from './DiffFileView.tsx';
 
 /** Single letters, as git and every review tool write them. */
 const STATUS_LETTER: Record<DiffStatus, string> = {
@@ -19,22 +21,15 @@ const STATUS_LETTER: Record<DiffStatus, string> = {
 };
 
 const STATUS_COLOR: Record<DiffStatus, string> = {
-  added: 'var(--colorPaletteGreenForeground2)',
-  modified: 'var(--colorNeutralForeground3)',
-  deleted: 'var(--colorPaletteRedForeground2)',
-  renamed: 'var(--colorNeutralForeground3)',
+  added: 'var(--signal-ok)',
+  modified: 'var(--ink-muted)',
+  deleted: 'var(--signal-fail)',
+  renamed: 'var(--ink-muted)',
 };
 
 const STATUS_LABEL: Record<DiffStatus, string> = {
   added: 'added', modified: 'modified', deleted: 'deleted', renamed: 'renamed',
 };
-
-function splitPath(path: string): { dir: string; name: string } {
-  const cut = path.lastIndexOf('/');
-  return cut === -1
-    ? { dir: '', name: path }
-    : { dir: path.slice(0, cut + 1), name: path.slice(cut + 1) };
-}
 
 export interface DiffFileListProps {
   files: DiffFileEntry[];
@@ -49,28 +44,62 @@ export interface DiffFileListProps {
   commentedPaths?: ReadonlySet<string>;
 }
 
+const VISUALLY_HIDDEN = {
+  position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, border: 0,
+  overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap',
+} as const;
+
+/**
+ * The changed files as PlainBytes tree rows at depth 0: the folder muted and
+ * cut from the left when the rail is narrow, the name whole, and on the right
+ * the counts and the status letter (`pb-tree__meta`). One tab stop: Up, Down,
+ * Home and End move between rows; Enter or Space opens one.
+ */
 export function DiffFileList({
   files, selectedPath, onSelect, filesTruncated, commentedPaths,
 }: DiffFileListProps) {
   const additions = files.reduce((sum, f) => sum + f.additions, 0);
   const deletions = files.reduce((sum, f) => sum + f.deletions, 0);
+  /** The row that last had focus; it keeps the tab stop. */
+  const [focused, setFocused] = useState<string | null>(null);
+  const tabbable = [focused, selectedPath].find(p => p !== null && files.some(f => f.path === p)) ?? files[0]?.path;
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>, index: number, path: string): void {
+    let next = -1;
+    switch (event.key) {
+      case 'ArrowDown': next = Math.min(index + 1, files.length - 1); break;
+      case 'ArrowUp': next = Math.max(index - 1, 0); break;
+      case 'Home': next = 0; break;
+      case 'End': next = files.length - 1; break;
+      case 'Enter':
+      case ' ':
+        event.preventDefault();
+        onSelect(path);
+        return;
+      default: return;
+    }
+    event.preventDefault();
+    const row = event.currentTarget.parentElement?.children[next] as HTMLElement | undefined;
+    row?.focus();
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       <div
         data-testid="diff-summary"
-        style={{ display: 'flex', gap: 8, alignItems: 'baseline', padding: '4px 8px' }}
+        className="wh-section-label"
       >
-        <Text size={200} weight="semibold">
-          {files.length} {files.length === 1 ? 'file' : 'files'} changed
-        </Text>
-        <Text size={200} style={{ color: 'var(--colorPaletteGreenForeground2)' }}>+{additions}</Text>
-        <Text size={200} style={{ color: 'var(--colorPaletteRedForeground2)' }}>−{deletions}</Text>
+        <span>{files.length} {files.length === 1 ? 'file' : 'files'} changed</span>
+        <span className="pb-tree__meta" style={{ marginLeft: 0 }}>
+          <ChangeCounts additions={additions} deletions={deletions} />
+        </span>
       </div>
 
-      <div role="listbox" aria-label="Changed files" style={{ overflow: 'auto', minHeight: 0 }}>
-        {files.map(file => {
-          const { dir, name } = splitPath(file.path);
+      <div role="listbox" aria-label="Changed files" className="pb-tree" style={{ overflow: 'auto', minHeight: 0, paddingTop: 0 }}>
+        {files.map((file, index) => {
+          const cut = file.path.lastIndexOf('/');
+          const dir = cut === -1 ? '' : file.path.slice(0, cut + 1);
+          const name = file.path.slice(cut + 1);
           const selected = file.path === selectedPath;
           const commented = commentedPaths?.has(file.path) === true;
           return (
@@ -78,71 +107,40 @@ export function DiffFileList({
               key={file.path}
               role="option"
               aria-selected={selected}
-              tabIndex={0}
+              tabIndex={file.path === tabbable ? 0 : -1}
+              title={file.path}
               data-testid={`diff-file-${file.path}`}
+              className="pb-tree__row"
               onClick={() => onSelect(file.path)}
-              onKeyDown={event => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  onSelect(file.path);
-                }
-              }}
+              onFocus={() => setFocused(file.path)}
+              onKeyDown={event => onKeyDown(event, index, file.path)}
               // Positioned so the visually hidden label below is laid out
               // inside its row. Without it the label is positioned against the
               // page, the rail's overflow no longer clips it, and a long list
               // stretches the document into a blank, scrollable region.
-              style={{
-                position: 'relative',
-                display: 'flex', alignItems: 'baseline', gap: 6, cursor: 'pointer',
-                padding: '3px 8px',
-                background: selected ? 'var(--colorNeutralBackground1Selected)' : undefined,
-              }}
+              style={{ position: 'relative', fontFamily: 'var(--font-mono)' }}
             >
-              <Text
-                size={200}
-                weight="semibold"
-                // The letter is decorative; the row's accessible name carries
-                // the status as a word instead.
-                aria-hidden="true"
-                style={{ color: STATUS_COLOR[file.status], width: 10, flexShrink: 0 }}
-              >
-                {STATUS_LETTER[file.status]}
-              </Text>
-              <Text
-                size={200}
-                style={{
-                  flex: 1, minWidth: 0, wordBreak: 'break-all',
-                  fontFamily: 'var(--fontFamilyMonospace)',
-                }}
-              >
-                <span style={{ color: 'var(--colorNeutralForeground4)' }}>{dir}</span>
-                {name}
-                <span
-                  style={{
-                    position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, border: 0,
-                    overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap',
-                  }}
-                >
-                  {` ${STATUS_LABEL[file.status]}${commented ? ', commented' : ''}`}
+              <span style={{ display: 'flex', minWidth: 0 }}>
+                {dir && <span className="pb-panehead__dir"><bdi dir="ltr">{dir}</bdi></span>}
+                <span style={{ flex: 'none', whiteSpace: 'nowrap' }}>{name}</span>
+              </span>
+              <span style={VISUALLY_HIDDEN}>
+                {` ${STATUS_LABEL[file.status]}${commented ? ', commented' : ''}`}
+              </span>
+              <span className="pb-tree__meta" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                {commented && (
+                  <span
+                    aria-hidden="true"
+                    data-testid={`diff-file-commented-${file.path}`}
+                    style={{ width: 6, height: 6, borderRadius: 'var(--radius-xs)', background: 'var(--indigo)' }}
+                  />
+                )}
+                {file.binary ? 'bin' : <span>+{file.additions} −{file.deletions}</span>}
+                {/* Decorative: the row's accessible name carries the status as a word. */}
+                <span aria-hidden="true" style={{ width: '1ch', fontWeight: 600, color: STATUS_COLOR[file.status] }}>
+                  {STATUS_LETTER[file.status]}
                 </span>
-              </Text>
-              {commented && (
-                <span
-                  aria-hidden="true"
-                  data-testid={`diff-file-commented-${file.path}`}
-                  style={{
-                    width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
-                    background: 'var(--colorBrandBackground)',
-                  }}
-                />
-              )}
-              {file.binary ? (
-                <Text size={100} style={{ color: 'var(--colorNeutralForeground4)' }}>bin</Text>
-              ) : (
-                <Text size={100} style={{ flexShrink: 0, color: 'var(--colorNeutralForeground3)' }}>
-                  +{file.additions} −{file.deletions}
-                </Text>
-              )}
+              </span>
             </div>
           );
         })}
@@ -152,7 +150,7 @@ export function DiffFileList({
         <Text
           data-testid="diff-files-truncated"
           size={200}
-          style={{ padding: '4px 8px', color: 'var(--colorNeutralForeground3)' }}
+          style={{ padding: '4px 12px', color: 'var(--ink-muted)' }}
         >
           …and {filesTruncated} more files, not listed.
         </Text>

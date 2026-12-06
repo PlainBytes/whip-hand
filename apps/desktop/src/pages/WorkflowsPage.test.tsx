@@ -139,7 +139,7 @@ describe('WorkflowsPage', () => {
       FEATURE_WORKFLOW,
       { ...FEATURE_WORKFLOW, name: 'mine', source: 'workspace' },
     ]);
-    expect(await screen.findByText('Workspace')).toBeInTheDocument();
+    expect(await screen.findByText('workspace')).toBeInTheDocument();
   });
 
   it.each([
@@ -201,7 +201,7 @@ describe('WorkflowsPage', () => {
     const { transport, onRunWorkflow } = renderWorkflowsPage();
     await respond(transport, 'listWorkflows', [FEATURE_WORKFLOW, GLOBAL_FEATURE]);
 
-    expect(await screen.findByText('Global')).toBeInTheDocument();
+    expect(await screen.findByText('global')).toBeInTheDocument();
     expect(screen.getByText(/overridden by this project/i)).toBeInTheDocument();
     const runButtons = screen.getAllByRole('button', { name: /^run$/i });
     expect(runButtons).toHaveLength(2);

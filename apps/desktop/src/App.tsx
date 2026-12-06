@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FluentProvider, OverlayDrawer, webDarkTheme, webLightTheme } from '@fluentui/react-components';
+import { FluentProvider, OverlayDrawer } from '@fluentui/react-components';
 import { jobInWorkspace, useAppStore, type JobState } from './state/store.ts';
 import { useAgentClient } from './agent/agent-context.tsx';
-import { useDarkTheme } from './lib/use-dark-theme.ts';
+import { useDarkTheme, useDocumentTheme } from './lib/use-dark-theme.ts';
+import { pbDarkTheme, pbLightTheme } from './lib/pb-theme.ts';
 import { useNarrowLayout } from './lib/use-narrow-layout.ts';
 import { useStartupRestore } from './lib/use-startup-restore.ts';
 import { useJobAttach } from './lib/use-job-attach.ts';
@@ -13,7 +14,6 @@ import { openWorkspace, settlePendingWorkspaceSwitch } from './lib/workspace-swi
 import { useShortcut } from './lib/use-global-shortcut.ts';
 import { useWindowTitle } from './lib/use-window-title.ts';
 import { noopNotificationClicks, noopNotifier, type NotificationClicks, type Notifier } from './lib/notifier.ts';
-import { SPINNER_STYLE_HOOKS } from './lib/spinner-clip.ts';
 import { useCapabilities } from './capabilities.tsx';
 import { NotificationBridge } from './components/NotificationBridge.tsx';
 import { UpdateBanner } from './components/UpdateBanner.tsx';
@@ -58,6 +58,7 @@ export function App({
 }: { notifier?: Notifier; notificationClicks?: NotificationClicks } = {}) {
   const capabilities = useCapabilities();
   const dark = useDarkTheme();
+  useDocumentTheme(dark);
   const page = useAppStore(state => state.page) as PageId;
   const setPage = useAppStore(state => state.setPage);
   const filesDirty = useAppStore(state => state.filesDirty);
@@ -197,8 +198,7 @@ export function App({
 
   return (
     <FluentProvider
-      theme={dark ? webDarkTheme : webLightTheme}
-      customStyleHooks_unstable={SPINNER_STYLE_HOOKS}
+      theme={dark ? pbDarkTheme : pbLightTheme}
       style={{ height: '100%' }}
     >
       <NotificationBridge notifier={notifier} />

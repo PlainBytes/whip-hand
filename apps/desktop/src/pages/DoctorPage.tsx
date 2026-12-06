@@ -4,9 +4,6 @@ import {
   Card,
   CardHeader,
   Link,
-  MessageBar,
-  MessageBarBody,
-  Spinner,
   Text,
 } from '@fluentui/react-components';
 import {
@@ -25,6 +22,8 @@ import { errorMessage } from '../lib/error-message.ts';
 import { TOOL_GROUPS, TOOL_GROUP_LABELS } from '../shared/tool-groups.ts';
 import type { ToolGroup } from '../shared/tool-groups.ts';
 import type { DoctorRow } from '../shared/protocol.gen.ts';
+import { PbSpinner } from '../components/PbSpinner.tsx';
+import { PbMessageBar } from '../components/PbMessageBar.tsx';
 
 /** Why each group is here, in the one line the heading doesn't have room for. */
 const GROUP_BLURB: Record<ToolGroup, string> = {
@@ -150,7 +149,7 @@ export function DoctorPage() {
           <Text weight="semibold" size={500}>Doctor</Text>
           <Button
             appearance="secondary"
-            icon={loading ? <Spinner size="tiny" /> : <ArrowClockwise20Regular />}
+            icon={loading ? <PbSpinner /> : <ArrowClockwise20Regular />}
             onClick={runDoctor}
             disabled={loading}
           >
@@ -160,9 +159,7 @@ export function DoctorPage() {
     </>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
         {error !== null && (
-          <MessageBar intent="error">
-            <MessageBarBody>Doctor check failed: {error}</MessageBarBody>
-          </MessageBar>
+          <PbMessageBar intent="error">Doctor check failed: {error}</PbMessageBar>
         )}
 
         {TOOL_GROUPS.map(group => {

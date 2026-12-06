@@ -1,13 +1,27 @@
 import { useEffect, useState } from 'react';
 import {
-  Badge, Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  Field, MessageBar, MessageBarBody, Radio, RadioGroup, Spinner, Text,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  Field,
+  Radio,
+  RadioGroup,
+  Text,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import type { Scope } from '../shared/types.ts';
 import type { ShippedWorkflowEntry, ShippedWorkflowStatus } from '../shared/protocol.gen.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbSpinner } from './PbSpinner.tsx';
+import { Tag } from './Tag.tsx';
+import { PbMessageBar } from './PbMessageBar.tsx';
+import { DangerButton } from './DangerButton.tsx';
 
 export interface RestoreWorkflowsDialogProps {
   workdir: string;
@@ -23,10 +37,10 @@ const SCOPE_LABEL: Record<Scope, string> = {
   global: 'Global (every workspace)',
 };
 
-const STATUS_BADGE: Record<ShippedWorkflowStatus, { label: string; color: 'danger' | 'success' | 'warning' }> = {
-  missing: { label: 'Missing', color: 'danger' },
-  stock: { label: 'Up to date', color: 'success' },
-  modified: { label: 'Modified', color: 'warning' },
+const STATUS_BADGE: Record<ShippedWorkflowStatus, { label: string; tone: 'fail' | 'ok' | 'wait' }> = {
+  missing: { label: 'missing', tone: 'fail' },
+  stock: { label: 'up to date', tone: 'ok' },
+  modified: { label: 'modified', tone: 'wait' },
 };
 
 /** Missing ones are ticked, up-to-date and modified ones are not. */
@@ -121,7 +135,7 @@ export function RestoreWorkflowsDialog({ workdir, defaultScope, onRestored, onDi
 
   let list;
   if (entries === null) {
-    list = <Spinner size="tiny" label="Loading starter workflows…" />;
+    list = <PbSpinner label="Loading starter workflows…" />;
   } else if (entries.length === 0) {
     list = error ? null : <Text>No starter workflows to restore.</Text>;
   } else {
@@ -141,9 +155,9 @@ export function RestoreWorkflowsDialog({ workdir, defaultScope, onRestored, onDi
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, paddingTop: 6 }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
                   <Text weight="semibold" style={{ overflowWrap: 'anywhere' }}>{entry.name}</Text>
-                  <Badge appearance="tint" color={badge.color}>{badge.label}</Badge>
+                  <Tag tone={badge.tone}>{badge.label}</Tag>
                   {entry.status === 'modified' && isTicked && (
-                    <Badge appearance="filled" color="danger">Will be replaced</Badge>
+                    <Tag tone="fail">will be replaced</Tag>
                   )}
                 </div>
                 {entry.description && (
@@ -182,34 +196,33 @@ export function RestoreWorkflowsDialog({ workdir, defaultScope, onRestored, onDi
                   <Text size={200}>Global workflows are read by every workspace on this machine.</Text>
                 )}
                 {list}
-                {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+                {error && <PbMessageBar intent="error">{error}</PbMessageBar>}
               </div>
             )}
           </DialogContent>
           <DialogActions style={narrowDialog.actions}>
             {confirming ? (
               <>
-                <Button
-                  appearance="primary"
+                <Button autoFocus disabled={busy} onClick={() => setConfirming(false)}>Back</Button>
+                <DangerButton
                   disabled={busy}
-                  icon={busy ? <Spinner size="tiny" /> : undefined}
+                  icon={busy ? <PbSpinner /> : undefined}
                   onClick={() => void restore()}
                 >
                   {busy ? 'Restoring…' : 'Replace and restore'}
-                </Button>
-                <Button disabled={busy} onClick={() => setConfirming(false)}>Back</Button>
+                </DangerButton>
               </>
             ) : (
               <>
+                <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
                 <Button
                   appearance="primary"
                   disabled={busy || entries === null || names.length === 0}
-                  icon={busy ? <Spinner size="tiny" /> : undefined}
+                  icon={busy ? <PbSpinner /> : undefined}
                   onClick={() => void restore()}
                 >
                   {busy ? 'Restoring…' : 'Restore'}
                 </Button>
-                <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
               </>
             )}
           </DialogActions>

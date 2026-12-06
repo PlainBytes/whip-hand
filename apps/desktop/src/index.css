@@ -1,3 +1,9 @@
+/* PlainBytes design system (@plainbytes/ui): fonts, then tokens, then the
+   pb-* component rules. The app's own CSS comes after, so it wins ties. The
+   rules for apps live in the package's rules/apps.md. */
+@import '@plainbytes/ui/fonts.css';
+@import '@plainbytes/ui/tokens.css';
+@import '@plainbytes/ui/components.css';
 @import './markdown/markdown.css';
 
 /* Webview reset: the default body margin otherwise shows as a white ring
@@ -23,31 +29,67 @@ body {
 
 body {
   margin: 0;
-  /* Match Fluent colorNeutralBackground1 before React mounts to avoid a
-     flash of the wrong background. */
-  background-color: #ffffff;
+  /* The ground colour comes from `.pb` on <body> (var(--surface)), so the
+     right theme shows before React mounts. */
 }
 
-@media (prefers-color-scheme: dark) {
-  body {
-    background-color: #292929;
-  }
+
+/* What floats sits on surface-raised (rules/apps.md). Fluent paints these
+   surfaces with colorNeutralBackground1, which is plain `surface` and must
+   stay so for the panes, so they are raised here by their static classes.
+   The `.pb` ancestor (<body>, where Fluent portals land) outranks Griffel's
+   single-class rules, which are injected after this sheet. */
+.pb .fui-MenuPopover,
+.pb .fui-PopoverSurface,
+.pb .fui-DialogSurface {
+  background-color: var(--surface-raised);
 }
 
-/*
- * highlight.js token colours written against Fluent's own palette tokens, so
- * they follow the app's light/dark theme with no stylesheet to swap. (The
- * shipped github/github-dark stylesheets would need a runtime swap and don't
- * survive vitest's `css: false` config.)
- */
-.hljs { color: var(--colorNeutralForeground1); background: transparent; }
-.hljs-comment, .hljs-quote { color: var(--colorNeutralForeground3); font-style: italic; }
-.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-type { color: var(--colorPaletteBerryForeground2); }
-.hljs-string, .hljs-attr, .hljs-symbol, .hljs-bullet { color: var(--colorPaletteGreenForeground2); }
-.hljs-number, .hljs-meta { color: var(--colorPaletteMarigoldForeground2); }
-.hljs-title, .hljs-section, .hljs-name { color: var(--colorBrandForeground1); }
-.hljs-variable, .hljs-template-variable, .hljs-attribute { color: var(--colorPaletteRedForeground2); }
-.hljs-addition { color: var(--colorPaletteGreenForeground2); }
-.hljs-deletion { color: var(--colorPaletteRedForeground2); }
-.hljs-emphasis { font-style: italic; }
-.hljs-strong { font-weight: 600; }
+/* A stacked split's divider outside a `pb-split--vertical` frame (the run's
+   steps panel above its tabs): the same rules, keyed on the separator's own
+   orientation instead of the frame's class. It takes its own 9px rather than
+   the package's -4px overlap: above it is the stepper's scrollbar and below
+   it the tabs, and their edges must stay theirs to click. */
+.pb-split__handle[aria-orientation="horizontal"] { width: auto; height: 9px; margin: 0; align-items: center; cursor: row-resize; }
+.pb-split__handle[aria-orientation="horizontal"]::before { width: 100%; height: var(--hairline); }
+.pb-split__handle[aria-orientation="horizontal"] .pb-split__grip { width: 24px; height: 5px; }
+.pb-split__handle[aria-orientation="horizontal"]:hover::before,
+.pb-split__handle[aria-orientation="horizontal"].is-dragging::before,
+.pb-split__handle[aria-orientation="horizontal"]:focus-visible::before { width: 100%; height: 2px; }
+
+/* The side pane's divider reaches 4px into it (the package's grab area).
+   Its scroll area stops short of that, so the tree's scrollbar sits beside
+   the grab area, not under it; the hairline stays where it is. */
+.pb-pane--side:has(+ .pb-split__handle) .pb-pane__scroll { margin-inline-end: 4px; }
+
+/* File tree row actions (FileTree.tsx): at the row's end, shown on hover and
+   on the selected row, so the name keeps the width the rest of the time. */
+.wh-tree__actions { display: none; flex: none; margin-left: auto; gap: 2px; }
+.pb-tree__row:hover .wh-tree__actions,
+.pb-tree__row[aria-selected="true"] .wh-tree__actions { display: inline-flex; }
+.pb-tree__row .wh-tree__actions .fui-Button { min-width: 0; height: 22px; padding: 0 2px; }
+
+/* A label over one section of a pane body ("Files" in the review rail):
+   the app-label type, muted, with facts beside it. */
+.wh-section-label { display: flex; align-items: baseline; gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-1); font: 600 12px/1.3 var(--font-sans); color: var(--ink-muted); }
+
+/* PlainBytes tabs on Fluent's TabList: 13px/600, ink-muted until selected,
+   then ink over the indigo underline Fluent already draws. */
+.pb .fui-Tab .fui-Tab__content { font: 600 13px/1.2 var(--font-sans); }
+.pb .fui-Tab:not([aria-selected="true"]) .fui-Tab__content { color: var(--ink-muted); }
+.pb .fui-Tab:not([aria-selected="true"]):hover .fui-Tab__content { color: var(--ink); }
+.pb .fui-Tab[aria-selected="true"] .fui-Tab__content { color: var(--ink); }
+
+/* PlainBytes dialogs on Fluent's: 480px, a hairline edge, radius-l, and the
+   scrim backdrop (translucent ink by day, black by night, never a blur).
+   Phones keep their near-full width from useNarrowDialogStyles' inline style. */
+.pb .fui-DialogSurface {
+  max-width: min(480px, calc(100vw - 24px));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+}
+.pb .fui-DialogSurface__backdrop { background-color: var(--scrim); }
+
+/* A destructive menu item, last after a divider: label and icon in signal-fail. */
+.pb .fui-MenuItem.wh-menu-danger,
+.pb .fui-MenuItem.wh-menu-danger .fui-MenuItem__icon { color: var(--signal-fail); }

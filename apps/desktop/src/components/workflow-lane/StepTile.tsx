@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import {
-  Badge, Button, Popover, PopoverSurface, PopoverTrigger, Text,
+  Button,
+  Popover,
+  PopoverSurface,
+  PopoverTrigger,
+  Text,
 } from '@fluentui/react-components';
 import {
   BotRegular, ChatRegular, CodeRegular, Diamond12Filled, Edit12Regular, PersonQuestionMarkRegular,
@@ -8,6 +12,7 @@ import {
 import type { LeafStep } from '../../lib/step-describe.ts';
 import { actorOf, purposeOf, type Actor, type DataFlowEntry } from '../../lib/step-describe.ts';
 import { isAgentStep, isManualStep } from '../../shared/steps.ts';
+import { Tag } from '../Tag.tsx';
 
 const ACTOR_ICON: Record<Actor, ReactNode> = {
   chat: <ChatRegular />,
@@ -71,7 +76,7 @@ function StepPopoverContent({ step, dataFlowEntry }: { step: LeafStep; dataFlowE
           <Text size={200} weight="semibold" style={{ color: 'var(--colorNeutralForeground3)' }}>{row.label}</Text>
           <Text
             as="p"
-            style={row.label === 'Command' ? { fontFamily: 'monospace', margin: 0, whiteSpace: 'pre-wrap' } : { margin: 0, whiteSpace: 'pre-wrap' }}
+            style={row.label === 'Command' ? { fontFamily: 'var(--fontFamilyMonospace)', margin: 0, whiteSpace: 'pre-wrap' } : { margin: 0, whiteSpace: 'pre-wrap' }}
           >
             {row.value}
           </Text>
@@ -144,7 +149,7 @@ export function StepTile({
             gap: 0,
             opacity: disabled ? 0.55 : 1,
             background: highlight ? HIGHLIGHT_BACKGROUND[highlight] : undefined,
-            borderRadius: 8,
+            borderRadius: 'var(--radius-m)',
             overflow: 'hidden',
           }}
         >
@@ -179,7 +184,7 @@ export function StepTile({
               size={200}
               style={{
                 whiteSpace: 'normal', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
-                overflow: 'hidden', ...(isShell ? { fontFamily: 'monospace' } : {}),
+                overflow: 'hidden', ...(isShell ? { fontFamily: 'var(--fontFamilyMonospace)' } : {}),
               }}
             >
               {purpose}
@@ -194,7 +199,7 @@ export function StepTile({
           )}
           {disabled && (
             <span style={{ padding: '0 6px 4px', textAlign: 'left' }}>
-              <Badge appearance="tint" color="subtle" size="small">disabled</Badge>
+              <Tag>disabled</Tag>
             </span>
           )}
         </Button>

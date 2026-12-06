@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Badge, Button, Checkbox, Dropdown, Field, Input, Option, Text } from '@fluentui/react-components';
+import { Button, Checkbox, Dropdown, Field, Input, Option, Text } from '@fluentui/react-components';
 import type { Restriction } from '../shared/types.ts';
+import { Tag } from '../components/Tag.tsx';
 
 type Mode = 'inherit' | 'all' | 'allow' | 'deny';
 
@@ -117,7 +118,7 @@ export function RestrictionPicker({
                 onChange={(_e, data) => toggle(name, data.checked === true)}
               />
               {complete && !offered.includes(name) && (
-                <Badge color="warning" appearance="tint" size="small">not found</Badge>
+                <Tag tone="wait">not found</Tag>
               )}
             </div>
           ))}

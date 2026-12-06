@@ -20,13 +20,15 @@
  * than none. What actually carries the meaning — which side changed — is the
  * cell tint and the gutters.
  */
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Switch, Text } from '@fluentui/react-components';
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Text } from '@fluentui/react-components';
 import {
   isLineEndingsOnly, parsePatch, toRows, toUnifiedRows, type DiffLine, type Row,
 } from './parse-patch.ts';
 import type { DiffFileEntry } from './types.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { PaneHeader } from '../components/PaneHeader.tsx';
+import { SegmentedSwitch } from '../components/SegmentedSwitch.tsx';
 import { spacerHeights, useVirtualRows, VIRTUAL_SCROLLER_PROPS } from '../lib/use-virtual-rows.ts';
 
 /** A minified file is one line; without this it is one absurdly tall row. */
@@ -107,9 +109,21 @@ function Side({ line, row, side }: { line: DiffLine | undefined; row: number; si
 
 export interface DiffFileViewProps {
   file: DiffFileEntry;
+  /** More header actions after the view switch, such as Refresh. */
+  actions?: ReactNode;
 }
 
-export function DiffFileView({ file }: DiffFileViewProps) {
+/** `+7 −2` in the signal colours, for a pane header's facts. */
+export function ChangeCounts({ additions, deletions }: { additions: number; deletions: number }) {
+  return (
+    <>
+      <span style={{ color: 'var(--signal-ok)' }}>+{additions}</span>{' '}
+      <span style={{ color: 'var(--signal-fail)' }}>−{deletions}</span>
+    </>
+  );
+}
+
+export function DiffFileView({ file, actions }: DiffFileViewProps) {
   /**
    * A per-sitting preference, remembered the way use-file-tree remembers
    * `showHidden`. Reading in the initialiser so a re-render never re-reads it.
@@ -155,31 +169,29 @@ export function DiffFileView({ file }: DiffFileViewProps) {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, gap: 8 }}>
-      <div
-        style={{
-          display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0, flexWrap: 'wrap',
-          padding: '4px 0',
-        }}
-      >
-        <Text
-          weight="semibold"
-          data-testid="diff-file-path"
-          style={{ minWidth: 0, fontFamily: 'var(--fontFamilyMonospace)', wordBreak: 'break-all' }}
-        >
-          {file.oldPath === undefined ? file.path : `${file.oldPath} → ${file.path}`}
-        </Text>
-        <Text size={200} style={{ color: 'var(--colorPaletteGreenForeground2)' }}>+{file.additions}</Text>
-        <Text size={200} style={{ color: 'var(--colorPaletteRedForeground2)' }}>−{file.deletions}</Text>
-        <div style={{ marginLeft: 'auto' }}>
-          <Switch
-            checked={split}
-            label="Side by side"
-            data-testid="diff-split-toggle"
-            onChange={(_e, data) => chooseSplit(data.checked)}
-          />
-        </div>
-      </div>
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }}>
+      <PaneHeader
+        data-testid="diff-file-path"
+        path={file.path}
+        meta={(
+          <>
+            {file.oldPath !== undefined && <>from {file.oldPath} · </>}
+            <ChangeCounts additions={file.additions} deletions={file.deletions} />
+          </>
+        )}
+        actions={(
+          <>
+            <SegmentedSwitch
+              label="Diff layout"
+              data-testid="diff-split-toggle"
+              options={[{ value: 'unified', label: 'Unified' }, { value: 'split', label: 'Side by side' }]}
+              value={split ? 'split' : 'unified'}
+              onChange={next => chooseSplit(next === 'split')}
+            />
+            {actions}
+          </>
+        )}
+      />
 
       {lineEndingsOnly && (
         // Every line reports as changed with nothing visibly different, which
@@ -187,7 +199,7 @@ export function DiffFileView({ file }: DiffFileViewProps) {
         <Text
           data-testid="diff-line-endings-only"
           size={200}
-          style={{ flexShrink: 0, padding: '4px 0', color: 'var(--colorNeutralForeground3)' }}
+          style={{ flexShrink: 0, padding: '4px 12px', color: 'var(--colorNeutralForeground3)' }}
         >
           Line endings only — the text is unchanged.
         </Text>

@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { Switch } from '@fluentui/react-components';
+import {
+  Dialog, DialogBody, DialogContent, DialogSurface, DialogTitle, FluentProvider, Input, Switch, webLightTheme,
+} from '@fluentui/react-components';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { FakeFileSystem } from '../files/fake-fs.ts';
 import { FileSystemProvider } from '../files/fs-context.tsx';
 import { useFileTree } from '../files/use-file-tree.ts';
-import { FileTree, type FileTreeActions } from './FileTree.tsx';
+import { deleteKeyLabel, FileTree, isDeleteKey, type FileTreeActions } from './FileTree.tsx';
 import type { TreeNodes } from '../files/tree-model.ts';
 import { setVirtualViewportHeight, triggerResize, VIRTUAL_ROW_HEIGHT } from '../test/setup.ts';
 import { hasInjectedStyle } from '../test/badge-style.ts';
@@ -72,10 +74,16 @@ describe('FileTree', () => {
     expect(screen.queryByText('node_modules')).not.toBeInTheDocument();
   });
 
-  it('keeps row labels on one line so deep names scroll instead of wrapping', async () => {
-    renderTree(workspace());
-    const label = await screen.findByText('README.md');
-    expect(label).toHaveStyle({ whiteSpace: 'nowrap' });
+  it('cuts a long file name in the middle, keeping its end, with the full name as the tooltip', async () => {
+    const fs = workspace();
+    fs.setFile('/ws/a-very-long-implementation-notes.md', 'x');
+    renderTree(fs);
+    const row = await screen.findByRole('treeitem', { name: 'a-very-long-implementation-notes.md' });
+    expect(row).toHaveAttribute('title', 'a-very-long-implementation-notes.md');
+    expect(row.querySelector('.pb-tree__head')).toHaveTextContent(/^a-very-long-implementatio$/);
+    expect(row.querySelector('.pb-tree__tail')).toHaveTextContent(/^n-notes\.md$/);
+    // Short names and folders stay whole.
+    expect(screen.getByRole('treeitem', { name: 'README.md' }).querySelector('.pb-tree__name--split')).toBeNull();
   });
 
   it('loads a directory lazily, only when it is expanded', async () => {
@@ -280,6 +288,110 @@ describe('FileTree row actions', () => {
   });
 });
 
+describe('FileTree keyboard', () => {
+  const row = (name: string) => screen.getByRole('treeitem', { name });
+
+  it('is one tab stop: only the first row is tabbable until another is focused', async () => {
+    renderTree(workspace());
+    await screen.findByText('README.md');
+    const rows = screen.getAllByRole('treeitem');
+    expect(rows.filter(r => r.tabIndex === 0)).toHaveLength(1);
+    expect(rows[0].tabIndex).toBe(0);
+  });
+
+  it('moves with Up, Down, Home and End, keeping the tab stop on the focused row', async () => {
+    renderTree(workspace());
+    await screen.findByText('README.md');
+    const rows = screen.getAllByRole('treeitem');
+    rows[0].focus();
+    fireEvent.keyDown(rows[0], { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(rows[1]);
+    expect(rows[1].tabIndex).toBe(0);
+    expect(rows[0].tabIndex).toBe(-1);
+    fireEvent.keyDown(rows[1], { key: 'End' });
+    expect(document.activeElement).toBe(rows[rows.length - 1]);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(rows[rows.length - 2]);
+    fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+    expect(document.activeElement).toBe(rows[0]);
+  });
+
+  it('opens a folder with Right, steps into it, and comes back out with Left', async () => {
+    renderTree(workspace());
+    await screen.findByText('docs');
+    row('docs').focus();
+    fireEvent.keyDown(row('docs'), { key: 'ArrowRight' });
+    await screen.findByText('design.md');
+    expect(row('docs')).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.keyDown(row('docs'), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(row('design.md'));
+    fireEvent.keyDown(row('design.md'), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(row('docs'));
+    fireEvent.keyDown(row('docs'), { key: 'ArrowLeft' });
+    await waitFor(() => expect(screen.queryByText('design.md')).not.toBeInTheDocument());
+    expect(row('docs')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('selects with Enter and jumps to a name by its first letter', async () => {
+    renderTree(workspace());
+    await screen.findByText('README.md');
+    const first = screen.getAllByRole('treeitem')[0];
+    first.focus();
+    fireEvent.keyDown(first, { key: 'r' });
+    expect(document.activeElement).toBe(row('README.md'));
+    fireEvent.keyDown(row('README.md'), { key: 'Enter' });
+    expect(row('README.md')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('renames with F2 and deletes with Delete', async () => {
+    const onRename = vi.fn();
+    const onDelete = vi.fn();
+    renderTree(workspace(), '/ws', { onRename, onDelete });
+    await screen.findByText('README.md');
+    row('README.md').focus();
+    fireEvent.keyDown(row('README.md'), { key: 'F2' });
+    fireEvent.keyDown(row('README.md'), { key: 'Delete' });
+    expect(onRename).toHaveBeenCalledWith('/ws/README.md');
+    expect(onDelete).toHaveBeenCalledWith('/ws/README.md');
+  });
+
+  it('does not delete on plain Backspace', async () => {
+    const onDelete = vi.fn();
+    renderTree(workspace(), '/ws', { onDelete });
+    await screen.findByText('README.md');
+    fireEvent.keyDown(row('README.md'), { key: 'Backspace' });
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  // A Mac laptop has no forward-delete key: Cmd+Backspace deletes there, as in Finder.
+  it.each([
+    ['Delete anywhere', { key: 'Delete', metaKey: false }, false, true],
+    ['Delete on a Mac', { key: 'Delete', metaKey: false }, true, true],
+    ['Cmd+Backspace on a Mac', { key: 'Backspace', metaKey: true }, true, true],
+    ['Cmd+Backspace elsewhere', { key: 'Backspace', metaKey: true }, false, false],
+    ['plain Backspace on a Mac', { key: 'Backspace', metaKey: false }, true, false],
+  ] as const)('treats %s as delete: %s', (_name, event, mac, deletes) => {
+    expect(isDeleteKey(event, mac)).toBe(deletes);
+  });
+
+  it('shows the delete key the platform uses', () => {
+    expect(deleteKeyLabel(false)).toBe('Del');
+    expect(deleteKeyLabel(true)).toBe('⌘⌫');
+  });
+
+  it('heads the tree with its label and collapses every open folder', async () => {
+    renderTree(workspace());
+    await screen.findByText('docs');
+    expect(screen.getByRole('tree', { name: 'Files' })).toBeInTheDocument();
+    const collapse = screen.getByRole('button', { name: 'Collapse all folders' });
+    expect(collapse).toBeDisabled();
+    fireEvent.click(screen.getByText('docs'));
+    await screen.findByText('design.md');
+    fireEvent.click(collapse);
+    await waitFor(() => expect(screen.queryByText('design.md')).not.toBeInTheDocument());
+  });
+});
+
 describe('FileTree: a long listing', () => {
   const COUNT = 500;
   const name = (i: number) => `file-${String(i).padStart(3, '0')}.txt`;
@@ -345,6 +457,26 @@ describe('FileTree: a long listing', () => {
     expect((tree.firstElementChild as HTMLElement).style.height).toMatch(/^0(px)?$|^$/);
   });
 
+  it('keeps a tab stop in the DOM when the focused row scrolls out', () => {
+    setVirtualViewportHeight(300);
+    const { container } = renderBig();
+    const tabStops = () => [...container.querySelectorAll('[role=treeitem][tabindex="0"]')];
+    const third = screen.getAllByRole('treeitem')[2];
+    fireEvent.focus(third);
+    expect(tabStops()).toEqual([third]);
+
+    const scroller = container.querySelector('[data-virtual-scroller]') as HTMLElement;
+    scroller.scrollTop = 5000;
+    fireEvent.scroll(scroller);
+    expect(third.isConnected).toBe(false);
+    const first = screen.getAllByRole('treeitem')[0];
+    expect(tabStops()).toEqual([first]);
+
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    expect(tabStops()).toEqual([screen.getAllByRole('treeitem')[2]]);
+  });
+
   // Home and ArrowLeft to a parent scrolled out of the window take the same
   // path, and all three were checked by hand in Chromium. jsdom's focus is
   // too timing-dependent under a loaded suite to chain a second jump.
@@ -356,5 +488,100 @@ describe('FileTree: a long listing', () => {
     fireEvent.keyDown(first, { key: 'End' });
     await waitFor(() => expect(document.activeElement).toHaveTextContent(name(COUNT - 1)), { timeout: 3000 });
     expect(screen.queryByText(name(0))).toBeNull();
+  });
+});
+
+/**
+ * Last in the file on purpose: once a Fluent Menu has opened in jsdom, the
+ * long listing's "resyncs the window" test above no longer sees its resize,
+ * whatever the order of cleanup. The menu works; the harness carries
+ * something over, so nothing windowed runs after it.
+ */
+describe('FileTree row menu', () => {
+  const row = (name: string) => screen.getByRole('treeitem', { name });
+
+  it('opens the row menu with Shift+F10 and on a right click', async () => {
+    const onCreateFile = vi.fn();
+    const onDelete = vi.fn();
+    renderTree(workspace(), '/ws', { onCreateFile, onDelete });
+    await screen.findByText('docs');
+    row('docs').focus();
+    fireEvent.keyDown(row('docs'), { key: 'F10', shiftKey: true });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /new file in docs/i }));
+    expect(onCreateFile).toHaveBeenCalledWith('/ws/docs');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+
+    fireEvent.contextMenu(row('README.md'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /delete README\.md/i }));
+    expect(onDelete).toHaveBeenCalledWith('/ws/README.md');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  });
+
+  const nextFrame = () => new Promise<void>(resolve => { requestAnimationFrame(() => resolve()); });
+
+  it('leaves focus where a menu action put it, such as the dialog it opened', async () => {
+    // Stands in for the rename dialog: the action moves focus into a field.
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    // The row has focus when the action starts, so a real dialog returns it there on close.
+    let focusedOnAction: Element | null = null;
+    const onRename = vi.fn(() => { focusedOnAction = document.activeElement; field.focus(); });
+    renderTree(workspace(), '/ws', { onRename });
+    await screen.findByText('docs');
+    row('README.md').focus();
+    fireEvent.keyDown(row('README.md'), { key: 'F10', shiftKey: true });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /rename README\.md/i }));
+    expect(onRename).toHaveBeenCalledWith('/ws/README.md');
+    expect(focusedOnAction).toBe(row('README.md'));
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await nextFrame();
+    await nextFrame();
+    expect(document.activeElement).toBe(field);
+    field.remove();
+  });
+
+  it('gives focus back to the row when the menu is dismissed with Escape', async () => {
+    renderTree(workspace(), '/ws', { onRename: vi.fn() });
+    await screen.findByText('docs');
+    row('README.md').focus();
+    fireEvent.keyDown(row('README.md'), { key: 'F10', shiftKey: true });
+    const item = await screen.findByRole('menuitem', { name: /rename README\.md/i });
+    fireEvent.keyDown(item, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(row('README.md')));
+  });
+
+  it('returns focus to the row when a dialog opened from its menu closes', async () => {
+    // A real Fluent dialog, opened without a trigger, as the Files page opens rename.
+    function RenameHost() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <Harness root="/ws" onRename={() => setOpen(true)} />
+          <Dialog open={open} onOpenChange={(_e, data) => setOpen(data.open)}>
+            <DialogSurface>
+              <DialogBody>
+                <DialogTitle>Rename</DialogTitle>
+                <DialogContent><Input aria-label="New name" /></DialogContent>
+              </DialogBody>
+            </DialogSurface>
+          </Dialog>
+        </>
+      );
+    }
+    render(
+      <FluentProvider theme={webLightTheme}>
+        <FileSystemProvider fs={workspace()}><RenameHost /></FileSystemProvider>
+      </FluentProvider>,
+    );
+    await screen.findByText('docs');
+    row('README.md').focus();
+    fireEvent.keyDown(row('README.md'), { key: 'F10', shiftKey: true });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /rename README\.md/i }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(row('README.md')));
   });
 });

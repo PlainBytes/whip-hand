@@ -1,26 +1,32 @@
 /**
- * The placeholder for a pane with nothing in it yet: an icon above a line of
- * text, centred (not top-left) so it reads as the pane's state rather than a
- * stray label.
+ * What a pane shows before it has content (`@plainbytes/ui` EmptyState): a
+ * 40px single-stroke glyph in `line-strong`, a 16px title that says what is
+ * missing, one sentence on what to do, and at most one button. Centred in
+ * the pane — the one place PlainBytes centres content — so it reads as the
+ * pane's state rather than a stray label.
  */
 import type { ReactNode } from 'react';
-import { Text } from '@fluentui/react-components';
 
 export interface EmptyStateProps {
   /**
-   * Sized by the caller — 48px reads as an illustration rather than a button.
-   * Omitted for a pane that empties and refills while you watch it: an
-   * illustration that flashes in and out on every step boundary draws far more
-   * attention than the state it describes.
+   * A Fluent icon, drawn at 40px in `line-strong`. Omitted for a pane that
+   * empties and refills while you watch it: a glyph that flashes in and out
+   * on every step boundary draws far more attention than the state it
+   * describes.
    */
   icon?: ReactNode;
-  children: ReactNode;
+  /** What is missing ("No changes"); left out when the sentence says it all. */
+  title?: string;
+  /** At most one button. */
+  action?: ReactNode;
+  children?: ReactNode;
 }
 
-export function EmptyState({ icon, children }: EmptyStateProps) {
+export function EmptyState({ icon, title, action, children }: EmptyStateProps) {
   return (
     <div
       data-testid="empty-state"
+      className="pb-empty"
       style={{
         // Fills the pane so "centred" means centred in the pane, not in the
         // text's own box. FilePreview's other early returns deliberately do
@@ -29,18 +35,18 @@ export function EmptyState({ icon, children }: EmptyStateProps) {
         minWidth: 0,
         minHeight: 0,
         alignSelf: 'stretch',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
+        alignContent: 'center',
         padding: 16,
-        textAlign: 'center',
-        color: 'var(--colorNeutralForeground4)',
       }}
     >
-      {icon}
-      <Text style={{ color: 'var(--colorNeutralForeground3)' }}>{children}</Text>
+      {icon && (
+        <span aria-hidden className="pb-empty__glyph" style={{ display: 'grid', placeItems: 'center', fontSize: 40 }}>
+          {icon}
+        </span>
+      )}
+      {title && <p className="pb-empty__title">{title}</p>}
+      {children !== undefined && <p className="pb-empty__text">{children}</p>}
+      {action}
     </div>
   );
 }

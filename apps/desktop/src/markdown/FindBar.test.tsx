@@ -223,7 +223,7 @@ describe('find in document', () => {
     fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'PKCE' } });
     expect(await screen.findByText('1/1')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }));
     expect(await screen.findByText('2 matches')).toBeInTheDocument();
   });
 
@@ -239,7 +239,7 @@ describe('find in document', () => {
     expect(screen.getByRole('button', { name: /next/i })).toBeEnabled();
     expect(screen.getByRole('button', { name: /previous/i })).toBeEnabled();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Source' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }));
     // A tally, not a position: there is no current match to be at.
     expect(await screen.findByText('2 matches')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
@@ -275,7 +275,7 @@ describe('find in document', () => {
     // The complement of the test above: source view shows the fence verbatim,
     // so its plain-text scan includes it and the count is honest there too.
     const { container } = renderDoc('PKCE in prose.\n\n```js\nconst PKCE = 1;\n```\n');
-    fireEvent.click(await screen.findByRole('tab', { name: 'Source' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Source' }));
     await openFind(container);
     fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'PKCE' } });
     expect(await screen.findByText('2 matches')).toBeInTheDocument();

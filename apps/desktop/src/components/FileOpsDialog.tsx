@@ -72,10 +72,10 @@ export function FileOpsDialog(props: FileOpsDialogProps) {
             </Field>
           </DialogContent>
           <DialogActions style={narrowDialog.actions}>
+            <Button disabled={busy} onClick={onCancel}>Cancel</Button>
             <Button appearance="primary" disabled={busy} onClick={() => onSubmit(name)}>
               {SUBMIT_LABELS[mode]}
             </Button>
-            <Button disabled={busy} onClick={onCancel}>Cancel</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

@@ -30,8 +30,8 @@ export function UnsavedChangesDialog({ onDiscard, onKeepEditing }: UnsavedChange
           <DialogTitle>You have unsaved changes</DialogTitle>
           <DialogContent>Continuing will discard the edits you haven't saved.</DialogContent>
           <DialogActions style={narrowDialog.actions}>
+            <Button autoFocus onClick={onKeepEditing}>Keep editing</Button>
             <DangerButton onClick={onDiscard}>Discard changes</DangerButton>
-            <Button onClick={onKeepEditing}>Keep editing</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

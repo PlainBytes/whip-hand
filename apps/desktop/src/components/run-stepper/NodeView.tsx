@@ -1,17 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Badge } from '@fluentui/react-components';
 import {
   flattenNodes, type LeafNode, type LoopNode, type StageGroup, type StagesNode, type StepNode,
 } from '../../lib/run-tree.ts';
 import { stageLabel } from '../../shared/format.ts';
 import { stageRollup } from '../../lib/stage-rollup.ts';
 import {
-  loopProgress, metaLine, spendSummary, stagesProgress, stepDuration, stepStatusColor,
+  loopProgress, metaLine, spendSummary, stagesProgress, stepDuration,
 } from './step-facts.ts';
 import { defaultExpandedStage, StageRow } from './StageRow.tsx';
 import { IterationHistory, StepDetails, StepPill } from './StepPill.tsx';
 import { StepTrack } from './StepTrack.tsx';
 import type { NodeProps } from './types.ts';
+import { Tag } from '../Tag.tsx';
 
 function LeafView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: NodeProps & { node: LeafNode }) {
   return (
@@ -68,8 +68,10 @@ function LoopView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: Nod
     <div
       data-testid={`step-loop-${node.key}`}
       style={{
-        border: `1px dashed ${stepStatusColor(node.loop.status)}`,
-        borderRadius: 12, padding: 6,
+        // A hairline frame, as PlainBytes draws a loop: the tiles inside
+        // carry the state, so the frame stays calm.
+        boxShadow: 'inset 0 0 0 1px var(--line)',
+        borderRadius: 'var(--radius-l)', padding: 6,
         // A direct child of a track, which scrolls rather than shrinks: the
         // box keeps its width instead of being squeezed to the window's.
         flexShrink: 0,
@@ -193,8 +195,8 @@ function StagesView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: N
       data-testid={`step-stages-${node.key}`}
       style={{
         display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4,
-        border: `1px dashed ${stepStatusColor(node.stages.status)}`,
-        borderRadius: 12, padding: 6,
+        boxShadow: 'inset 0 0 0 1px var(--line)',
+        borderRadius: 'var(--radius-l)', padding: 6,
         // As for a loop: a `stages` step inside a loop is a direct child of
         // that loop's track, and must not shrink with the window.
         flexShrink: 0,
@@ -232,17 +234,14 @@ function StagesView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: N
                 data-testid={`stage-attempt-group-${group.key}`}
                 style={{ display: 'flex', alignItems: 'center', gap: 8 }}
               >
-                <Badge
-                  appearance="tint"
-                  color="informative"
-                  size="small"
+                <Tag
                   data-testid={`stage-attempt-${group.key}`}
                   style={{ flexShrink: 0 }}
                 >
                   {group.maxAttempts === undefined
                     ? `attempt ${group.attempt}`
                     : `attempt ${group.attempt} of ${group.maxAttempts}`}
-                </Badge>
+                </Tag>
                 <StepTrack testid={`stage-track-${group.key}`}>{children(group.children)}</StepTrack>
               </div>
             ) : (

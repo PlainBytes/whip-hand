@@ -52,6 +52,9 @@ function labelFor(artifactPath: string, id: string): string {
  */
 export function fromManualRequest(request: ManualRequest, root?: string): ReviewRequest {
   const sources: ReviewSource[] = [];
+  // The same form toNative gives the artifact paths, so the preview can cut
+  // the root off them for its header.
+  const nativeRoot = root === undefined ? undefined : toNative('.', root);
 
   // Only when the workflow author asked for it with `show_diff: true`. Core
   // omits `context.diff` otherwise, and offering a change set nobody asked to
@@ -89,6 +92,7 @@ export function fromManualRequest(request: ManualRequest, root?: string): Review
       : executionKey(request.stepId, execution.iteration, execution.outerLoops, execution.stage),
     badge: manualLabel(request.kind),
     title: request.title,
+    ...(nativeRoot === undefined ? {} : { root: nativeRoot }),
     ...(stage === undefined ? {} : {
       subtitle: [
         stageLabel(stage.index, stage.total, stage.title),

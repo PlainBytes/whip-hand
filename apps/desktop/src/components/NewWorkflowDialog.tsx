@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  Field, Input, MessageBar, MessageBarBody, Radio, RadioGroup, Spinner,
+  Field, Input, Radio, RadioGroup,
 } from '@fluentui/react-components';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { useAgentClient } from '../agent/agent-context.tsx';
@@ -9,6 +9,8 @@ import type { Scope } from '../shared/types.ts';
 import type { WorkflowEntry } from './workflow-lane/WorkflowLane.tsx';
 import { workflowNameProblem } from './workflow-name-problem.ts';
 import { errorMessage } from '../lib/error-message.ts';
+import { PbSpinner } from './PbSpinner.tsx';
+import { PbMessageBar } from './PbMessageBar.tsx';
 
 export interface NewWorkflowDialogProps {
   workdir: string;
@@ -88,19 +90,19 @@ export function NewWorkflowDialog({ workdir, existing, onCreated, onDismiss }: N
                   <Radio value="global" label="Global (every workspace)" />
                 </RadioGroup>
               </Field>
-              {error && <MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
+              {error && <PbMessageBar intent="error">{error}</PbMessageBar>}
             </div>
           </DialogContent>
           <DialogActions style={narrowDialog.actions}>
+            <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
             <Button
               appearance="primary"
               disabled={busy || name === '' || problem?.blocking === true}
-              icon={busy ? <Spinner size="tiny" /> : undefined}
+              icon={busy ? <PbSpinner /> : undefined}
               onClick={() => void confirm()}
             >
               {busy ? 'Creating…' : 'Create'}
             </Button>
-            <Button disabled={busy} onClick={onDismiss}>Cancel</Button>
           </DialogActions>
         </DialogBody>
       </DialogSurface>

@@ -13,6 +13,7 @@ import { CodeEditor } from './CodeEditor.tsx';
 import { DismissibleWarning } from './DismissibleWarning.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import { countOccurrences } from '../markdown/find.ts';
+import { toFwd, toWorkspace } from '../shared/path-form.ts';
 import { FindBar } from '../markdown/FindBar.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { MAX_IMAGE_BYTES } from '../markdown/MarkdownImage.tsx';
@@ -86,15 +87,15 @@ export interface DocContext {
 
 /**
  * `path` as the header shows it: relative to `root` when it lies inside, with
- * `/` separators whatever the platform wrote.
+ * `/` separators whatever the platform wrote. Containment is the workspace's
+ * own rule (`toWorkspace`): case-folded and separator-blind for Windows
+ * paths, so `c:\ws` still cuts `C:\ws\a.ts` to `a.ts`. A bare filesystem
+ * root (`/`, `C:\`) cuts nothing: every path would lose its anchor.
  */
 export function displayPath(path: string, root: string | undefined): string {
-  let shown = path;
-  if (root) {
-    const base = root.replace(/[\\/]+$/, '');
-    if (path.startsWith(`${base}/`) || path.startsWith(`${base}\\`)) shown = path.slice(base.length + 1);
-  }
-  return shown.replace(/\\/g, '/');
+  if (!root || /^(?:[\\/]+|[A-Za-z]:[\\/]*)$/.test(root)) return toFwd(path);
+  const shown = toWorkspace(path, root);
+  return shown === '.' ? toFwd(path) : shown;
 }
 
 export interface FilePreviewProps {

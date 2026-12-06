@@ -5,7 +5,7 @@ import { FileSystemProvider } from '../files/fs-context.tsx';
 import { MAX_RENDERED_PREVIEW_BYTES } from '../files/file-kind.ts';
 import { MAX_IMAGE_BYTES } from '../markdown/MarkdownImage.tsx';
 import { resolveInWorkspace } from '../markdown/resolve.ts';
-import { FilePreview, resetPreviewViewForTests } from './FilePreview.tsx';
+import { displayPath, FilePreview, resetPreviewViewForTests } from './FilePreview.tsx';
 
 // PdfView has its own tests (pdf/PdfView.test.tsx) against a fake pdf.js;
 // here it only has to be handed the right bytes. The stand-in shows what it
@@ -1075,5 +1075,25 @@ describe('FilePreview live refresh', () => {
     await nextFrame();
 
     expect(scroller.scrollTop).toBe(0);
+  });
+});
+
+describe('displayPath', () => {
+  // Every case here holds on any host. POSIX case is left out: a Windows host
+  // folds case for every path (hostPlatform), so '/WS' is inside '/ws' there.
+  it.each([
+    ['inside a POSIX root', '/ws/docs/a.md', '/ws', 'docs/a.md'],
+    ['a root with a trailing separator', '/ws/docs/a.md', '/ws/', 'docs/a.md'],
+    ['inside a Windows root', 'C:\\ws\\docs\\a.md', 'C:\\ws', 'docs/a.md'],
+    ['a drive letter in another case', 'C:\\ws\\a.md', 'c:\\ws', 'a.md'],
+    ['a folder in another case on Windows', 'C:\\WS\\Docs\\a.md', 'C:\\ws', 'Docs/a.md'],
+    ['mixed separators', 'C:/ws\\docs/a.md', 'C:\\ws\\', 'docs/a.md'],
+    ['a sibling that shares the prefix', '/ws2/a.md', '/ws', '/ws2/a.md'],
+    ['a path outside the root', '/elsewhere/a.md', '/ws', '/elsewhere/a.md'],
+    ['a root of /', '/etc/hosts', '/', '/etc/hosts'],
+    ['a bare drive root', 'C:\\a.md', 'C:\\', 'C:/a.md'],
+    ['no root', 'C:\\ws\\a.md', undefined, 'C:/ws/a.md'],
+  ])('shows %s', (_name, path, root, shown) => {
+    expect(displayPath(path, root)).toBe(shown);
   });
 });

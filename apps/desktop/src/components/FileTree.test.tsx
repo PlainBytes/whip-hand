@@ -86,6 +86,23 @@ describe('FileTree', () => {
     expect(screen.getByRole('treeitem', { name: 'README.md' }).querySelector('.pb-tree__name--split')).toBeNull();
   });
 
+  // The tail keeps ten characters as a reader counts them, so an emoji, a ZWJ
+  // sequence or a flag at the seam is never cut into two halves.
+  it.each([
+    ['an emoji', 'release-notes-for-launch-🚀-final.md', '🚀-final.md'],
+    ['a ZWJ sequence', 'notes-for-the-whole-team-👩‍💻.md', '-team-👩‍💻.md'],
+    ['a flag', 'release-checklist-de-🇩🇪.md', 'st-de-🇩🇪.md'],
+    ['an accent from a combining mark', 'meeting-minutes-cafe\u0301-notes.md', 'e\u0301-notes.md'],
+  ])('cuts a long name with %s between characters', async (_name, file, tail) => {
+    const fs = workspace();
+    fs.setFile(`/ws/${file}`, 'x');
+    renderTree(fs);
+    const row = await screen.findByRole('treeitem', { name: file });
+    const head = row.querySelector('.pb-tree__head')!.textContent!;
+    expect(row.querySelector('.pb-tree__tail')!.textContent).toBe(tail);
+    expect(head + tail).toBe(file);
+  });
+
   it('loads a directory lazily, only when it is expanded', async () => {
     renderTree(workspace());
     await screen.findByText('docs');

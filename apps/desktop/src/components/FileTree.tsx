@@ -78,13 +78,27 @@ const SPLIT_AFTER = 16;
 /** …keeping this many characters at the end. */
 const TAIL = 10;
 
+/** Grapheme clusters where the runtime can find them, else code points. */
+const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl
+  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  : null;
+
+/**
+ * The name in characters as a reader counts them. Counting UTF-16 units
+ * would cut an emoji, a flag or an accented letter in two at the seam.
+ */
+function characters(name: string): string[] {
+  return segmenter ? Array.from(segmenter.segment(name), part => part.segment) : Array.from(name);
+}
+
 /** The name as the row draws it: whole, or a head that ellipsises and a fixed tail. */
 function RowName({ node }: { node: TreeNode }) {
-  if (node.kind === 'file' && node.name.length > SPLIT_AFTER) {
+  const chars = node.kind === 'file' ? characters(node.name) : [];
+  if (chars.length > SPLIT_AFTER) {
     return (
       <span className="pb-tree__name pb-tree__name--split">
-        <span className="pb-tree__head">{node.name.slice(0, -TAIL)}</span>
-        <span className="pb-tree__tail">{node.name.slice(-TAIL)}</span>
+        <span className="pb-tree__head">{chars.slice(0, -TAIL).join('')}</span>
+        <span className="pb-tree__tail">{chars.slice(-TAIL).join('')}</span>
       </span>
     );
   }

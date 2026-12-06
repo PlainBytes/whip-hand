@@ -44,6 +44,17 @@
   shows a "Built-in tool allowlist not enforced for this runner" notice; the step still runs.
 - A step without `tools:` spawns exactly as before.
 
+### `fallback_model:` for agent steps
+
+- An agent step accepts `fallback_model: <model>`, the model its runner switches to when
+  `model` is busy or unavailable, so a step pinned to one model no longer fails outright
+  when that model is overloaded. Claude gets it as `--fallback-model` on headless steps,
+  interactive sessions and harvests; a turn served by the fallback shows as a second model
+  in the step's per-model usage. Copilot and opencode have no such flag: their steps run
+  without it and the run records a "Fallback model not supported by this runner"
+  degradation. `whiphand validate` and the editor refuse it anywhere but an agent step.
+  Steps without it start exactly as before.
+
 ### A run budget
 
 - A workflow accepts `budget: { usd: <n> }`, and `whiphand run --max-cost <usd>` (or the

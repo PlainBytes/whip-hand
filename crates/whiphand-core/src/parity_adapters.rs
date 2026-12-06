@@ -106,6 +106,7 @@ fn agent_step(raw: &Value) -> AgentStep {
         enabled: None,
         runner: s(raw, "runner").unwrap_or_else(|| "claude".into()),
         model: s(raw, "model"),
+        fallback_model: s(raw, "fallback_model"),
         mode: if raw["mode"] == "interactive" {
             StepMode::Interactive
         } else {

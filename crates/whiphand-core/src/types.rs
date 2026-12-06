@@ -114,6 +114,10 @@ pub struct AgentStep {
     pub runner: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// The model the runner switches to when `model` is overloaded or unavailable (Claude
+    /// only; other runners run without it and record a degradation).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_model: Option<String>,
     pub mode: StepMode,
     pub writes: bool,
     pub prompt: String,

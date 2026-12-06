@@ -1271,6 +1271,25 @@ Both limits fail the step the ordinary way, so the run is resumable from it. A r
 step still counts what its earlier attempts spent: if they used the whole budget, it fails
 again before spawning.
 
+## Fallback model (`fallback_model:`)
+
+An agent step pinned to one `model:` fails outright when that model is overloaded or
+unavailable. `fallback_model: <name>` (agent steps only, validated like `model:`: optional
+text, blank = absent; there is no workflow-level default, as there is none for `model:`)
+names a model the runner may switch to instead. A step without it spawns exactly as before.
+
+- **Claude** gets `--fallback-model <name>` right after `--model`, on every spawn of the
+  step: a headless step, an interactive session and its harvest. claude 2.1.337's `--help`
+  lists the flag without the "only works with --print" note its print-only flags carry, and
+  the interactive session reads the same option. The value goes through as written, so
+  claude's own comma-separated chain (`sonnet,haiku`) works too; claude retries the main
+  model at the start of each turn.
+- **What was used** needs nothing new: a `result`'s `modelUsage` is recorded per model (see
+  "Headless step progress"), so a turn the fallback served shows as a second model there.
+- **Copilot and opencode** have no such flag (neither `--help` lists one). The step runs on
+  its `model` alone and gets a `run:degraded` with capability `fallback-model`, emitted
+  before it spawns.
+
 ## Run budget (`budget:`, `--max-cost`, `--extra-budget`)
 
 `budget: { usd: <n> }` at the workflow root caps what a whole run may record spending;

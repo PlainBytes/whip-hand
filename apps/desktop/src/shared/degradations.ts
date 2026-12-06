@@ -48,6 +48,8 @@ export const DEGRADATION_IDS = [
   'budget',
   /** A run with a budget spawned something with no USD cost (copilot, an interactive session); it counts $0. Reported once per run. */
   'run-budget',
+  /** An agent step's `fallback_model` has no flag on its runner; the step runs on its model alone. */
+  'fallback-model',
 ] as const;
 
 export type DegradationId = (typeof DEGRADATION_IDS)[number];
@@ -73,6 +75,7 @@ export const DEGRADATION_LABELS: Record<DegradationId, string> = {
   tools: 'Built-in tool allowlist not enforced for this runner',
   budget: 'Step budget not enforced by this runner',
   'run-budget': 'Run budget counts some spawns as $0',
+  'fallback-model': 'Fallback model not supported by this runner',
 };
 
 export function isDegradationId(value: string): value is DegradationId {

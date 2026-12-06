@@ -74,6 +74,7 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
     let b = base(cx, m);
     let runner = field!(cx, m, "runner", required_text);
     let model = field!(cx, m, "model", optional_text);
+    let fallback_model = field!(cx, m, "fallback_model", optional_text);
     let mode = field!(cx, m, "mode", |cx, v| zod::enumeration(
         cx,
         v,
@@ -164,6 +165,7 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         enabled: b.enabled?,
         runner: runner?,
         model: model?,
+        fallback_model: fallback_model?,
         mode: mode?,
         writes: writes?,
         prompt: prompt?,

@@ -54,6 +54,7 @@ fn agent(s: &AgentStep) -> JsObject {
     o.set("kind", "agent");
     o.set("runner", s.runner.as_str());
     opt(&mut o, "model", s.model.clone());
+    opt(&mut o, "fallback_model", s.fallback_model.clone());
     o.set("mode", s.mode.as_str());
     o.set("writes", s.writes);
     o.set("prompt", s.prompt.as_str());

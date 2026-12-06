@@ -27,8 +27,15 @@ const WRITES_ALLOWED: &str = "Bash,Write,Edit,NotebookEdit";
 /// `/exit` quits claude cleanly, letting it persist the session harvest resumes.
 pub const CLAUDE_QUIT_SEQUENCE: &str = "/exit\r";
 
+/// `--model`, then `--fallback-model` for a step with `fallback_model:`. Every spawn of a
+/// step carries both: claude takes the fallback interactively and headless alike.
 fn model_args(step: &AgentStep) -> Vec<String> {
-    flag_args("--model", step.model.as_deref())
+    let mut args = flag_args("--model", step.model.as_deref());
+    args.extend(flag_args(
+        "--fallback-model",
+        step.fallback_model.as_deref(),
+    ));
+    args
 }
 
 fn effort_args(step: &AgentStep) -> Vec<String> {
@@ -912,6 +919,46 @@ mod tests {
         let c = ctx(root.path(), root.path());
         for argv in builds(&c) {
             assert_eq!(budget_flag(&argv), None, "{argv:?}");
+        }
+    }
+
+    // ---- fallback_model ----
+
+    #[test]
+    fn every_spawn_of_a_step_with_a_fallback_model_names_it_after_its_model() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        let mut h = step("claude", StepMode::Headless);
+        h.model = Some("opus".into());
+        h.fallback_model = Some("sonnet".into());
+        let mut i = step("claude", StepMode::Interactive);
+        i.fallback_model = Some("sonnet".into());
+        let headless_argv = argv(&headless(&h, &c).unwrap());
+        assert_eq!(
+            headless_argv[5..9],
+            ["--model", "opus", "--fallback-model", "sonnet"],
+            "{headless_argv:?}"
+        );
+        for a in [
+            argv(&interactive(&i, &c).unwrap()),
+            argv(&harvest(&i, &c).unwrap()),
+            argv(&harvest(&h, &c).unwrap()),
+        ] {
+            let at = a.iter().position(|x| x == "--fallback-model");
+            assert_eq!(
+                at.and_then(|n| a.get(n + 1)).map(String::as_str),
+                Some("sonnet"),
+                "{a:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_step_without_a_fallback_model_never_gets_the_flag() {
+        let root = tempfile::tempdir().unwrap();
+        let c = ctx(root.path(), root.path());
+        for argv in builds(&c) {
+            assert!(!argv.iter().any(|a| a == "--fallback-model"), "{argv:?}");
         }
     }
 }

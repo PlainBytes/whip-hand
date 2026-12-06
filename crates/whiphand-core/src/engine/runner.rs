@@ -1718,6 +1718,12 @@ impl<F: Frontend> Run<'_, F> {
                 "stepId" => step.id.as_str(), "reason" => reason,
             });
         }
+        if let Some(reason) = fallback_model_degradation(adapter, step) {
+            self.emit(obj! {
+                "type" => "run:degraded", "capability" => "fallback-model",
+                "stepId" => step.id.as_str(), "reason" => reason,
+            });
+        }
         let artifact = artifact_path(&self.run_dir, &step.output, frame);
         self.record_artifact(&step.id, &artifact);
         ensure_artifact_dir(&artifact).map_err(|e| e.to_string())?;
@@ -3029,6 +3035,21 @@ fn budget_degradation(adapter: Adapter, step: &AgentStep) -> Option<&'static str
         Adapter::Opencode => Some(
             "opencode takes no spending cap; the step fails after it ends if its recorded cost is over max_budget_usd",
         ),
+    }
+}
+
+/// Why a step's `fallback_model` is not passed to its runner: only claude takes one
+/// (`--fallback-model`); the others run on `model` alone. `None` without the field.
+fn fallback_model_degradation(adapter: Adapter, step: &AgentStep) -> Option<&'static str> {
+    step.fallback_model.as_ref()?;
+    match adapter {
+        Adapter::Claude => None,
+        Adapter::Copilot => {
+            Some("copilot has no fallback model flag; the step runs on its model alone")
+        }
+        Adapter::Opencode => {
+            Some("opencode has no fallback model flag; the step runs on its model alone")
+        }
     }
 }
 

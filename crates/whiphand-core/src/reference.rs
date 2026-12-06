@@ -140,6 +140,7 @@ mod tests {
             "effort",
             "harvest_timeout_ms",
             "tools",
+            "fallback_model",
             "max_budget_usd",
             // command
             "run",

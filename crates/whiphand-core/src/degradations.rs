@@ -44,6 +44,10 @@ pub const DEGRADATIONS: &[(&str, &str)] = &[
     ),
     ("budget", "Step budget not enforced by this runner"),
     ("run-budget", "Run budget counts some spawns as $0"),
+    (
+        "fallback-model",
+        "Fallback model not supported by this runner",
+    ),
 ];
 
 pub fn is_degradation_id(value: &str) -> bool {
@@ -88,6 +92,15 @@ mod tests {
         assert_eq!(
             degradation_line("budget", "no USD cost", Some("fix")),
             "Step budget not enforced by this runner [fix] — no USD cost"
+        );
+    }
+
+    #[test]
+    fn fallback_model_is_a_degradation_that_renders_its_label() {
+        assert!(is_degradation_id("fallback-model"));
+        assert_eq!(
+            degradation_line("fallback-model", "no flag", Some("review")),
+            "Fallback model not supported by this runner [review] — no flag"
         );
     }
 }

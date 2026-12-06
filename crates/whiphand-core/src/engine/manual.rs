@@ -290,6 +290,7 @@ mod tests {
             enabled: None,
             runner: "claude".into(),
             model: None,
+            fallback_model: None,
             mode: StepMode::Headless,
             writes: false,
             prompt: "p".into(),

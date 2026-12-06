@@ -90,13 +90,14 @@ Runs an LLM CLI.
 |---|---|---|
 | `runner` | yes | `claude`, `copilot` or `opencode`. |
 | `model` | no | Runner-specific model name (`opus`, `sonnet`, `haiku` for claude). Absent = runner default. |
+| `fallback_model` | no | Claude only: model used while `model` is busy or unavailable; others report `run:degraded`. |
 | `mode` | yes | `interactive`: a live session with the human; when it ends, a short headless "harvest" spawn writes the artifact. `headless`: runs alone, no human. |
 | `writes` | yes | `false`: file-edit tools are denied except for the step's own artifact, and any change to the working tree fails the step. `true`: may edit the tree. |
 | `prompt` | yes | The task. Templated (`{{ inputs.* }}`, `{{ run.* }}`, `{{ loop.* }}`, `{{ stage.* }}`). The engine appends input paths, the artifact path and (for `verdict: true`) the verdict format; do not restate them. |
 | `output` | yes | Artifact file the agent writes. |
 | `allow_paths` | no | Globs (templated) a `writes: true` step may change; any other changed path fails the step. Paths with a `.whiphand` segment never count as changes. |
 | `allow_commits` | no | `true` lets the agent move HEAD (commit). Default: an agent that commits fails the step. |
-| `effort` | no | `low` \| `medium` \| `high` \| `xhigh` \| `max`, passed to the runner's reasoning-effort flag. |
+| `effort` | no | `low` \| `medium` \| `high` \| `xhigh` \| `max`: the runner's reasoning effort. |
 | `harvest_timeout_ms` | no | Positive integer; an interactive step's harvest time limit. Default 300000. |
 | `timeout_ms` | no | Headless only, as on command steps: the runner is killed and the step fails. |
 | `max_budget_usd` | no | USD cap over every attempt (retries, resumes). Claude headless and harvests stop at what is left; opencode is checked after it; copilot (no USD cost) is not. |
@@ -119,7 +120,7 @@ Runs a shell line. No runner, no tokens.
 | `shell` | no | Another shell, run with `-c`. `cmd`, `powershell`, `pwsh` (and `.exe`) are refused. Usually omit. |
 | `cwd` | no | Working directory (templated); relative to the run's execution tree. Default: the tree root. |
 | `env` | no | Map of extra environment variables; values are templated. |
-| `timeout_ms` | no | Positive integer. On timeout the step fails the run. Default: no timeout. |
+| `timeout_ms` | no | Positive integer; on timeout the step fails the run. Default: none. |
 | `expect_exit` | no | Exit code or list of codes that count as success. Default `[0]`. |
 | `output` | no | File that receives the command's output and exit code. |
 | `inputs`, `verdict`, `enabled` | no | As above. |
@@ -230,7 +231,7 @@ step shows them, a command step gets `$WHIPHAND_ARTIFACT_<ID>`.
 
 - `agent`: the artifact's first line must be `VERDICT: PASS` or `VERDICT: FAIL` (the engine
   tells the agent so);
-- `command`: exit code in `expect_exit` (default `[0]`) is PASS, anything else FAIL. Without
+- `command`: exit code in `expect_exit` is PASS, anything else FAIL. Without
   `verdict: true`, an unexpected exit fails the run;
 - `manual`/`approval`: *continue* is PASS, *retry* is FAIL.
 
@@ -262,8 +263,8 @@ text is left alone.
 
 ## MCP servers and plugins
 
-Restrict what agent steps may use. Both `mcp:` and `plugins:` take **either** `allow`
-(`allow: [names]`) or `deny` (`deny: [names]`), never both; `allow: []` means none. A step's setting replaces the
+Restrict what agent steps may use. Both `mcp:` and `plugins:` take **either** `allow` or
+`deny`, each a list of names, never both; `allow: []` means none. A step's setting replaces the
 workflow's, never merges. Absent everywhere = unrestricted.
 
 ```yaml
@@ -277,7 +278,7 @@ plugins:
   deny: [some-plugin]
 ```
 
-`servers` (workflow level only) maps a name to a definition, either stdio (`command`,
+`servers` maps a name to a definition, either stdio (`command`,
 optional `args`, `env`) or remote (`type`: `http` or `sse`, `url`, optional `headers`); no
 other keys. Server names follow the input-name rule. A defined server is on only when
 a resolved `allow` names it. Write credentials as `${NAME}` references, never literal values.
@@ -439,7 +440,7 @@ steps:
 ```
 
 `execute` names `tests` (later in `test-fix`), `review` (later in `do-review`) and `sign-off`
-(later in `human-review`): each is the previous iteration of its own loop, dropped when absent.
+(later in `human-review`): each is the previous iteration of its own loop.
 
 ### 3. Stages: plan into files, then build and gate each one
 

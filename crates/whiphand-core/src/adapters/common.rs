@@ -132,6 +132,7 @@ pub(crate) mod test_support {
             enabled: None,
             runner: runner.into(),
             model: None,
+            fallback_model: None,
             mode,
             writes: true,
             prompt: "p".into(),

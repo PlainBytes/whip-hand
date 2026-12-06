@@ -72,6 +72,8 @@ export interface AgentStep extends StepCommon {
   kind: 'agent';
   runner: string;
   model?: string;
+  /** The model the runner switches to when `model` is busy or unavailable (claude only). */
+  fallback_model?: string;
   mode: StepMode;
   writes: boolean;
   prompt: string;

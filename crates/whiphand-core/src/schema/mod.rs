@@ -48,8 +48,9 @@ impl std::error::Error for WorkflowError {}
 /// Which kind owns each step field, for naming a field that sits on the wrong kind.
 fn field_owner(key: &str) -> Option<&'static str> {
     Some(match key {
-        "runner" | "model" | "mode" | "writes" | "prompt" | "allow_paths" | "allow_commits"
-        | "effort" | "mcp" | "plugins" | "context" | "tools" | "max_budget_usd" => "agent",
+        "runner" | "model" | "fallback_model" | "mode" | "writes" | "prompt" | "allow_paths"
+        | "allow_commits" | "effort" | "mcp" | "plugins" | "context" | "tools"
+        | "max_budget_usd" => "agent",
         "run" | "shell" | "expect_exit" | "timeout_ms" => "command",
         "title" | "instructions" | "capture" | "show_diff" => "manual",
         "steps" | "until" | "max_iterations" | "on_exhausted" => "loop",
@@ -1179,6 +1180,86 @@ mod budget_tests {
         use crate::yaml_emit::stringify_yaml;
         for extra in ["budget: { usd: 0.75 }\n", ""] {
             let w = parse_workflow(&format!("name: w\n{extra}{STEP}")).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod fallback_model_tests {
+    use super::*;
+    use crate::types::{AgentStep, Step};
+
+    fn doc(step_extra: &str) -> String {
+        format!(
+            "name: w\nsteps:\n  - id: a\n    runner: claude\n    mode: headless\n    writes: false\n    prompt: p\n    output: o\n{step_extra}"
+        )
+    }
+
+    fn agent(w: &Workflow) -> &AgentStep {
+        let Step::Agent(a) = &w.steps[0] else {
+            panic!("not an agent step")
+        };
+        a
+    }
+
+    fn fallback(extra: &str) -> Option<String> {
+        agent(&parse_workflow(&doc(extra)).unwrap())
+            .fallback_model
+            .clone()
+    }
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    #[test]
+    fn a_model_name_parses_and_blank_means_absent_like_model() {
+        assert_eq!(fallback(""), None);
+        assert_eq!(fallback("    fallback_model: \"  \"\n"), None);
+        assert_eq!(
+            fallback("    model: opus\n    fallback_model: sonnet\n"),
+            Some("sonnet".into())
+        );
+    }
+
+    #[test]
+    fn a_fallback_model_that_is_not_text_is_refused_like_model() {
+        for bad in ["[sonnet]", "{ name: sonnet }", "3"] {
+            let model = problems(&doc(&format!("    model: {bad}\n")));
+            let found = problems(&doc(&format!("    fallback_model: {bad}\n")));
+            assert_eq!(found.len(), 1, "{bad}: {found:?}");
+            assert_eq!(
+                found[0],
+                model[0].replacen("model", "fallback_model", 1),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_agent_steps_take_a_fallback_model_and_the_workflow_does_not() {
+        assert_eq!(
+            problems(
+                "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    fallback_model: sonnet\n"
+            ),
+            vec![
+                "step 'c': kind 'command' has no 'fallback_model' field (it belongs to kind 'agent')"
+            ]
+        );
+        assert_eq!(
+            problems(&format!("fallback_model: sonnet\n{}", doc(""))),
+            vec!["workflow: 'fallback_model' belongs on a step, not on the workflow"]
+        );
+    }
+
+    #[test]
+    fn a_fallback_model_round_trips_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for extra in ["    model: opus\n    fallback_model: sonnet\n", ""] {
+            let w = parse_workflow(&doc(extra)).unwrap();
             let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
             assert_eq!(again, w, "{extra}");
         }

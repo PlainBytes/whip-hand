@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { FakeFileSystem } from '../files/fake-fs.ts';
 import { FileSystemProvider } from '../files/fs-context.tsx';
 import { useFileTree } from '../files/use-file-tree.ts';
-import { deleteKeyLabel, FileTree, isDeleteKey, type FileTreeActions } from './FileTree.tsx';
+import { deleteKeyLabel, FileTree, isDeleteKey, type FileTreeActions, type FocusRequest } from './FileTree.tsx';
 import type { TreeNodes } from '../files/tree-model.ts';
 import { setVirtualViewportHeight, triggerResize, VIRTUAL_ROW_HEIGHT } from '../test/setup.ts';
 import { hasInjectedStyle } from '../test/badge-style.ts';
@@ -46,6 +46,14 @@ function renderTree(fs: FakeFileSystem, root = '/ws', actions: Partial<FileTreeA
       <Harness root={root} {...actions} />
     </FileSystemProvider>,
   );
+}
+
+/** Resolves after `count` animation frames. */
+function frames(count: number): Promise<void> {
+  return new Promise(resolve => {
+    const step = (left: number) => (left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
+    step(count);
+  });
 }
 
 function workspace(): FakeFileSystem {
@@ -370,6 +378,59 @@ describe('FileTree keyboard', () => {
     fireEvent.keyDown(row('README.md'), { key: 'Delete' });
     expect(onRename).toHaveBeenCalledWith('/ws/README.md');
     expect(onDelete).toHaveBeenCalledWith('/ws/README.md');
+  });
+
+  it('leaves focus alone when a focus request comes while the user is elsewhere', async () => {
+    const fs = workspace();
+    const outside = document.createElement('input');
+    document.body.appendChild(outside);
+    function Host({ request }: { request: FocusRequest | null }) {
+      const tree = useFileTree('/ws');
+      return (
+        <FileTree root="/ws" nodes={tree.nodes} expanded={tree.expanded} selectedPath={null}
+          focusRequest={request} onToggle={tree.toggle} onSelect={() => {}} />
+      );
+    }
+    try {
+      const { rerender } = render(<FileSystemProvider fs={fs}><Host request={null} /></FileSystemProvider>);
+      await screen.findByText('README.md');
+      outside.focus();
+      rerender(<FileSystemProvider fs={fs}><Host request={{ path: '/ws/README.md' }} /></FileSystemProvider>);
+      await frames(2);
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
+
+  // In the app a Fluent dialog plays an exit animation and stays mounted for
+  // a few frames after it closes, holding focus; jsdom drops it at once.
+  it('waits for a closing dialog to go before moving focus', async () => {
+    const fs = workspace();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const button = document.createElement('button');
+    dialog.appendChild(button);
+    document.body.appendChild(dialog);
+    function Host({ request }: { request: FocusRequest | null }) {
+      const tree = useFileTree('/ws');
+      return (
+        <FileTree root="/ws" nodes={tree.nodes} expanded={tree.expanded} selectedPath={null}
+          focusRequest={request} onToggle={tree.toggle} onSelect={() => {}} />
+      );
+    }
+    try {
+      const { rerender } = render(<FileSystemProvider fs={fs}><Host request={null} /></FileSystemProvider>);
+      await screen.findByText('README.md');
+      button.focus();
+      rerender(<FileSystemProvider fs={fs}><Host request={{ path: '/ws/README.md' }} /></FileSystemProvider>);
+      await frames(3);
+      expect(document.activeElement).toBe(button);
+      dialog.remove();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'README.md' })));
+    } finally {
+      dialog.remove();
+    }
   });
 
   it('does not delete on plain Backspace', async () => {

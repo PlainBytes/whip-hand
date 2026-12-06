@@ -547,8 +547,14 @@ describe('FileTree: a long listing', () => {
     scroller.scrollTop = 5000;
     fireEvent.scroll(scroller);
     expect(third.isConnected).toBe(false);
-    const first = screen.getAllByRole('treeitem')[0];
-    expect(tabStops()).toEqual([first]);
+    // The first row in view, not one of the 12 overscan rows rendered above
+    // it (useVirtualRows): tabbing to one of those would scroll the list. The
+    // row cut by the view's top edge may be skipped for the next one.
+    const rendered = screen.getAllByRole('treeitem');
+    expect(tabStops()).toHaveLength(1);
+    const position = rendered.indexOf(tabStops()[0] as HTMLElement);
+    expect(position).toBeGreaterThanOrEqual(12);
+    expect(position).toBeLessThanOrEqual(13);
 
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);

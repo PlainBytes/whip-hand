@@ -339,12 +339,15 @@ export function FileTree(props: FileTreeProps) {
   /**
    * The tree keeps one tab stop, and it must be a row that is in the DOM. When
    * the focused or selected row has scrolled out of the rendered window, the
-   * first rendered row takes it, or Tab would skip the whole tree.
+   * first row in view takes it, or Tab would skip the whole tree. Not the
+   * first rendered row: that is overscan above the view, and tabbing to it
+   * would scroll the list.
    */
   const virtualItems = virtual.getVirtualItems();
+  const scrollTop = virtual.scrollOffset ?? 0;
   const renderedTabStop = virtualItems.some(item => item.index === tabbableIndex)
     ? tabbableIndex
-    : virtualItems[0]?.index;
+    : (virtualItems.find(item => item.start >= scrollTop) ?? virtualItems[0])?.index;
 
   /**
    * The row renders a frame or more after the scroll that brings it in; focus

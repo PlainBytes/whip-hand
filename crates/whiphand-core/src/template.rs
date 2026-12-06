@@ -356,6 +356,64 @@ pub fn input_artifacts(
     out
 }
 
+/// The `- id: path (VERDICT: X)` line for one input artifact, path
+/// workspace-relative; the verdict only for a step's artifact, never an attachment.
+pub fn artifact_line(id: &str, path: &str, ctx: &crate::run_ctx::RunCtx) -> String {
+    format!(
+        "- {id}: {}{}",
+        crate::path_form::to_workspace(path, &ctx.workdir),
+        verdict_label(id, ctx)
+    )
+}
+
+/// ` (VERDICT: FAIL)` when the step that wrote `id`'s artifact gave a verdict, else empty.
+pub fn verdict_label(id: &str, ctx: &crate::run_ctx::RunCtx) -> String {
+    let verdict = if id.starts_with(&format!("{}/", crate::types::ATTACHMENTS_REF)) {
+        None
+    } else {
+        ctx.verdicts.get(id)
+    };
+    verdict.map_or(String::new(), |v| {
+        format!(" (VERDICT: {})", v.to_uppercase())
+    })
+}
+
+/// Every input artifact with its path, failing on one that has none recorded.
+fn recorded_artifacts(
+    inputs: &[String],
+    ctx: &crate::run_ctx::RunCtx,
+) -> Result<Vec<(String, String)>, TemplateError> {
+    input_artifacts(inputs, ctx)
+        .into_iter()
+        .map(|(id, path)| match path {
+            Some(path) => Ok((id, path)),
+            None => Err(TemplateError(format!(
+                "no artifact recorded for step '{id}'"
+            ))),
+        })
+        .collect()
+}
+
+/// The `## Input artifacts (read these files first)` section: one line per
+/// input artifact. None when the step has no inputs.
+fn input_paths_section(
+    inputs: &[String],
+    ctx: &crate::run_ctx::RunCtx,
+) -> Result<Option<String>, TemplateError> {
+    let artifacts = recorded_artifacts(inputs, ctx)?;
+    if artifacts.is_empty() {
+        return Ok(None);
+    }
+    let lines: Vec<String> = artifacts
+        .iter()
+        .map(|(id, path)| artifact_line(id, path, ctx))
+        .collect();
+    Ok(Some(format!(
+        "## Input artifacts (read these files first)\n{}",
+        lines.join("\n")
+    )))
+}
+
 /// An agent prompt (or manual instructions): the rendered text, then the
 /// input artifacts it reads, workspace-relative and labelled with a verdict
 /// where the step that wrote them gave one.
@@ -366,34 +424,32 @@ pub fn build_prompt(
 ) -> Result<String, TemplateError> {
     let rendered = render_template(prompt, &ctx.scope())?;
     let body = rendered.trim_end_matches(crate::js::is_js_whitespace);
-    let artifacts = input_artifacts(inputs, ctx);
-    if artifacts.is_empty() {
+    match input_paths_section(inputs, ctx)? {
+        None => Ok(body.to_string()),
+        Some(section) => Ok(format!("{body}\n\n{section}")),
+    }
+}
+
+/// An agent step's prompt: [`build_prompt`], unless the runner built a context
+/// pack for this execution (`RunCtx::context_packs`), which then takes the
+/// place of the input list. The pack is appended as built, never rendered, so
+/// a `{{ … }}` inside an artifact stays text.
+pub fn agent_prompt(
+    step: &crate::types::AgentStep,
+    ctx: &crate::run_ctx::RunCtx,
+) -> Result<String, TemplateError> {
+    let inputs = step.inputs.as_deref().unwrap_or(&[]);
+    let Some(pack) = ctx.context_packs.get(&step.id) else {
+        return build_prompt(&step.prompt, inputs, ctx);
+    };
+    let rendered = render_template(&step.prompt, &ctx.scope())?;
+    let body = rendered.trim_end_matches(crate::js::is_js_whitespace);
+    // The same refusal as without a pack: an input with no artifact is a broken run.
+    recorded_artifacts(inputs, ctx)?;
+    if pack.is_empty() {
         return Ok(body.to_string());
     }
-    let mut lines = Vec::new();
-    for (id, path) in artifacts {
-        let Some(path) = path else {
-            return Err(TemplateError(format!(
-                "no artifact recorded for step '{id}'"
-            )));
-        };
-        let verdict = if id.starts_with(&format!("{}/", crate::types::ATTACHMENTS_REF)) {
-            None
-        } else {
-            ctx.verdicts.get(&id)
-        };
-        let label = verdict.map_or(String::new(), |v| {
-            format!(" (VERDICT: {})", v.to_uppercase())
-        });
-        lines.push(format!(
-            "- {id}: {}{label}",
-            crate::path_form::to_workspace(&path, &ctx.workdir)
-        ));
-    }
-    Ok(format!(
-        "{body}\n\n## Input artifacts (read these files first)\n{}",
-        lines.join("\n")
-    ))
+    Ok(format!("{body}\n\n{pack}"))
 }
 
 #[cfg(test)]

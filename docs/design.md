@@ -609,9 +609,36 @@ only `inputs`: `diff` or `tests` on its own `context` is a validation error, and
 default's `diff` and `tests` are dropped for it, since the human session shows the work
 anyway. `effective_context` in `types.rs` is the single place that resolves a step's pack.
 
-**Not yet applied.** The field is parsed, validated and kept in the run's snapshot, but the
-engine does not build the pack yet: every agent prompt is still the path list described above.
-The pack itself arrives in a later change.
+**What the pack holds.** The runner builds it just before the step starts
+(`engine/context_pack.rs`) and the prompt carries it after the task, in place of the input
+path list, and before the verdict and artifact instructions, so the prompt still ends with
+what to produce. Review findings a loop attaches are then pointed to in the pack, not sent
+for. It holds facts, never another step's reasoning beyond the artifacts it declared,
+so a reviewer stays independent. No AI is involved, and git is called a fixed number of times.
+
+- `inputs: inline`: each input artifact's text under `### <id>` with its verdict label
+  (`### review (VERDICT: FAIL)`) and its path, cut at a line end to 32 KB with a note saying
+  so and where the rest is. A file that is not text (an image, an archive) or cannot be read
+  stays a path. `paths` is the plain list.
+- `diff`: the execution tree's working diff against HEAD (the worktree's, for a worktree
+  run), untracked files included and `.whiphand/` left out, from `engine/diff.rs`. Patches
+  go in git's order up to `max_kb` (`true` = 60 KB); from the first that does not fit, every
+  remaining file is listed with its `+added -removed` counts and the git command that shows
+  it (`git diff HEAD -- <path>`, or `git diff --no-index -- /dev/null <path>` for a new file).
+  Binary files are named. A git failure, or a tree that is not a repository, becomes a note
+  in the pack and a `run:degraded` (`capability: context-pack`); the step still runs. A dry
+  run does not gather it (`git add` into the throwaway index writes objects into `.git`);
+  the pack says so.
+- `tests`: applies to an input that is a `command` step's captured `output`: its verdict,
+  the exit code (or that it timed out) from the capture's footer, its last non-empty line, and the last 200 lines (`tail`) or the whole log
+  (`full`), either cut to its last 32 KB. That log is then not inlined again as an input.
+  No log on disk, no section.
+- One closing line names what is included: "Already included above: …; do not re-fetch
+  these." A pack that includes nothing has no such line.
+
+`step:start` carries `contextPack: { bytes, truncated? }`, each truncation as `{ part:
+input:<id> | diff | tests:<id>, originalBytes, keptBytes }`, so cost changes can be
+attributed. Readers that predate it ignore the field.
 
 ### Verdicts
 

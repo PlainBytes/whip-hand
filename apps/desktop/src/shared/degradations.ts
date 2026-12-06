@@ -40,6 +40,8 @@ export const DEGRADATION_IDS = [
   'agent-restrictions',
   /** An interactive session's token usage could not be read; the step keeps its harvest's. */
   'usage',
+  /** An agent step's context pack could not include the working diff; the pack says so and the step runs. */
+  'context-pack',
 ] as const;
 
 export type DegradationId = (typeof DEGRADATION_IDS)[number];
@@ -61,6 +63,7 @@ export const DEGRADATION_LABELS: Record<DegradationId, string> = {
   'worktree-sync': 'Worktree started from the local base, not its upstream',
   'agent-restrictions': 'Agent restriction not enforceable for this runner',
   usage: 'Session usage unavailable',
+  'context-pack': 'Context pack without the diff',
 };
 
 export function isDegradationId(value: string): value is DegradationId {

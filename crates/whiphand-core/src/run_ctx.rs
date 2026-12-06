@@ -37,6 +37,10 @@ pub struct RunCtx {
     /// step id → the restrictions resolved against the harness listing, set just before
     /// the step spawns and only for steps whose policy restricts something.
     pub applied: Record<AppliedRestrictions>,
+    /// step id → the context pack (`context:`) built for that agent step's current
+    /// execution, set just before it starts and cleared once it ends. Absent means the
+    /// step's prompt lists its inputs as paths, as without `context:`.
+    pub context_packs: Record<String>,
     /// Resolved workflow inputs.
     pub inputs: Record<String>,
     /// The nearest enclosing loop: a projection of `frame`.

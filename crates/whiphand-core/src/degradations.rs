@@ -37,6 +37,7 @@ pub const DEGRADATIONS: &[(&str, &str)] = &[
         "Agent restriction not enforceable for this runner",
     ),
     ("usage", "Session usage unavailable"),
+    ("context-pack", "Context pack without the diff"),
 ];
 
 pub fn is_degradation_id(value: &str) -> bool {

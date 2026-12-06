@@ -2,16 +2,29 @@
 
 ## Unreleased
 
-### `context:` for agent steps (not yet applied)
+### `context:` for agent steps
 
 - Workflows accept a `context:` key, at the root as the default for every agent step and on
-  an agent step, naming what a later version will pack into the agent's prompt: `inputs:
-  inline | paths`, `diff: true | false | { max_kb: n }` and `tests: tail | full | none`, or
-  `context: none` for no pack. A step's `context` replaces the workflow's wholesale, and a key
-  left out takes its default (`paths`, `false`, `none`), so a mapping turns on only what it
-  names. `whiphand validate` and the editor refuse unknown keys, bad values, `context` on any
-  step that is not an agent step, and `diff` or `tests` on an interactive step.
-- Nothing uses it yet: every agent prompt is as before, with or without `context:`.
+  an agent step, naming what to pack into the agent's prompt up front: `inputs: inline |
+  paths`, `diff: true | false | { max_kb: n }` and `tests: tail | full | none`, or `context:
+  none` for no pack. A step's `context` replaces the workflow's wholesale, and a key left out
+  takes its default (`paths`, `false`, `none`), so a mapping turns on only what it names.
+  `whiphand validate` and the editor refuse unknown keys, bad values, `context` on any step
+  that is not an agent step, and `diff` or `tests` on an interactive step.
+- The pack follows the step's task in its prompt. `inputs: inline` puts each input
+  artifact's text there under its id and verdict, up to 32 KB each; an image or other
+  non-text file stays a path. `diff` adds the working diff against HEAD, untracked files
+  included and `.whiphand/` left out, up to 60 KB or `max_kb`; past it, each remaining file
+  is listed with its line counts and the git command that shows it. `tests` adds a command
+  step's captured log among the inputs, with its verdict and exit code: the last 200 lines
+  (`tail`) or the whole log (`full`), up to 32 KB. Every cut says what was left out and where
+  it is, and the pack ends by naming what it holds so the agent does not fetch it again.
+- The pack sits between the task and the verdict and artifact instructions, so the prompt
+  still ends with what to produce. When git cannot produce the diff, the pack says so and the
+  run records a "Context pack without the diff" degradation; the step still runs. A dry run
+  does not gather the diff. Without `context:` every prompt is exactly as before.
+- `step:start` records the pack's size in bytes and each part that was cut, with its
+  original and kept size.
 
 ### Token usage for Claude steps
 

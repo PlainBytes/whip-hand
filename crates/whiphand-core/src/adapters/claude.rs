@@ -15,7 +15,7 @@ use crate::obj;
 use crate::path_form::{sh_quote, to_fwd_abs, to_workspace};
 use crate::run_ctx::RunCtx;
 use crate::store::markers::SUGGEST_PROMPT_NAME;
-use crate::template::build_prompt;
+use crate::template::agent_prompt;
 use crate::types::AgentStep;
 
 pub const CLAUDE_WRITE_TOOLS: &str = "Write,Edit,NotebookEdit";
@@ -230,9 +230,7 @@ pub fn interactive(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
         to_fwd_abs(&settings),
         prompt_pointer(&prompt, ctx),
     ]);
-    let prompt_text = lf(
-        &build_prompt(&step.prompt, step.inputs.as_deref().unwrap_or(&[]), ctx).map_err(|e| e.0)?,
-    );
+    let prompt_text = lf(&agent_prompt(step, ctx).map_err(|e| e.0)?);
     let guidance = lf(&interactive_guidance(step, ctx)?);
     let mut settings_json = interactive_settings(
         &to_workspace(&marker, &ctx.workdir),
@@ -287,9 +285,7 @@ pub fn headless(step: &AgentStep, ctx: &RunCtx) -> Result<JsObject, String> {
         argv.extend(flags.iter().cloned());
     }
     let prompt = step_file_path(&ctx.run_dir, &step.id, PROMPT)?;
-    let text = lf(
-        &build_prompt(&step.prompt, step.inputs.as_deref().unwrap_or(&[]), ctx).map_err(|e| e.0)?,
-    );
+    let text = lf(&agent_prompt(step, ctx).map_err(|e| e.0)?);
     let mut files = vec![file(&prompt, &text)];
     if !step.writes {
         let settings = step_file_path(&ctx.run_dir, &step.id, SETTINGS)?;

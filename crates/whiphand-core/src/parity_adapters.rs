@@ -156,6 +156,7 @@ fn run_ctx(raw: &Value) -> RunCtx {
         verdicts: record(&raw["verdicts"]),
         restrictions: Record::new(),
         applied: Record::new(),
+        context_packs: Record::new(),
         inputs: record(&raw["inputs"]),
         loop_frame,
         frame,

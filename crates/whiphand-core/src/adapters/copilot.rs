@@ -15,7 +15,7 @@ use crate::obj;
 use crate::path_form::{sh_quote, to_fwd_abs};
 use crate::run_ctx::RunCtx;
 use crate::store::markers::SUGGEST_PROMPT_NAME;
-use crate::template::build_prompt;
+use crate::template::agent_prompt;
 use crate::types::AgentStep;
 
 /// `/exit` quits copilot cleanly.
@@ -35,7 +35,7 @@ fn session_id(step: &AgentStep, ctx: &RunCtx) -> Result<String, String> {
 }
 
 fn prompt_of(step: &AgentStep, ctx: &RunCtx) -> Result<String, String> {
-    build_prompt(&step.prompt, step.inputs.as_deref().unwrap_or(&[]), ctx).map_err(|e| e.0)
+    agent_prompt(step, ctx).map_err(|e| e.0)
 }
 
 /// A single-quoted PowerShell string.

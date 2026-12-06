@@ -28,6 +28,7 @@ use crate::engine::attachments::{
 };
 use crate::engine::auto_name::auto_name_run;
 use crate::engine::command::{self, capture_footer, capture_header, command_spec};
+use crate::engine::context_pack::{self, ContextPack};
 use crate::engine::enabled::{dropped_ref_sentence, dropped_refs, prune_disabled};
 use crate::engine::frames::{execution_fields, frame_identity, identity_key, loop_refs_js};
 use crate::engine::frontend::Frontend;
@@ -79,8 +80,8 @@ use crate::template::{
     render_template,
 };
 use crate::types::{
-    ATTACHMENTS_REF, AgentStep, CommandStep, ManualStep, OnFindings, STAGE_REF, Scope, Step,
-    StepMode, Workflow,
+    ATTACHMENTS_REF, AgentStep, CommandStep, ContextInputs, ManualStep, OnFindings, STAGE_REF,
+    Scope, Step, StepMode, Workflow, effective_context,
 };
 use crate::work_dir::{repo_dir, subdir_from_manifest, validate_subdir};
 use crate::yaml_emit::stringify_yaml;
@@ -567,6 +568,7 @@ pub async fn run_workflow<F: Frontend>(
         verdicts: Record::new(),
         restrictions: restrictions::resolve_all(&effective),
         applied: Record::new(),
+        context_packs: Record::new(),
         inputs: inputs.clone(),
         loop_frame: None,
         frame: None,
@@ -1364,7 +1366,9 @@ impl<F: Frontend> Run<'_, F> {
         Some(kept)
     }
 
-    fn with_findings(&self, mut step: AgentStep) -> AgentStep {
+    /// `inlined`: the step's context pack carries its inputs' contents, so the
+    /// findings are pointed to below rather than sent for.
+    fn with_findings(&self, mut step: AgentStep, inlined: bool) -> AgentStep {
         let st = self.st.borrow();
         let finding_ids = get_vec(&st.extra_findings, &step.id);
         let notes = get_vec(&st.extra_notes, &step.id);
@@ -1374,6 +1378,11 @@ impl<F: Frontend> Run<'_, F> {
         let mut lines: Vec<String> = finding_ids
             .iter()
             .map(|id| {
+                if inlined {
+                    return format!(
+                        "A previous review found problems. Its findings are included below as '{id}'; address every one of them."
+                    );
+                }
                 let path = st.ctx.artifacts.get(id).cloned().unwrap_or_default();
                 format!(
                     "A previous review found problems. Read the findings at {} and address every one of them.",
@@ -1604,6 +1613,38 @@ impl<F: Frontend> Run<'_, F> {
         Ok(())
     }
 
+    /// Builds the context pack (`context:`) of this execution of `step`, when it has
+    /// one, for its prompt to carry (`RunCtx::context_packs`). Its inputs are the ones
+    /// `execute_agent` gives the prompt: scoped to the frame, plus review findings.
+    async fn prepare_context_pack(
+        &self,
+        step: &AgentStep,
+        frame: Option<&Frame>,
+    ) -> Option<ContextPack> {
+        let Some(context) = effective_context(&self.effective, step) else {
+            self.st.borrow_mut().ctx.context_packs.remove(&step.id);
+            return None;
+        };
+        let mut scoped = step.clone();
+        scoped.inputs = self.scope_inputs(&step.id, &step.inputs, frame);
+        let inputs = self.with_findings(scoped, false).inputs.unwrap_or_default();
+        let logs: HashSet<String> = flatten_steps(&self.effective.steps)
+            .into_iter()
+            .filter_map(|f| match f.step {
+                Step::Command(c) if c.output.is_some() => Some(c.id.clone()),
+                _ => None,
+            })
+            .collect();
+        let pack =
+            context_pack::build(&self.ctx(), &inputs, context, &logs, self.opts.dry_run).await;
+        self.st
+            .borrow_mut()
+            .ctx
+            .context_packs
+            .insert(step.id.clone(), pack.text.clone());
+        Some(pack)
+    }
+
     async fn execute_agent(
         &self,
         step: &AgentStep,
@@ -1619,17 +1660,44 @@ impl<F: Frontend> Run<'_, F> {
 
         let mut eff = step.clone();
         eff.inputs = self.scope_inputs(&step.id, &step.inputs, frame);
-        let mut eff = self.with_findings(eff);
-        if eff.verdict == Some(true) {
-            eff.prompt = format!("{}\n\n{VERDICT_INSTRUCTION}", eff.prompt);
-        }
-        if step.mode == StepMode::Headless {
-            eff.prompt = format!(
-                "{}\n\nWrite your '{}' artifact to: {}",
-                headless_prompt(&step.id, step.writes, &self.ctx(), &eff.prompt),
-                step.output,
-                to_workspace(&artifact, &self.tree())
-            );
+        let pack = self.st.borrow().ctx.context_packs.get(&step.id).cloned();
+        let inlined = pack.is_some()
+            && effective_context(&self.effective, step)
+                .is_some_and(|c| c.inputs == ContextInputs::Inline);
+        let mut eff = self.with_findings(eff, inlined);
+        let write_line = format!(
+            "Write your '{}' artifact to: {}",
+            step.output,
+            to_workspace(&artifact, &self.tree())
+        );
+        if let Some(pack) = pack {
+            // The prompt ends with what to produce: the pack goes between the task and
+            // the verdict and artifact instructions. It is appended unrendered
+            // (`agent_prompt`), so they travel with it.
+            let mut closing = vec![pack];
+            if eff.verdict == Some(true) {
+                closing.push(VERDICT_INSTRUCTION.to_string());
+            }
+            if step.mode == StepMode::Headless {
+                eff.prompt = headless_prompt(&step.id, step.writes, &self.ctx(), &eff.prompt);
+                closing.push(write_line);
+            }
+            closing.retain(|part| !part.is_empty());
+            self.st
+                .borrow_mut()
+                .ctx
+                .context_packs
+                .insert(step.id.clone(), closing.join("\n\n"));
+        } else {
+            if eff.verdict == Some(true) {
+                eff.prompt = format!("{}\n\n{VERDICT_INSTRUCTION}", eff.prompt);
+            }
+            if step.mode == StepMode::Headless {
+                eff.prompt = format!(
+                    "{}\n\n{write_line}",
+                    headless_prompt(&step.id, step.writes, &self.ctx(), &eff.prompt),
+                );
+            }
         }
 
         if self.opts.dry_run {
@@ -2090,6 +2158,10 @@ impl<F: Frontend> Run<'_, F> {
                 Outcome::Continue
             });
         }
+        let pack = match step {
+            Step::Agent(a) => self.prepare_context_pack(a, frame).await,
+            _ => None,
+        };
         let mut start =
             obj! { "type" => "step:start", "stepId" => step.id(), "kind" => step.kind() };
         if let Step::Agent(a) = step {
@@ -2097,14 +2169,21 @@ impl<F: Frontend> Run<'_, F> {
             start.set("model", a.model.clone());
             start.set("mode", a.mode.as_str());
         }
+        if let Some(p) = &pack {
+            start.set("contextPack", p.summary());
+        }
         start.assign(&execution_fields(&idn));
         self.emit(start);
+        if let Some(reason) = pack.and_then(|p| p.degraded) {
+            self.emit(obj! { "type" => "run:degraded", "capability" => "context-pack", "stepId" => step.id(), "reason" => reason });
+        }
         match step {
             Step::Agent(a) => {
                 let outcome = self.execute_agent(a, frame).await;
                 // The server definitions outlive the spawn only as long as the step does.
                 clear_step_file(&self.run_dir, &a.id, MCP_CONFIG);
                 clear_step_file(&self.run_dir, &a.id, COPILOT_MCP_CONFIG);
+                self.st.borrow_mut().ctx.context_packs.remove(&a.id);
                 outcome
             }
             Step::Command(c) => self.execute_command(c, frame).await,

@@ -280,23 +280,23 @@ a resolved `allow` names it. Write credentials as `${NAME}` references, never li
 
 ## Context packs
 
-**Not yet applied:** `context:` is validated and kept, but every agent prompt still lists its
-inputs as paths; the pack arrives in a later version. `context:` (workflow root or agent step)
-names what to put in the prompt up front:
+`context:` (workflow root or agent step) puts what a step would otherwise fetch into its
+prompt up front, after the task:
 
 ```yaml
 # fragment
 context:
-  inputs: inline   # `inline`: the input artifacts' contents; `paths` (default): their paths
-  diff: true       # the working-tree diff; `false` (default), or `{ max_kb: 64 }` to cap it
-  tests: tail      # test log among the inputs: `tail`, `full` or `none` (default)
+  inputs: inline   # `inline`: each input artifact's text (32 KB each); `paths` (default)
+  diff: true       # working diff vs HEAD, untracked included, 60 KB; `{ max_kb: 64 }`; `false` (default)
+  tests: tail      # a command step's log among the inputs: `tail` (last 200 lines), `full` (32 KB), `none` (default)
 ```
 
-`max_kb` is a positive integer. A step's `context` replaces the workflow's wholesale;
-`context: none` turns it off. Only `inputs`, `diff`, `tests` are allowed. An absent
-key takes its default, so a mapping turns on only what it names. On an interactive step only
-`inputs` is allowed (a workflow default's `diff`/`tests` are dropped there). Absent
-everywhere = today's prompt.
+Every cut names the rest: an artifact keeps its path, an omitted diff file its line
+counts and git command. Images stay paths. `max_kb` is a positive integer; only `inputs`,
+`diff`, `tests` are allowed. A step's `context` replaces the workflow's wholesale;
+`context: none` turns it off; an absent key keeps its default. An interactive step may set
+only `inputs` (a workflow default's `diff`/`tests` are dropped there). Absent everywhere =
+today's prompt.
 
 ## Worked examples
 

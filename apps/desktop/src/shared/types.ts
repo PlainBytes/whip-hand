@@ -681,6 +681,8 @@ export type WhiphandEvent =
       outerLoops?: LoopRef[];
       /** The stage file this execution ran under, when `loopId` names a `stages` frame rather than a plain loop. */
       stage?: string;
+      /** An agent step's context pack (`context:`): its size, and each part cut to fit. Not shown yet. */
+      contextPack?: { bytes: number; truncated?: { part: string; originalBytes: number; keptBytes: number }[] };
     }
   /**
    * This execution completed in an earlier attempt, so a resumed run did not

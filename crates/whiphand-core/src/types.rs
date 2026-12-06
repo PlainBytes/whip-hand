@@ -69,6 +69,9 @@ pub enum Capture {
 pub enum ManualDefault {
     Continue,
     Abort,
+    /// Always put to a human: `--yes` and the desktop's auto-approve never
+    /// answer it. Asked like a gate with no default.
+    Ask,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

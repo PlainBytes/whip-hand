@@ -193,6 +193,7 @@ mod tests {
             "review",
             "continue",
             "abort",
+            "ask",
             "report",
             "http",
             "sse",

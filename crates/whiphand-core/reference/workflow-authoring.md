@@ -1,8 +1,8 @@
 # Whiphand workflow format: reference for authors
 
 A workflow is one YAML file (`<name>.yaml`) that `whiphand run` executes step by step. This
-reference is complete for writing one: every key the schema accepts is listed here. Check a
-file with `whiphand validate <file>` (see the last section) before you call it done.
+reference lists every key the schema accepts. Check a file with `whiphand validate <file>`
+(see the last section) before you call it done.
 
 Every `yaml` block below is a complete, valid workflow unless its first line is `# fragment`.
 
@@ -155,7 +155,7 @@ offered inside a loop) or *abort*.
 | `instructions` | yes | Templated. |
 | `capture` | no | `note`: free text, required to continue. `review`: an overall comment plus per-file comments, required to retry. Needs `output`. |
 | `show_diff` | no | `true` shows the working tree's diff against HEAD. |
-| `default` | no | `continue` \| `abort`: the answer `whiphand run --yes` takes. Required on every gate inside a `stages` step for `--yes` runs. |
+| `default` | no | `continue` \| `abort`: the answer `whiphand run --yes` takes. `ask`: only a human answers, never `--yes` (no terminal: the run fails, resumable). Required on every gate inside a `stages` step for `--yes` runs. |
 | `output` | no | File the answer (and captured text) is written to. Required with `capture`. |
 | `inputs`, `verdict`, `enabled` | no | As above. Named inputs are shown to the human. |
 
@@ -504,8 +504,7 @@ steps:
         output: commit.log
 ```
 
-`accept` is the required gate after the `review` verdict; `default: abort` lets `--yes` runs
-start without waving stages through.
+`default: abort` lets `--yes` runs start without waving stages through.
 
 ### 4. Commands only
 

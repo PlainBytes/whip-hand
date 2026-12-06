@@ -1065,6 +1065,7 @@ gate inside a `stages` step that carries no explicit `default: continue` or
 `default: abort` — the ordinary default of taking `continue` would otherwise let an
 unattended run wave through every stage unread, the exact thing `stages` exists to prevent.
 A gate outside any `stages` step is unaffected; `--yes` has always been allowed to answer it.
+`default: ask` counts as explicit: `--yes` never answers such a gate (see *Human steps*).
 
 **Resuming.** A resumed run skips every stage already accepted and restarts the one that was
 left unfinished, resuming at whichever attempt was in progress. If that attempt was
@@ -1397,8 +1398,13 @@ frontend through `Frontend.runManual`:
 - the **CLI** renders it on stderr (so `--json` stdout stays pure NDJSON) and reads the
   answer from the tty. Without a tty it **fails, naming the step**: `whiphand run --yes` is the
   explicit opt-in to taking the step's `default` instead, and it says out loud when it did.
+  A gate with `default: ask` is the exception: `--yes` never answers it. On a tty it is asked
+  as usual; without one the run fails naming the step (resumable), so a human answers it on
+  resume.
 - the **desktop** opens a **review screen** over the run page and answers it with the
-  `resolveManual` RPC. A cancelled run tears down the parked question rather than leaving
+  `resolveManual` RPC. Its "Approve gates automatically" switch is the agent's `--yes`: it
+  takes each gate's default without parking, except a `default: ask` gate (the request
+  carries `alwaysAsk: true`), which parks and waits like any gate. A cancelled run tears down the parked question rather than leaving
   the job waiting on a human who will never come.
 
 A workflow containing manual steps run by a frontend that cannot ask fails at **validation

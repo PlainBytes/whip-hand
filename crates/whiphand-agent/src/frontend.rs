@@ -252,7 +252,8 @@ impl Frontend for AgentFrontend {
             if cancel.is_cancelled() {
                 return Err("run cancelled".into());
             }
-            if self.yes {
+            // `default: ask` is never auto-answered: it parks like any gate.
+            if self.yes && request.prop("alwaysAsk").as_bool() != Some(true) {
                 return Ok(auto_resolve(request));
             }
             let request_json = jsval::to_json(&JsValue::Obj(request.clone()));
@@ -965,6 +966,44 @@ mod tests {
         );
         assert_eq!(note(json!(["abort", "retry"])), None);
         assert_eq!(note(json!([])), None);
+    }
+
+    /// The desktop's auto-approve switch is `yes`: it does not answer a
+    /// `default: ask` gate, which waits for a client like any other.
+    #[test]
+    fn yes_parks_an_ask_gate_for_a_human() {
+        let dir = tempfile::tempdir().unwrap();
+        local(async {
+            let (agent, job, lines) = setup(dir.path());
+            let fe = AgentFrontend::new(agent, job.clone(), None, true);
+            let request = manual_request(json!({
+                "stepId": "verify", "kind": "approval", "defaultChoice": "continue",
+                "alwaysAsk": true, "choices": ["continue", "abort"],
+            }));
+            let job2 = job.clone();
+            tokio::task::spawn_local(async move {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                assert!(job2.pending_manual.borrow().is_some(), "the gate parks");
+                let answer = ManualResponse {
+                    choice: "abort".into(),
+                    ..ManualResponse::default()
+                };
+                assert!(crate::jobs::answer_manual(&job2, "verify", answer));
+            });
+            let response = fe
+                .run_manual(&request, CancellationToken::new())
+                .await
+                .unwrap();
+            assert_eq!(
+                response.choice, "abort",
+                "the human's answer, not the default"
+            );
+            assert_eq!(of(&lines, "manualRequest").len(), 1);
+            assert_eq!(
+                of(&lines, "manualResolved")[0],
+                json!({ "jobId": job.job_id, "stepId": "verify", "choice": "abort" })
+            );
+        });
     }
 
     #[test]

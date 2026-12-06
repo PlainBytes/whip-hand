@@ -216,6 +216,7 @@ fn manual(s: &ManualStep, kind: &str) -> JsObject {
         s.default.map(|d| match d {
             ManualDefault::Continue => "continue",
             ManualDefault::Abort => "abort",
+            ManualDefault::Ask => "ask",
         }),
     );
     opt(&mut o, "output", s.output.clone());

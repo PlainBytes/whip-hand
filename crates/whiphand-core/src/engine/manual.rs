@@ -173,6 +173,10 @@ pub async fn build_manual_request(
             _ => "continue",
         },
     );
+    // `default: ask`: a frontend must put it to a human; `--yes` does not answer it.
+    if step.default == Some(ManualDefault::Ask) {
+        request.set("alwaysAsk", true);
+    }
     if let Some(l) = ctx.the_loop() {
         request.set("loop", frame_js(&Frame::Loop(l.clone())));
     }
@@ -343,6 +347,47 @@ mod tests {
             .str_prop("path")
             .unwrap();
         assert_eq!(path, ".whiphand/runs/r1/plan.md");
+    }
+
+    /// `default: ask` keeps `continue` as what a human's empty answer takes,
+    /// and marks the question as one `--yes` must not answer; every other
+    /// default leaves the request as it was.
+    #[test]
+    fn an_ask_default_marks_the_request_and_others_do_not() {
+        let request = |default: Option<ManualDefault>| {
+            let step = ManualStep {
+                id: "verify".into(),
+                inputs: None,
+                verdict: None,
+                enabled: None,
+                title: "t".into(),
+                instructions: "i".into(),
+                capture: None,
+                show_diff: None,
+                default,
+                output: None,
+            };
+            futures_block(build_manual_request(
+                &step,
+                "approval",
+                &RunCtx::default(),
+                &ManualExtras::default(),
+            ))
+            .unwrap()
+            .0
+        };
+        let ask = request(Some(ManualDefault::Ask));
+        assert_eq!(ask.str_prop("defaultChoice"), Some("continue"));
+        assert_eq!(ask.prop("alwaysAsk").as_bool(), Some(true));
+        for (default, choice) in [
+            (None, "continue"),
+            (Some(ManualDefault::Continue), "continue"),
+            (Some(ManualDefault::Abort), "abort"),
+        ] {
+            let r = request(default);
+            assert_eq!(r.str_prop("defaultChoice"), Some(choice), "{default:?}");
+            assert!(r.prop("alwaysAsk").is_undefined(), "{default:?}");
+        }
     }
 
     fn futures_block<T>(f: impl std::future::Future<Output = T>) -> T {

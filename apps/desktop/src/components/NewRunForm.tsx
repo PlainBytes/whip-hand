@@ -745,7 +745,7 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
 
             <Field
               style={fit}
-              hint="Manual and approval steps take their default instead of waiting for you, like whiphand run --yes. Gates inside stages need an explicit default."
+              hint="Manual and approval steps take their default instead of waiting for you, like whiphand run --yes. Gates inside stages need an explicit default. Gates set to default: ask still wait for you."
             >
               <Switch
                 data-testid="auto-approve-switch"

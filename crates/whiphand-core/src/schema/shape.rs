@@ -251,6 +251,7 @@ fn manual(cx: &mut Ctx, m: &Record<Raw>) -> Option<ManualStep> {
             &[
                 ("continue", ManualDefault::Continue),
                 ("abort", ManualDefault::Abort),
+                ("ask", ManualDefault::Ask),
             ],
         )
     }));

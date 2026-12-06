@@ -378,6 +378,8 @@ what a loop's `until` watches, and what `on_findings` (below) reacts to outside 
 
 **Human steps.** `manual` and `approval` stop the run and ask — on a terminal `whiphand`
 prompts you; without one it fails naming the step, unless `--yes` takes the step's default.
+A gate with `default: ask` is never answered by `--yes` (or the desktop's auto-approve): it is
+asked on a terminal, and without one the run fails there, resumable.
 The desktop app gives the decision the whole page: `show_diff: true` shows the working tree
 side by side, and `capture: review` turns the screen into a place to leave per-file feedback
 that feeds back into the next loop iteration on `retry`.

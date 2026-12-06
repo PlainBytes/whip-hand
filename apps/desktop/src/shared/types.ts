@@ -157,8 +157,8 @@ export interface ManualStep extends StepCommon {
   instructions: string;              // templated
   capture?: 'note' | 'review';
   show_diff?: boolean;
-  /** What `whiphand run --yes` picks when there is no human to ask. */
-  default?: 'continue' | 'abort';
+  /** What `whiphand run --yes` picks when there is no human to ask; `ask` means it never picks: a human must answer. */
+  default?: 'continue' | 'abort' | 'ask';
 }
 
 /** A cycle: run `steps` until the `until` step passes, or the budget runs out. */
@@ -634,6 +634,8 @@ export interface ManualRequest {
   };
   /** What a non-interactive frontend should pick under `--yes`. */
   defaultChoice: 'continue' | 'abort';
+  /** Set by `default: ask`: `--yes` and auto-approve never answer it; a human must. */
+  alwaysAsk?: true;
   loop?: LoopFrame;
   /** Present when this step runs inside a `stages` body — which stage file, and where it sits among the others. */
   stage?: {

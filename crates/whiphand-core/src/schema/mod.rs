@@ -1265,3 +1265,73 @@ mod fallback_model_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod gate_default_tests {
+    use super::*;
+    use crate::types::{ManualDefault, Step};
+
+    fn doc(kind: &str, extra: &str) -> String {
+        format!(
+            "name: w\nsteps:\n  - id: g\n    kind: {kind}\n    title: t\n    instructions: i\n{extra}"
+        )
+    }
+
+    fn default_of(text: &str) -> Option<ManualDefault> {
+        match &parse_workflow(text).unwrap().steps[0] {
+            Step::Manual(m) | Step::Approval(m) => m.default,
+            _ => panic!("not a gate"),
+        }
+    }
+
+    #[test]
+    fn every_default_parses_on_both_gate_kinds() {
+        for kind in ["manual", "approval"] {
+            assert_eq!(default_of(&doc(kind, "")), None);
+            for (word, want) in [
+                ("continue", ManualDefault::Continue),
+                ("abort", ManualDefault::Abort),
+                ("ask", ManualDefault::Ask),
+            ] {
+                assert_eq!(
+                    default_of(&doc(kind, &format!("    default: {word}\n"))),
+                    Some(want),
+                    "{kind} {word}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_default_is_refused_naming_every_value() {
+        assert_eq!(
+            parse_workflow(&doc("approval", "    default: maybe\n"))
+                .unwrap_err()
+                .problems,
+            vec![r#"step 'g': default Invalid option: expected one of "continue"|"abort"|"ask""#]
+        );
+    }
+
+    #[test]
+    fn an_ask_default_round_trips_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for extra in ["    default: ask\n", "    default: abort\n", ""] {
+            let w = parse_workflow(&doc("approval", extra)).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
+    }
+
+    #[test]
+    fn ask_is_an_explicit_default_for_a_stage_gate_under_yes() {
+        let staged = |extra: &str| {
+            parse_workflow(&format!(
+                "name: w\nsteps:\n  - id: build\n    kind: stages\n    items: \"plans/*.md\"\n    steps:\n      - id: run\n        kind: command\n        run: \"true\"\n      - id: accept\n        kind: approval\n        title: t\n        instructions: i\n{extra}"
+            ))
+            .unwrap()
+        };
+        assert_eq!(unattended_problems(&staged("")).len(), 1);
+        assert!(unattended_problems(&staged("        default: ask\n")).is_empty());
+    }
+}

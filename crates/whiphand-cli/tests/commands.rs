@@ -392,6 +392,34 @@ fn a_gate_without_a_terminal_or_yes_fails_the_run() {
     assert!(out.stderr().contains("needs a human"), "{}", out.stderr());
 }
 
+#[test]
+fn yes_without_a_terminal_fails_at_an_ask_gate_and_the_run_resumes() {
+    let e = Env::new();
+    e.write(
+        ".whiphand/workflows/ask.yaml",
+        "name: ask\nsteps:\n  - id: prep\n    kind: command\n    run: \"true\"\n  - id: verify\n    kind: approval\n    title: Run these?\n    instructions: Look.\n    default: ask\n",
+    );
+    let out = e.run(&["run", "ask", "--yes"]);
+    assert_eq!(out.code(), 1, "{}", out.stderr());
+    assert!(
+        out.stderr()
+            .contains("approval step 'verify' needs a human answer ('default: ask'"),
+        "{}",
+        out.stderr()
+    );
+    assert!(!out.stderr().contains("auto-resolving"), "{}", out.stderr());
+    let run = e.only_run();
+    assert_eq!(manifest_of(&run)["status"], "failed");
+    // Resumable: the resume gets past `prep` back to the gate, which still wants a human.
+    let out = e.run(&["run", "--resume", &run_id(&run), "--yes"]);
+    assert_eq!(out.code(), 1, "{}", out.stderr());
+    assert!(
+        out.stderr().contains("'verify' needs a human answer"),
+        "{}",
+        out.stderr()
+    );
+}
+
 // ------------------------------------------------------------------ run: --json
 
 #[test]

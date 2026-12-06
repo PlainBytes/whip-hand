@@ -321,15 +321,16 @@ export function StepRail({ step, earlierStepIds, inStages, guardedByLoopId, onUp
             checked={step.show_diff ?? false}
             onChange={(_e, data) => patch({ show_diff: data.checked || undefined } as Partial<Step>)}
           />
-          <Field label="Default without a human">
+          <Field label="Default without a human" hint="ask: always wait for a human, even when gates are approved automatically.">
             <Dropdown
               value={step.default ?? 'continue'}
               selectedOptions={[step.default ?? 'continue']}
               onOptionSelect={(_e, data) =>
-                data.optionValue && patch({ default: data.optionValue as 'continue' | 'abort' } as Partial<Step>)}
+                data.optionValue && patch({ default: data.optionValue as 'continue' | 'abort' | 'ask' } as Partial<Step>)}
             >
               <Option value="continue">continue</Option>
               <Option value="abort">abort</Option>
+              <Option value="ask">ask</Option>
             </Dropdown>
           </Field>
         </>

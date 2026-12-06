@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### `default: ask` for gates
+
+- A `manual` or `approval` step accepts `default: ask`: a gate only a human answers.
+  `whiphand run --yes` on a terminal asks it as if `--yes` were not given; without a terminal
+  the run fails at it, naming the step, and stays resumable. The desktop's "Approve gates
+  automatically" switch does not answer it either: desktop and remote runs wait there like at
+  any gate. It counts as an explicit default for a gate inside a `stages` step, so `--yes`
+  accepts such a workflow. The editor's "Default without a human" offers it.
+- Gates with `default: continue`, `default: abort` or no default behave as before.
+
 ### `context:` for agent steps
 
 - Workflows accept a `context:` key, at the root as the default for every agent step and on

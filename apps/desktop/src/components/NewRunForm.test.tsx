@@ -212,7 +212,7 @@ describe('NewRunForm', () => {
     const autoApprove = await screen.findByRole('switch', { name: 'Approve gates automatically' });
     expect(autoApprove).toHaveAttribute('data-testid', 'auto-approve-switch');
     expect(autoApprove).not.toBeChecked();
-    expect(screen.getByText(/Manual and approval steps take their default instead of waiting for you, like whiphand run --yes\. Gates inside stages need an explicit default\./)).toBeInTheDocument();
+    expect(screen.getByText(/Manual and approval steps take their default instead of waiting for you, like whiphand run --yes\. Gates inside stages need an explicit default\. Gates set to default: ask still wait for you\./)).toBeInTheDocument();
     const switches = screen.getAllByRole('switch');
     const dryRunIndex = switches.indexOf(screen.getByRole('switch', { name: /dry run/i }));
     expect(switches[dryRunIndex + 1]).toBe(autoApprove);

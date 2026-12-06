@@ -159,6 +159,15 @@ impl Prompter {
         };
 
         if !self.is_tty {
+            // `default: ask`: nobody but a human answers it, `--yes` included.
+            if request.prop("alwaysAsk").as_bool() == Some(true) {
+                return Err(format!(
+                    "{} step '{}' needs a human answer ('default: ask', which --yes does not \
+                     answer) — resume the run on a terminal to answer it",
+                    s(request.prop("kind")),
+                    s(request.prop("stepId"))
+                ));
+            }
             if !self.yes {
                 return Err(format!(
                     "manual step '{}' needs a human — run it on a terminal, or pass --yes \
@@ -378,6 +387,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(review.note, None);
+    }
+
+    #[tokio::test]
+    async fn an_ask_gate_is_never_answered_by_yes() {
+        let ask = request(json!({ "alwaysAsk": true }));
+        let never = CancellationToken::new();
+        // Without a terminal it fails naming the step, with or without --yes.
+        for yes in [true, false] {
+            let (out, buf) = sink();
+            let p = Prompter::scripted(yes, false, vec![], out);
+            let err = p.run_manual(&ask, &never).await.unwrap_err();
+            assert!(
+                err.contains("approval step 'sign' needs a human answer")
+                    && err.contains("default: ask")
+                    && err.contains("resume"),
+                "{err}"
+            );
+            assert!(!buf.borrow().contains("auto-resolving"));
+        }
+        // On a terminal --yes asks it like any gate.
+        let (out, buf) = sink();
+        let p = Prompter::scripted(true, true, vec!["a"], out);
+        assert_eq!(p.run_manual(&ask, &never).await.unwrap(), choice("abort"));
+        assert!(buf.borrow().contains("[c]ontinue / [a]bort"));
     }
 
     #[tokio::test]

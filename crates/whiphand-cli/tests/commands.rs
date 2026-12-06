@@ -148,6 +148,65 @@ fn resume_with_attach_or_both_budgets_is_a_usage_error() {
 }
 
 #[test]
+fn budget_flags_are_parsed_and_refused_where_they_mean_nothing() {
+    let e = Env::new();
+    for bad in ["0", "-1", "lots", "inf"] {
+        let out = e.run(&["run", "cycle", &format!("--max-cost={bad}")]);
+        assert_ne!(out.code(), 0, "{bad}");
+        assert!(
+            out.stderr().contains("positive number"),
+            "{bad}: {}",
+            out.stderr()
+        );
+    }
+    let out = e.run(&["run", "cycle", "--extra-budget", "2"]);
+    assert_eq!(out.code(), 2);
+    assert!(out.stderr().contains("--extra-budget") && out.stderr().contains("--resume"));
+    let out = e.run(&["run", "--resume", RUN_ID, "--max-cost", "5"]);
+    assert_eq!(out.code(), 2);
+    assert!(out.stderr().contains("--extra-budget"), "{}", out.stderr());
+}
+
+/// A command-only workflow with a run budget whose one step fails until `ok` exists.
+fn budget_workflow(e: &Env) {
+    e.write(
+        ".whiphand/workflows/spend.yaml",
+        "name: spend\nbudget: { usd: 1 }\nsteps:\n  - id: c\n    kind: command\n    run: test -f \"$WHIPHAND_RUN_DIR/ok\" || { touch \"$WHIPHAND_RUN_DIR/ok\"; exit 1; }\n",
+    );
+}
+
+#[test]
+fn max_cost_overrides_the_workflow_budget_and_is_recorded() {
+    let e = Env::new();
+    budget_workflow(&e);
+    let out = e.run(&["run", "spend", "--max-cost", "2.5"]);
+    assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+    let run = e.only_run();
+    assert_eq!(manifest_of(&run)["budgetUsd"], serde_json::json!(2.5));
+    let snapshot = std::fs::read_to_string(run.join("workflow.yaml")).unwrap();
+    assert!(snapshot.contains("usd: 2.5"), "{snapshot}");
+}
+
+#[test]
+fn resume_with_extra_budget_raises_the_recorded_budget() {
+    let e = Env::new();
+    budget_workflow(&e);
+    let out = e.run(&["run", "spend"]);
+    assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+    let run = e.only_run();
+    assert_eq!(manifest_of(&run)["budgetUsd"], serde_json::json!(1));
+    let out = e.run(&["run", "--resume", &run_id(&run), "--extra-budget", "0.5"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert!(
+        out.stderr()
+            .contains("the run budget was $1; this resume allows $1.5"),
+        "{}",
+        out.stderr()
+    );
+    assert_eq!(manifest_of(&run)["budgetUsd"], serde_json::json!(1.5));
+}
+
+#[test]
 fn run_prints_workflow_warnings_to_stderr() {
     let e = Env::new();
     e.write(

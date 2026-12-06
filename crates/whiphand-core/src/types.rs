@@ -377,7 +377,18 @@ pub struct Workflow {
     /// The default context pack of every agent step.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<ContextSetting>,
+    /// What the whole run may spend; `whiphand run --max-cost` overrides it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub budget: Option<RunBudget>,
     pub steps: Vec<Step>,
+}
+
+/// `budget:` at the workflow root: the most a run may record spending, in USD, across
+/// every step and attempt (a resume's earlier attempts included). The engine checks it
+/// before each agent spawn.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct RunBudget {
+    pub usd: f64,
 }
 
 /// A `context:` key, at workflow level or on an agent step: what the engine packs into

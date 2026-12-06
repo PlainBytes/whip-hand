@@ -305,6 +305,11 @@ pub fn workflow_to_js(w: &Workflow) -> JsValue {
     if let Some(c) = &w.context {
         o.set("context", context_to_js(c));
     }
+    if let Some(b) = &w.budget {
+        let mut budget = JsObject::new();
+        budget.set("usd", b.usd);
+        o.set("budget", budget);
+    }
     o.set(
         "steps",
         JsValue::Arr(w.steps.iter().map(step_to_js).collect()),

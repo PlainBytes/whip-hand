@@ -15,7 +15,7 @@ use crate::node_path;
 use crate::process::git::{GitResult, diff_snapshots, snapshot_tree};
 use crate::schema::parse_workflow;
 use crate::steps::flatten_steps;
-use crate::store::journal::NESTED_LOOP_TRACKING_VERSION;
+use crate::store::journal::{NESTED_LOOP_TRACKING_VERSION, row_cost_usd};
 use crate::store::markers::WORKFLOW_SNAPSHOT_NAME;
 use crate::store::runs::{get_run, is_safe_run_id};
 use crate::template::{Frame, LoopFrame, Stage, StageFrame};
@@ -66,6 +66,113 @@ pub struct ResumePlan {
     /// directory on purpose. A dry run never creates its worktree, and a run with no started
     /// step may have failed while creating one, so neither counts.
     pub ran_in_place: bool,
+}
+
+/// `run:error`'s `reason` when the run stopped because its run budget (`budget:`,
+/// `--max-cost`) had nothing left before a spawn.
+pub const BUDGET_EXHAUSTED: &str = "budget-exhausted";
+/// `run:error`'s `reason` when a step failed on its own `max_budget_usd`.
+pub const STEP_BUDGET: &str = "step-budget";
+/// `run:error`'s `reason` when the run budget and the blamed step's `max_budget_usd`
+/// ran out together (claude stopped at a cap both remainders tied on, or a step went
+/// over its own budget as the run's was used up).
+pub const RUN_AND_STEP_BUDGET: &str = "run-and-step-budget";
+
+/// Whether a budget's remainder is gone, as the engine judges it before a spawn.
+fn nothing_left(left: f64) -> bool {
+    crate::adapters::claude::budget_text(left)
+        .parse::<f64>()
+        .unwrap_or(0.0)
+        <= 0.0
+}
+
+/// A dollar amount in a resume warning: to the hundredth of a cent, trailing zeros off.
+fn usd(amount: f64) -> String {
+    format!(
+        "${}",
+        crate::js::number_to_string((amount * 10_000.0).round() / 10_000.0)
+    )
+}
+
+impl ResumePlan {
+    /// `--extra-budget <usd>` (`extraBudget` on the desktop's `resumeRun`): raises every
+    /// budget that is exhausted at the stop by `usd`, whatever the stop was labelled:
+    ///
+    /// - the run budget (`budgetUsd`), when the run has one and its recorded cost (every
+    ///   row's `row_cost_usd`) leaves nothing of it;
+    /// - the allowance of the step the run stopped at (`error.stepId`), when it has
+    ///   `max_budget_usd` and its row's cost leaves nothing of `max_budget_usd +
+    ///   extraBudgetUsd`: `extraBudgetUsd` on its failed row grows, and the engine adds it
+    ///   to `max_budget_usd` for that execution.
+    ///
+    /// When neither is exhausted (the run stopped for another reason), the run budget is
+    /// raised if there is one, since that is what was asked for; with no budget at all it
+    /// warns that it did nothing, as `--extra-iterations` does. Both values live in the
+    /// manifest the resume reopens, so they persist and a later grant adds to them.
+    pub fn grant_extra_budget(&mut self, usd_more: f64) {
+        let run_budget = self.manifest.num_prop("budgetUsd");
+        let run_spent: f64 = self
+            .manifest
+            .prop("steps")
+            .as_arr()
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(JsValue::as_obj)
+            .map(row_cost_usd)
+            .sum();
+        let run_exhausted = run_budget.is_some_and(|b| nothing_left(b - run_spent));
+        let step_id = self
+            .manifest
+            .prop("error")
+            .get("stepId")
+            .as_str()
+            .map(str::to_string);
+        let step_max = step_id.as_deref().and_then(|id| {
+            flatten_steps(&self.workflow.steps)
+                .into_iter()
+                .find_map(|f| match f.step {
+                    Step::Agent(a) if a.id == id => a.max_budget_usd,
+                    _ => None,
+                })
+        });
+        let mut raised_step = false;
+        if let (Some(step_id), Some(max)) = (&step_id, step_max)
+            && let Some(steps) = self.manifest.get_mut("steps").and_then(JsValue::as_arr_mut)
+        {
+            let ids = |r: &JsValue| r.get("id").as_str() == Some(step_id.as_str());
+            let at = steps
+                .iter()
+                .rposition(|r| ids(r) && r.get("status").as_str() == Some("failed"))
+                .or_else(|| steps.iter().rposition(ids));
+            if let Some(row) = at.and_then(|i| steps[i].as_obj_mut()) {
+                let extra = row.prop("extraBudgetUsd").as_f64().unwrap_or(0.0);
+                if nothing_left(max + extra - row_cost_usd(row)) {
+                    row.set("extraBudgetUsd", extra + usd_more);
+                    self.warnings.push(format!(
+                        "step '{step_id}' used up its max_budget_usd; this resume allows it {} more",
+                        usd(extra + usd_more)
+                    ));
+                    raised_step = true;
+                }
+            }
+        }
+        let raise_run = run_exhausted || (!raised_step && run_budget.is_some());
+        if raise_run && let Some(budget) = run_budget {
+            let raised = budget + usd_more;
+            self.manifest.set("budgetUsd", raised);
+            self.warnings.push(format!(
+                "the run budget was {}; this resume allows {}",
+                usd(budget),
+                usd(raised)
+            ));
+        }
+        if !raise_run && !raised_step {
+            self.warnings.push(
+                "this run has no run budget and no step used up its max_budget_usd, so the extra budget had no effect"
+                    .into(),
+            );
+        }
+    }
 }
 
 /// A run's row, read the way resume.ts reads its fields.

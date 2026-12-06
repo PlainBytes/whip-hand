@@ -35,8 +35,9 @@ fn effort_args(step: &AgentStep) -> Vec<String> {
     flag_args("--effort", step.effort.map(|e| e.as_str()))
 }
 
-/// `--max-budget-usd <left>` for a step with `max_budget_usd`: what the engine left it
-/// (`ctx.budgets`), never the whole budget again. Nothing otherwise.
+/// `--max-budget-usd <left>` for a step with `max_budget_usd` or in a run with a budget:
+/// what the engine left it (`ctx.budgets`, the smaller remainder), never the whole budget
+/// again. Nothing otherwise.
 fn budget_args(step: &AgentStep, ctx: &RunCtx) -> Vec<String> {
     let left = ctx.budgets.get(&step.id).map(|usd| budget_text(*usd));
     flag_args("--max-budget-usd", left.as_deref())

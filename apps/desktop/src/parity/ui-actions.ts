@@ -55,6 +55,11 @@ export const uiActions: Record<string, Record<string, string>> = {
     // The same button's menu, "Resume with more iterations…" — opens a dialog
     // whose Input drives resumeRun's `extraIterations`.
     '--extra-iterations': 'run-detail:resumeExtraIterationsInput',
+    // NewRunForm's "Max cost (USD)" Field/Input, driving startRun's `maxCost`.
+    '--max-cost': 'new-run-form:maxCostInput',
+    // "Resume with more budget…" (and Resume itself, for a run a budget
+    // stopped) — opens a dialog whose Input drives resumeRun's `extraBudget`.
+    '--extra-budget': 'run-detail:resumeExtraBudgetInput',
   },
   // `whiphand validate` checks a file from a script or an authoring agent.
   // The workflow editor runs the same checks live (validateWorkflow) as the

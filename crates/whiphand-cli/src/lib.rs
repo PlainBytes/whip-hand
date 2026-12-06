@@ -58,6 +58,8 @@ async fn dispatch(matches: ArgMatches) -> CmdResult {
                 name: string(m, "name"),
                 max_iterations: m.get_one::<u64>("max-iterations").copied(),
                 extra_iterations: m.get_one::<u64>("extra-iterations").copied(),
+                max_cost: m.get_one::<f64>("max-cost").copied(),
+                extra_budget: m.get_one::<f64>("extra-budget").copied(),
                 worktree: flag(m, "worktree"),
                 no_worktree: flag(m, "no-worktree"),
                 in_worktree: string(m, "in-worktree"),

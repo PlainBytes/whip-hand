@@ -207,6 +207,8 @@ export interface Workflow {
   plugins?: PluginSettings;
   /** The default context pack of every agent step. */
   context?: ContextSetting;
+  /** What a run may record spending, in USD, before it stops (resumable); `--max-cost` overrides it. */
+  budget?: { usd: number };
   steps: Step[];
 }
 

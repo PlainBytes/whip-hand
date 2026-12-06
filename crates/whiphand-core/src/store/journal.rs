@@ -770,7 +770,7 @@ impl Inner {
                 self.manifest.set("manualPending", undef);
                 self.manifest.set(
                     "error",
-                    obj! { "stepId" => p("stepId"), "message" => p("message") },
+                    obj! { "stepId" => p("stepId"), "message" => p("message"), "reason" => p("reason") },
                 );
                 self.finalize_running_steps(&now, event.prop("stepId"));
             }
@@ -1058,6 +1058,36 @@ impl RunJournal {
         inner
             .find_step(step_id)
             .map_or(0.0, |i| row_cost_usd(inner.row(i)))
+    }
+
+    /// What a resume granted this step's execution above its `max_budget_usd`
+    /// (`extraBudgetUsd` on its row, see `ResumePlan::grant_extra_budget`); 0 without.
+    pub fn execution_extra_budget_usd(&self, step_id: &str) -> f64 {
+        let inner = self.lock();
+        inner.find_step(step_id).map_or(0.0, |i| {
+            inner.row(i).prop("extraBudgetUsd").as_f64().unwrap_or(0.0)
+        })
+    }
+
+    /// What the whole run has recorded spending, in USD: `row_cost_usd` summed over every
+    /// row, so every step, loop round, stage and attempt (a resume's earlier ones
+    /// included). The figure the run total on screen shows.
+    pub fn run_cost_usd(&self) -> f64 {
+        let inner = self.lock();
+        inner
+            .steps()
+            .iter()
+            .filter_map(JsValue::as_obj)
+            .map(row_cost_usd)
+            .sum()
+    }
+
+    /// Records the run budget (`budgetUsd`) a new run starts with: the workflow's
+    /// `budget.usd`, or `--max-cost`. A resume keeps it, raised by `--extra-budget`.
+    pub fn note_budget(&self, usd: f64) {
+        let mut inner = self.lock();
+        inner.manifest.set("budgetUsd", usd);
+        inner.persist();
     }
 
     /// The manifest as it stands, resolved paths and all.

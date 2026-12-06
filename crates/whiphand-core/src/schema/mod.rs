@@ -97,7 +97,7 @@ fn check_misplaced_fields(raw: &Raw, problems: &mut Vec<String>) {
     }
 }
 
-const ROOT_KEYS: [&str; 9] = [
+const ROOT_KEYS: [&str; 10] = [
     "name",
     "description",
     "inputs",
@@ -106,6 +106,7 @@ const ROOT_KEYS: [&str; 9] = [
     "mcp",
     "plugins",
     "context",
+    "budget",
     "steps",
 ];
 
@@ -1124,6 +1125,60 @@ mod limits_tests {
             ("headless", ""),
         ] {
             let w = parse_workflow(&doc(mode, extra)).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    use crate::types::RunBudget;
+
+    const STEP: &str = "steps:\n  - { id: a, runner: claude, mode: headless, writes: false, prompt: p, output: o }\n";
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    #[test]
+    fn a_run_budget_parses_and_is_absent_by_default() {
+        let w = parse_workflow(&format!("name: w\n{STEP}")).unwrap();
+        assert_eq!(w.budget, None);
+        let w = parse_workflow(&format!("name: w\nbudget: {{ usd: 2.5 }}\n{STEP}")).unwrap();
+        assert_eq!(w.budget, Some(RunBudget { usd: 2.5 }));
+    }
+
+    #[test]
+    fn a_bad_run_budget_is_refused() {
+        for (budget, want) in [
+            ("{ usd: 0 }", "workflow: budget.usd must be greater than 0"),
+            ("{ usd: -1 }", "workflow: budget.usd must be greater than 0"),
+            (
+                "{ usd: 1, cap: 2 }",
+                "workflow: budget has unknown key 'cap' (allowed: usd)",
+            ),
+        ] {
+            assert_eq!(
+                problems(&format!("name: w\nbudget: {budget}\n{STEP}")),
+                vec![want],
+                "{budget}"
+            );
+        }
+        for budget in ["{}", "3", "{ usd: lots }"] {
+            let found = problems(&format!("name: w\nbudget: {budget}\n{STEP}"));
+            assert_eq!(found.len(), 1, "{budget}: {found:?}");
+            assert!(found[0].starts_with("workflow: budget"), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_run_budget_round_trips_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for extra in ["budget: { usd: 0.75 }\n", ""] {
+            let w = parse_workflow(&format!("name: w\n{extra}{STEP}")).unwrap();
             let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
             assert_eq!(again, w, "{extra}");
         }

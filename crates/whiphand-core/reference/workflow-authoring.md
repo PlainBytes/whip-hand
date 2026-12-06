@@ -12,12 +12,13 @@ Every `yaml` block below is a complete, valid workflow unless its first line is 
 |---|---|---|
 | `name` | yes | Non-blank string, shown in run lists. |
 | `description` | no | One line of text. |
-| `inputs` | no | Map of input name → input spec (below). |
+| `inputs` | no | Input name → input spec (below). |
 | `on_findings` | no | `report` \| `loop` \| `interactive`. Overrides the workspace setting (default `report`) for a `verdict: true` step that is **not** inside a loop. |
 | `worktree` | no | `true`, `false`, or `{ base, branch, sync }` (below). |
 | `mcp` | no | Workflow-default MCP policy, plus server definitions (below). |
 | `plugins` | no | Workflow-default plugin policy (below). |
 | `context` | no | Workflow-default context pack of agent steps (below). |
+| `budget` | no | `usd` (positive number): a run whose recorded cost (all steps, all attempts) reaches it stops before the next agent spawn (failed, resumable). `--max-cost` overrides; `--resume --extra-budget` raises. |
 | `steps` | yes | Non-empty list of steps. |
 
 No other key is allowed at the root: `enabled:` or any step field there fails with
@@ -91,12 +92,12 @@ Runs an LLM CLI.
 | `model` | no | Runner-specific model name (`opus`, `sonnet`, `haiku` for claude). Absent = runner default. |
 | `mode` | yes | `interactive`: a live session with the human; when it ends, a short headless "harvest" spawn writes the artifact. `headless`: runs alone, no human. |
 | `writes` | yes | `false`: file-edit tools are denied except for the step's own artifact, and any change to the working tree fails the step. `true`: may edit the tree. |
-| `prompt` | yes | The task. Templated (`{{ inputs.* }}`, `{{ run.* }}`, `{{ loop.* }}`, `{{ stage.* }}`). The engine appends the input artifact paths, the artifact path to write, and (for `verdict: true`) the verdict format; do not restate them. |
+| `prompt` | yes | The task. Templated (`{{ inputs.* }}`, `{{ run.* }}`, `{{ loop.* }}`, `{{ stage.* }}`). The engine appends input paths, the artifact path and (for `verdict: true`) the verdict format; do not restate them. |
 | `output` | yes | Artifact file the agent writes. |
 | `allow_paths` | no | Globs (templated) a `writes: true` step may change; any other changed path fails the step. Paths with a `.whiphand` segment never count as changes. |
 | `allow_commits` | no | `true` lets the agent move HEAD (commit). Default: an agent that commits fails the step. |
 | `effort` | no | `low` \| `medium` \| `high` \| `xhigh` \| `max`, passed to the runner's reasoning-effort flag. |
-| `harvest_timeout_ms` | no | Positive integer; how long an interactive step's harvest spawn may take. Default 300000. |
+| `harvest_timeout_ms` | no | Positive integer; an interactive step's harvest time limit. Default 300000. |
 | `timeout_ms` | no | Headless only, as on command steps: the runner is killed and the step fails. |
 | `max_budget_usd` | no | USD cap over every attempt (retries, resumes). Claude headless and harvests stop at what is left; opencode is checked after it; copilot (no USD cost) is not. |
 | `mcp` | no | `{ allow: [...] }` or `{ deny: [...] }`; replaces the workflow `mcp` policy for this step. No `servers` here. |
@@ -251,8 +252,8 @@ earlier `writes: true` step, `interactive` opens a live session. Prefer an expli
 
 The top of the run folder holds Whiphand's own files: `workflow.yaml` (the run's copy of
 its workflow, which resume executes), `run.json`, `events.ndjson` and `run.log`. Steps must
-not write those names there; overwriting one corrupts the run or changes what a resumed run
-does. Give drafts and scratch files another name or a subfolder (`draft.yaml`, `plans/`).
+not overwrite those names (it corrupts the run or changes what a resume does); give drafts
+another name or a subfolder (`draft.yaml`, `plans/`).
 
 Templated fields: agent `prompt`, `allow_paths`; command `run` (as shell variables), `cwd`,
 `env` values; manual/approval `title`, `instructions`; stages `items`; `worktree.base`,
@@ -531,9 +532,7 @@ steps:
     run: tail -n 5 "$WHIPHAND_ARTIFACT_TODOS" "$WHIPHAND_ARTIFACT_TESTS"
 ```
 
-Without `verdict: true`, an exit outside `expect_exit` fails the run there. With
-`verdict: true` outside a loop, a FAIL is handled by `on_findings` (default `report`: the run
-ends, failed).
+An exit outside `expect_exit` fails the run there (with `verdict: true`, see "Verdicts").
 
 ## How to check your work
 

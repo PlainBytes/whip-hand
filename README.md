@@ -73,6 +73,8 @@ whiphand run examples/cycle.yaml --dry-run --input feature=demo              # p
 whiphand run examples/feature.yaml --input feature="oauth support"           # the real thing
 whiphand run examples/cycle.yaml --input feature=x --max-iterations 5 --yes  # override the loop budget; don't ask
 whiphand run --resume 20260907-141233-a3f1 --extra-iterations 2              # continue a stopped run; grant 2 more iterations to any exhausted loop
+whiphand run examples/cycle.yaml --input feature=x --max-cost 5              # stop before an agent spawn once the run has recorded $5
+whiphand run --resume 20260907-141233-a3f1 --extra-budget 2                  # continue a run a budget stopped, with $2 more
 whiphand run iterate --input feature="oauth support" --name "OAuth support"  # label the run
 whiphand run iterate --input feature="fix login" --attach ./bug.png --attach ./server.log  # hand files to the plan step
 whiphand rename-run 20260907-141233-a3f1 "Something better"                  # relabel it later ('' clears)

@@ -2452,6 +2452,87 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect((req.params as { freshSession?: boolean }).freshSession).toBeUndefined();
   });
 
+  it('offers to add budget when a budget stopped the run, and sends extraBudget', async () => {
+    const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-budget');
+    await respondGetRun(transport, {
+      runId: 'r-budget', runDir: '/ws/.whiphand/runs/r-budget', status: 'failed',
+      workflow: 'cycle', inputs: {}, artifacts: [], budgetUsd: 1,
+      steps: [{ id: 'execute', status: 'failed' }],
+      error: { stepId: 'execute', message: 'run budget exhausted: $1.1 recorded of its $1 budget', reason: 'budget-exhausted' },
+    });
+
+    // Resume itself opens the offer: as it is, the run would stop again at once.
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/budget ran out/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Added to the run budget \(\$1\.00 so far\), like/)).toBeInTheDocument();
+    const input = within(dialog).getByTestId('resume-extra-budget-input');
+    fireEvent.change(input, { target: { value: 'nope' } });
+    expect(await within(dialog).findByText(/positive amount/i)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: '0.75' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Resume', hidden: true }));
+
+    const req = await waitFor(() => {
+      const i = transport.sent.findIndex(l => (JSON.parse(l) as { method?: string }).method === 'resumeRun');
+      if (i === -1) throw new Error('resumeRun not sent yet');
+      return transport.sentRequest(i);
+    });
+    expect(req.params).toMatchObject({ workdir: '/ws', runId: 'r-budget', extraBudget: 0.75 });
+  });
+
+  it('words the budget offer for a step that stopped at its own budget', async () => {
+    const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-step');
+    await respondGetRun(transport, {
+      runId: 'r-step', runDir: '/ws/.whiphand/runs/r-step', status: 'failed',
+      workflow: 'cycle', inputs: {}, artifacts: [],
+      steps: [{ id: 'execute', status: 'failed' }],
+      error: { stepId: 'execute', message: "step 'execute' stopped at its max_budget_usd", reason: 'step-budget' },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/^Added to the budget of step 'execute', which ran out of its own limit, like/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/run budget/)).toBeNull();
+  });
+
+  it('names both budgets when the run and the step ran out together', async () => {
+    const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-both');
+    await respondGetRun(transport, {
+      runId: 'r-both', runDir: '/ws/.whiphand/runs/r-both', status: 'failed',
+      workflow: 'cycle', inputs: {}, artifacts: [], budgetUsd: 1,
+      steps: [{ id: 'execute', status: 'failed' }],
+      error: { stepId: 'execute', message: "run budget and step 'execute''s max_budget_usd exhausted", reason: 'run-and-step-budget' },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(
+      /^Added to the run budget \(\$1\.00 so far\) and the budget of step 'execute', which ran out of its own limit, like/,
+    )).toBeInTheDocument();
+  });
+
+  it('resumes a run without a budget stop directly, with no budget offer', async () => {
+    const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-plain');
+    await respondGetRun(transport, {
+      runId: 'r-plain', runDir: '/ws/.whiphand/runs/r-plain', status: 'failed',
+      workflow: 'cycle', inputs: {}, artifacts: [], steps: [{ id: 'plan', status: 'failed' }],
+      error: { stepId: 'plan', message: "step 'plan' exited with code 1" },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More resume options' }));
+    await screen.findByRole('menuitem', { name: /fresh session/i });
+    expect(screen.queryByRole('menuitem', { name: /more budget/i })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    const req = await waitFor(() => {
+      const i = transport.sent.findIndex(l => (JSON.parse(l) as { method?: string }).method === 'resumeRun');
+      if (i === -1) throw new Error('resumeRun not sent yet');
+      return transport.sentRequest(i);
+    });
+    expect(req.params as object).not.toHaveProperty('extraBudget');
+  });
+
   it('follows the job the resume starts rather than the attempt that failed', async () => {
     const { transport, onResumed } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-follow');
     await respondGetRun(transport, {

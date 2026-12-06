@@ -110,6 +110,18 @@
           "required": true,
           "hasDefault": false,
           "long": "--extra-iterations"
+        },
+        {
+          "flags": "--max-cost <usd>",
+          "required": true,
+          "hasDefault": false,
+          "long": "--max-cost"
+        },
+        {
+          "flags": "--extra-budget <usd>",
+          "required": true,
+          "hasDefault": false,
+          "long": "--extra-budget"
         }
       ]
     },

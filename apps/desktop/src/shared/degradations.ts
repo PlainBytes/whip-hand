@@ -46,6 +46,8 @@ export const DEGRADATION_IDS = [
   'tools',
   /** An agent step's `max_budget_usd` is not capped by its runner: checked after the step, or (no USD cost) not at all. */
   'budget',
+  /** A run with a budget spawned something with no USD cost (copilot, an interactive session); it counts $0. Reported once per run. */
+  'run-budget',
 ] as const;
 
 export type DegradationId = (typeof DEGRADATION_IDS)[number];
@@ -70,6 +72,7 @@ export const DEGRADATION_LABELS: Record<DegradationId, string> = {
   'context-pack': 'Context pack without the diff',
   tools: 'Built-in tool allowlist not enforced for this runner',
   budget: 'Step budget not enforced by this runner',
+  'run-budget': 'Run budget counts some spawns as $0',
 };
 
 export function isDegradationId(value: string): value is DegradationId {

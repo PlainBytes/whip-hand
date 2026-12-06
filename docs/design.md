@@ -1271,6 +1271,76 @@ Both limits fail the step the ordinary way, so the run is resumable from it. A r
 step still counts what its earlier attempts spent: if they used the whole budget, it fails
 again before spawning.
 
+## Run budget (`budget:`, `--max-cost`, `--extra-budget`)
+
+`budget: { usd: <n> }` at the workflow root caps what a whole run may record spending;
+`whiphand run --max-cost <usd>` (the desktop's New Run "Max cost (USD)") replaces it for one
+run by setting the workflow's `budget` before the run starts, so the run's `workflow.yaml`
+snapshot holds the value it ran with. The engine records that value in the manifest as
+`budgetUsd` when the run starts; a resume reads it from there, never from the workflow file. A
+workflow without `budget:` and a run without `--max-cost` have no `budgetUsd`, check nothing
+and emit nothing extra.
+
+- **What counts.** The run's recorded cost is `row_cost_usd` summed over every manifest row
+  (`RunJournal::run_cost_usd`): every step, loop round and stage, every attempt, a resume's
+  earlier attempts included (`earlierCostUsd`). It is the figure the run total on screen shows.
+- **Before every agent spawn** (headless, interactive session, harvest, a dry run's, and the
+  `on_findings: interactive` triage session) `price_spawn` compares it with the budget. With
+  nothing left (under a hundredth of a cent) the run stops instead of spawning: a `run:error`
+  with `reason: "budget-exhausted"`, blaming the step about to spawn, and `run:done` with
+  `ok: false`. The run is `failed`, as an exhausted loop's is, and resumable; no new run
+  status was added, so the CLI, TUI and desktop treat it as any failed run, while the
+  manifest's `error.reason` tells a budget stop apart (the desktop uses it, below). A step that
+  fails on its own `max_budget_usd` records `reason: "step-budget"` the same way, and a stop
+  where both ran out at once records `reason: "run-and-step-budget"`, its message naming both
+  ("run budget and step 'x''s max_budget_usd exhausted: …").
+- **Claude** gets the run's remainder as `--max-budget-usd`, or the smaller of it and the
+  step's own remainder when the step has `max_budget_usd` (`ctx.budgets`), so one spawn
+  cannot overshoot the run budget by more than claude's own check allows. Other runners take
+  no cap; their spend is counted before the next spawn. In a claude workflow the budget is
+  therefore usually reached by claude stopping itself (`error_max_budget_usd`), not by the
+  check before a spawn. The engine remembers which remainder was the cap it passed
+  (`run_capped`, the run's on a tie or without a step budget), and `over_budget` after the
+  spawn stops the run as `budget-exhausted` when that cap was the run's, or when the run
+  budget is used up now; as `run-and-step-budget` when the step's own budget is used up as
+  well (a tie, or an opencode step going over its budget as the run's runs out); only a stop
+  at the step's own remainder alone, or a recorded cost over `max_budget_usd` with run budget
+  left, is `step-budget`. The label is for people; a resume does not rely on it (below). A spawn that succeeds and merely brings the run to its
+  budget is kept: the next spawn's check stops the run. Every budget failure message ends
+  with the `--extra-budget` resume hint.
+- **Unknown cost.** A copilot spawn (premium requests, not USD) and an interactive session
+  (its cost is not recorded; a claude harvest's is) count $0. The first such spawn of a run
+  with a budget gets one run-level `run:degraded` with capability `run-budget`, never more
+  than once per run, and only for a spawn that passed its price check, so a run stopped
+  before spawning reports nothing.
+- **`--resume --extra-budget <usd>`** (`resumeRun`'s `extraBudget`;
+  `ResumePlan::grant_extra_budget`) raises, by that amount, every budget that is exhausted at
+  the stop, whatever the stop's label: the recorded `budgetUsd` when the run's recorded cost
+  leaves nothing of it, and the allowance of the step the run stopped at (`error.stepId`) when
+  it has `max_budget_usd` and its row's cost leaves nothing of `max_budget_usd +
+  extraBudgetUsd` — that failed row's `extraBudgetUsd` grows, and the engine counts the
+  execution's budget as `max_budget_usd + extraBudgetUsd`. (Resume runs the workflow
+  snapshot, so without this such a step could never be resumed past.) So one grant continues
+  a run whose two budgets ran out together, and a step-only or run-only stop raises only its
+  own limit. When neither is exhausted (the run stopped for another reason), the run budget is
+  raised if there is one, since that is what was asked for. Both live in the manifest the resume reopens, so they
+  persist and a later grant adds to them; a later loop round or stage, which has a row of its
+  own, starts from the plain `max_budget_usd`. The `workflow.yaml` snapshot keeps the
+  `budget.usd` the run started with: after a grant, `run.json`'s `budgetUsd` is the
+  authoritative figure. With no budget to raise, the grant only warns that it had no effect,
+  as `--extra-iterations` does.
+  `--extra-budget` without `--resume`, and `--max-cost` with it, are usage errors. A budget
+  stop resumed without extra budget stops again before its first spawn.
+- **On screen.** The run total, stage rollups and step pills sum each row's cost through the
+  same `row_cost_usd` (`sum_rows` in `run_tree.rs`; the desktop's `spend.ts` uses the same
+  formula), so the total shown is the figure the budget checks.
+- **Desktop.** For a run whose `error.reason` is a budget stop, Resume opens "Resume with
+  more budget" (an amount, sent as `extraBudget`) instead of resuming as is; the menu offers
+  the same for any run with a budget. The TUI has no budget field or extra-budget resume yet.
+- **Not counted:** the auto-naming spawn. It is opt-in (`runs.auto_name`), runs once per run
+  before the first step, and records no cost on any row, so there is nothing to check it
+  against.
+
 ## Disabling a step
 
 `enabled: false` parks a step without deleting it or its prompt. Absent means enabled —

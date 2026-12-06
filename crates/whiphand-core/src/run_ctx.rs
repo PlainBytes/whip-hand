@@ -41,8 +41,9 @@ pub struct RunCtx {
     /// execution, set just before it starts and cleared once it ends. Absent means the
     /// step's prompt lists its inputs as paths, as without `context:`.
     pub context_packs: Record<String>,
-    /// step id → what the step's next spawn may spend, in USD: its `max_budget_usd` less
-    /// what its execution has recorded. Set just before a spawn of a step with a budget.
+    /// step id → what the step's next spawn may spend, in USD: the smaller of what is
+    /// left of its `max_budget_usd` and of the run budget. Set just before a spawn of a
+    /// step with either.
     pub budgets: Record<f64>,
     /// Resolved workflow inputs.
     pub inputs: Record<String>,

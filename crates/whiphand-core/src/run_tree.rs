@@ -146,6 +146,16 @@ fn loop_refs(v: &Value) -> Option<Vec<LoopRef>> {
 }
 
 impl StepRow {
+    /// The row's cost fields as the manifest holds them, for `row_cost_usd`.
+    fn cost_record(&self) -> JsObject {
+        let progress = self
+            .progress
+            .as_ref()
+            .and_then(|p| p.cost_usd)
+            .map(|c| crate::obj! { "costUsd" => c });
+        crate::obj! { "earlierCostUsd" => self.earlier_cost_usd, "progress" => progress }
+    }
+
     /// Reads a manifest row leniently: a field of an unexpected type is
     /// treated as absent, never as a reason to drop the row. `None` only for
     /// a row with no id.
@@ -709,12 +719,20 @@ pub fn leaf_usage(leaf: &LeafNode) -> JsObject {
 fn sum_rows(rows: &[StepRow]) -> JsObject {
     rows.iter().fold(JsObject::new(), |acc, row| {
         let mut acc = match &row.progress {
-            Some(p) => sum_usage(&acc, &p.usage()),
+            Some(p) => {
+                let mut usage = p.usage();
+                usage.remove("costUsd");
+                sum_usage(&acc, &usage)
+            }
             None => acc,
         };
-        // Earlier attempts' cost counts, as a step's budget counts it.
-        if let Some(earlier) = row.earlier_cost_usd {
-            acc = sum_usage(&acc, &crate::obj! { "costUsd" => earlier });
+        // The row's cost is what the budgets count: `row_cost_usd`, earlier attempts
+        // included. A row that reported no cost at all adds none (no "$0.00").
+        let reported = row.earlier_cost_usd.is_some()
+            || row.progress.as_ref().is_some_and(|p| p.cost_usd.is_some());
+        if reported {
+            let cost = crate::store::journal::row_cost_usd(&row.cost_record());
+            acc = sum_usage(&acc, &crate::obj! { "costUsd" => cost });
         }
         acc
     })

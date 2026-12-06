@@ -707,6 +707,7 @@ pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
         v,
         context_setting
     ));
+    let budget = field!(cx, m, "budget", |cx, v| zod::optional(cx, v, run_budget));
     let steps = field!(cx, m, "steps", |cx, v| zod::array(cx, v, true, step));
     Some(Workflow {
         name: name?,
@@ -717,6 +718,18 @@ pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
         mcp: mcp?,
         plugins: plugins?,
         context: context?,
+        budget: budget?,
         steps: steps?,
     })
+}
+
+/// `budget:` — `{ usd: <positive number> }`.
+fn run_budget(cx: &mut Ctx, v: Option<&Raw>) -> Option<RunBudget> {
+    let m = zod::object(cx, v)?;
+    let keys_ok = only_keys(cx, m, &["usd"]);
+    let usd = field!(cx, m, "usd", |cx, v| zod::number(cx, v, Bound::Positive));
+    if !keys_ok {
+        return None;
+    }
+    Some(RunBudget { usd: usd? })
 }

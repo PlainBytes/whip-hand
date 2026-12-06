@@ -111,6 +111,8 @@ mod tests {
             "mcp",
             "plugins",
             "context",
+            "budget",
+            "usd",
             "steps",
             // workflow inputs
             "required",

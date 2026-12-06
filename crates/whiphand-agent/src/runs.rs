@@ -29,6 +29,8 @@ pub struct StartParams {
     pub inputs: Record<String>,
     pub dry_run: bool,
     pub max_iterations: Option<u64>,
+    /// `--max-cost`: replaces the workflow's `budget:` for this run.
+    pub max_cost: Option<f64>,
     pub name: Option<String>,
     pub attachments: Vec<AttachmentSource>,
     pub worktree: Option<bool>,
@@ -44,6 +46,8 @@ pub struct ResumeParams {
     pub run_id: String,
     pub fresh_session: bool,
     pub extra_iterations: Option<u64>,
+    /// `--extra-budget` (`ResumePlan::grant_extra_budget`).
+    pub extra_budget: Option<f64>,
 }
 
 fn notify_event(agent: &Agent, job: &Job, run_id: Option<&str>, event: Value) {
@@ -145,7 +149,10 @@ pub async fn run_job(agent: Rc<Agent>, job: Rc<Job>, params: StartParams, opened
                 json!({ "type": "guard:warning", "message": message }),
             );
         }
-        let (workflow, source) = read_workflow(&params.workflow, &workdir)?;
+        let (mut workflow, source) = read_workflow(&params.workflow, &workdir)?;
+        if let Some(usd) = params.max_cost {
+            workflow.budget = Some(whiphand_core::types::RunBudget { usd });
+        }
         let config = load_workspace_config(Path::new(&workdir), &host_config_home())
             .map_err(|e| e.to_string())?;
         held = container(params.dry_run)?;
@@ -197,6 +204,9 @@ pub async fn resume_job(
             .map_err(|e| e.to_string())?;
         let mut plan =
             plan_resume(&workdir, &config, &params.run_id, params.extra_iterations).await?;
+        if let Some(usd) = params.extra_budget {
+            plan.grant_extra_budget(usd);
+        }
         if params.fresh_session {
             plan.resumed_step_ids.clear();
         }

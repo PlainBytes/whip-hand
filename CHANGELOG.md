@@ -44,6 +44,23 @@
   shows a "Built-in tool allowlist not enforced for this runner" notice; the step still runs.
 - A step without `tools:` spawns exactly as before.
 
+### A run budget
+
+- A workflow accepts `budget: { usd: <n> }`, and `whiphand run --max-cost <usd>` (or the
+  desktop's new "Max cost (USD)" field) sets or replaces it for one run. Before every agent
+  spawn, a run whose recorded cost, every step and attempt included, has reached it stops as
+  failed with the reason "run budget exhausted", and stays resumable. Claude spawns get what is
+  left as `--max-budget-usd` (the smaller of the run's and the step's remainder).
+- `whiphand run --resume <id> --extra-budget <usd>` raises, by that amount, whichever budgets
+  ran out at the stop: the run's, the stopped step's own `max_budget_usd`, or both at once; the raised values are kept
+  in `run.json` (`budgetUsd`, a row's `extraBudgetUsd`). In the desktop, Resume on a run a
+  budget stopped asks how much to add.
+- Copilot spawns and interactive sessions, whose cost is not recorded in USD, count $0; the
+  first one in a run with a budget shows a "Run budget counts some spawns as $0" notice.
+- The TUI has no extra-budget resume yet: resume a run a budget stopped with
+  `whiphand run --resume <id> --extra-budget <usd>` or from the desktop.
+- A run without a budget runs exactly as before.
+
 ### `timeout_ms` and `max_budget_usd` for agent steps
 
 - A headless agent step accepts `timeout_ms`, as a command step does: past it the runner's

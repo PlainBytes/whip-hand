@@ -62,12 +62,12 @@ import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { FilePreview } from '../components/FilePreview.tsx';
 import { RECESSED_SURFACE } from '../components/recessed-surface.ts';
 import { resolveInArtifacts } from '../markdown/resolve.ts';
-import { activeMs, formatElapsed, stageLabel } from '../shared/format.ts';
+import { activeMs, formatElapsed, formatUsd, stageLabel } from '../shared/format.ts';
 import { degradationLine } from '../shared/degradations.ts';
 import { mergeDegradations } from '../lib/run-degradations.ts';
 import { runUsage, spendLine } from '../lib/spend.ts';
 import { UsageBreakdown } from '../components/run-stepper/UsageBreakdown.tsx';
-import { parsePositiveInt } from '../lib/parse-number.ts';
+import { parsePositiveInt, parsePositiveUsd } from '../lib/parse-number.ts';
 import { useOpenExternal } from '../lib/open-external.tsx';
 import type { FileComment, ManualChoice, Scope } from '../shared/types.ts';
 import { errorMessage } from '../lib/error-message.ts';
@@ -140,6 +140,13 @@ const RUN_POLL_INTERVAL_MS = 2000;
  * only channel that can report it. Slow, because nothing usually happens.
  */
 const IDLE_POLL_INTERVAL_MS = 10_000;
+
+/**
+ * `error.reason` values core records when a budget stopped the run (engine/resume.rs):
+ * the run budget had nothing left, a step used up its own `max_budget_usd`, or both
+ * ran out together. Such a run is still `failed`, and resumable with more budget.
+ */
+const BUDGET_STOP_REASONS: ReadonlySet<string> = new Set(['budget-exhausted', 'step-budget', 'run-and-step-budget']);
 
 /**
  * Statuses a run can be continued from. Mirrors core's own RESUMABLE set in
@@ -358,6 +365,8 @@ export function RunDetailPage({
   const [renaming, setRenaming] = useState(false);
   const [extraIterationsOpen, setExtraIterationsOpen] = useState(false);
   const [extraIterationsRaw, setExtraIterationsRaw] = useState('1');
+  const [extraBudgetOpen, setExtraBudgetOpen] = useState(false);
+  const [extraBudgetRaw, setExtraBudgetRaw] = useState('1');
   const [renameError, setRenameError] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   /**
@@ -414,6 +423,28 @@ export function RunDetailPage({
   const canResume = !isRunning
     && typeof manifest?.status === 'string'
     && RESUMABLE_RUN_STATUSES.has(manifest.status);
+  // Stopped by a budget (`error.reason` in run.json): the run budget had nothing left
+  // before a spawn, or a step used up its own max_budget_usd. A plain resume would
+  // stop again at once, so Resume offers to add budget instead.
+  const budgetStop = canResume && BUDGET_STOP_REASONS.has(
+    (manifest?.error as { reason?: string } | undefined)?.reason ?? '',
+  );
+  const runBudgetUsd = typeof manifest?.budgetUsd === 'number' ? manifest.budgetUsd : undefined;
+  const budgetStopReason = budgetStop
+    ? (manifest?.error as { reason?: string; stepId?: string } | undefined)
+    : undefined;
+  // What the extra amount is added to, said for this run. Core raises every
+  // budget exhausted at the stop (grant_extra_budget): the step's own on a
+  // step-budget stop, the run's on a run-budget stop, both when both ran out;
+  // with neither exhausted, the run budget.
+  const reason = budgetStopReason?.reason;
+  const stepExhausted = reason === 'step-budget' || reason === 'run-and-step-budget';
+  const runRaised = runBudgetUsd !== undefined && reason !== 'step-budget';
+  const runPart = runRaised ? `the run budget (${formatUsd(runBudgetUsd)} so far)` : undefined;
+  const stepPart = stepExhausted
+    ? `the budget of step '${budgetStopReason?.stepId ?? ''}', which ran out of its own limit`
+    : undefined;
+  const extraBudgetHint = `Added to ${[runPart, stepPart].filter(Boolean).join(' and ') || 'the run budget'}, like whiphand run --resume --extra-budget.`;
 
   /**
    * The re-read cadence, or null for "nothing will change this". A primitive,
@@ -900,7 +931,7 @@ export function RunDetailPage({
    * escape hatch for an interactive step whose recorded agent session no
    * longer exists — resuming it would fail every time otherwise.
    */
-  async function handleResume(freshSession = false, extraIterations?: number): Promise<void> {
+  async function handleResume(freshSession = false, extraIterations?: number, extraBudget?: number): Promise<void> {
     if (!workspacePath || !effectiveRunId) return;
     setResuming(true);
     try {
@@ -909,6 +940,7 @@ export function RunDetailPage({
         runId: effectiveRunId,
         ...(freshSession ? { freshSession: true } : {}),
         ...(extraIterations === undefined ? {} : { extraIterations }),
+        ...(extraBudget === undefined ? {} : { extraBudget }),
       });
       // Tag the job before any of its notifications can land, the way
       // NewRunDialog does — otherwise the store has no entry for it for a
@@ -966,6 +998,18 @@ export function RunDetailPage({
     if (extraIterations === undefined) return;
     setExtraIterationsOpen(false);
     await handleResume(false, extraIterations);
+  }
+
+  function openExtraBudget(): void {
+    setExtraBudgetRaw('1');
+    setExtraBudgetOpen(true);
+  }
+
+  async function handleConfirmExtraBudget(): Promise<void> {
+    const extraBudget = parsePositiveUsd(extraBudgetRaw);
+    if (extraBudget === undefined) return;
+    setExtraBudgetOpen(false);
+    await handleResume(false, undefined, extraBudget);
   }
 
   async function handleToggleLock(): Promise<void> {
@@ -1308,7 +1352,7 @@ export function RunDetailPage({
                         disabled={resuming}
                         menuButton={{ ...triggerProps, 'aria-label': 'More resume options' }}
                         primaryActionButton={{
-                          onClick: () => void handleResume(),
+                          onClick: () => (budgetStop ? openExtraBudget() : void handleResume()),
                           'aria-label': resuming ? 'Resuming…' : 'Resume',
                         }}
                         icon={resuming ? <PbSpinner /> : <PlayCircle20Regular />}
@@ -1328,6 +1372,11 @@ export function RunDetailPage({
                     >
                       Resume with more iterations…
                     </MenuItem>
+                    {(budgetStop || runBudgetUsd !== undefined) && (
+                      <MenuItem onClick={openExtraBudget}>
+                        Resume with more budget…
+                      </MenuItem>
+                    )}
                   </MenuList>
                 </MenuPopover>
               </Menu>
@@ -1366,6 +1415,54 @@ export function RunDetailPage({
                         disabled={resuming || parsePositiveInt(extraIterationsRaw) === undefined}
                         icon={resuming ? <PbSpinner /> : undefined}
                         onClick={() => void handleConfirmExtraIterations()}
+                      >
+                        {resuming ? 'Resuming' : 'Resume'}
+                      </Button>
+                    </DialogActions>
+                  </DialogBody>
+                </DialogSurface>
+              </Dialog>
+            )}
+            {canResume && (
+              <Dialog
+                open={extraBudgetOpen}
+                onOpenChange={(_e, data) => { if (!resuming) setExtraBudgetOpen(data.open); }}
+              >
+                <DialogSurface style={narrowDialog.surface}>
+                  <DialogBody>
+                    <DialogTitle>Resume with more budget</DialogTitle>
+                    <DialogContent>
+                      {budgetStop && (
+                        <Text block style={{ marginBottom: 8 }}>
+                          This run stopped because its budget ran out. Resuming it as it is would stop again.
+                        </Text>
+                      )}
+                      <Field
+                        label="Extra budget (USD)"
+                        hint={extraBudgetHint}
+                        validationState={parsePositiveUsd(extraBudgetRaw) === undefined ? 'error' : 'none'}
+                        validationMessage={
+                          parsePositiveUsd(extraBudgetRaw) === undefined
+                            ? 'Must be a positive amount, such as 2 or 0.50.'
+                            : undefined
+                        }
+                      >
+                        <Input
+                          data-testid="resume-extra-budget-input"
+                          inputMode="decimal"
+                          value={extraBudgetRaw}
+                          disabled={resuming}
+                          onChange={(_e, data) => setExtraBudgetRaw(data.value)}
+                        />
+                      </Field>
+                    </DialogContent>
+                    <DialogActions style={narrowDialog.actions}>
+                      <Button disabled={resuming} onClick={() => setExtraBudgetOpen(false)}>Cancel</Button>
+                      <Button
+                        appearance="primary"
+                        disabled={resuming || parsePositiveUsd(extraBudgetRaw) === undefined}
+                        icon={resuming ? <PbSpinner /> : undefined}
+                        onClick={() => void handleConfirmExtraBudget()}
                       >
                         {resuming ? 'Resuming' : 'Resume'}
                       </Button>

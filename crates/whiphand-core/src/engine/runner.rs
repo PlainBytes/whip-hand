@@ -40,7 +40,9 @@ use crate::engine::progress::{
     stderr_error_message, stopped_at_budget,
 };
 use crate::engine::restrictions;
-use crate::engine::resume::{DoneExecution, ResumePlan, stage_budget_key};
+use crate::engine::resume::{
+    BUDGET_EXHAUSTED, DoneExecution, RUN_AND_STEP_BUDGET, ResumePlan, STEP_BUDGET, stage_budget_key,
+};
 use crate::engine::session_usage::{self, SessionMark, UsageHomes};
 use crate::engine::spec::{self, redact_spawn_event, write_spec_files};
 use crate::engine::stages::{DEFAULT_STAGE_RETRIES, discover_stages, next_stage, odd_stage_names};
@@ -267,6 +269,12 @@ struct State {
     warned_no_git: bool,
     /// The worktree this run created, for `run:start`.
     created_worktree: Option<WorktreeRecord>,
+    /// Steps whose last priced spawn was capped by the run budget's remainder: it was
+    /// the smaller one, tied with the step's, or the step has no budget. A runner stop
+    /// at that cap exhausts the run budget (and, on a tie, the step's too: `over_budget`
+    /// names both then). It decides the stop's label only; a resume's
+    /// `grant_extra_budget` raises whatever is exhausted, whatever the label.
+    run_capped: HashSet<String>,
     /// Why that worktree did not start from the synced upstream, emitted after `run:start`.
     worktree_fallback: Option<String>,
 }
@@ -292,6 +300,12 @@ struct Run<'a, F: Frontend> {
     lease_lost: Arc<Mutex<Option<String>>>,
     run_ended: Cell<bool>,
     run_env: RefCell<Option<tokio::sync::oneshot::Receiver<JsObject>>>,
+    /// What the whole run may record spending, in USD (`budgetUsd` in the manifest): the
+    /// workflow's `budget.usd` (or `--max-cost`, which replaces it), a resume's recorded
+    /// one (raised by `--extra-budget`). `None`: no run budget, nothing checked.
+    run_budget: Option<f64>,
+    /// A spawn whose cost counts $0 toward the run budget has been reported.
+    unknown_cost_noted: Cell<bool>,
     st: RefCell<State>,
 }
 
@@ -667,6 +681,15 @@ pub async fn run_workflow<F: Frontend>(
         ),
     };
     drop(claim);
+    let run_budget = match &opts.resume {
+        None => workflow.budget.map(|b| b.usd),
+        Some(plan) => plan.manifest.num_prop("budgetUsd"),
+    };
+    if opts.resume.is_none()
+        && let Some(usd) = run_budget
+    {
+        journal.note_budget(usd);
+    }
 
     let run = Run {
         opts,
@@ -685,6 +708,8 @@ pub async fn run_workflow<F: Frontend>(
         lease_lost,
         run_ended: Cell::new(false),
         run_env: RefCell::new(None),
+        run_budget,
+        unknown_cost_noted: Cell::new(false),
         st: RefCell::new(State {
             ctx,
             verdict: None,
@@ -699,6 +724,7 @@ pub async fn run_workflow<F: Frontend>(
                 .unwrap_or_default(),
             warned_no_git: false,
             created_worktree: continued.clone(),
+            run_capped: HashSet::new(),
             worktree_fallback: None,
         }),
     };
@@ -767,7 +793,13 @@ impl<F: Frontend> Run<'_, F> {
     }
 
     fn fail(&self, message: &str, step_id: Option<&str>) -> Outcome {
-        self.emit(obj! { "type" => "run:error", "stepId" => step_id, "message" => message });
+        self.fail_for(message, step_id, None)
+    }
+
+    /// A failure with a `reason` the manifest keeps (`error.reason`), for a resume or a
+    /// frontend to tell a budget stop from any other: `budget-exhausted`, `step-budget`.
+    fn fail_for(&self, message: &str, step_id: Option<&str>, reason: Option<&str>) -> Outcome {
+        self.emit(obj! { "type" => "run:error", "stepId" => step_id, "message" => message, "reason" => reason });
         self.emit(obj! { "type" => "run:done", "runId" => self.run_id.as_str(), "ok" => false });
         Outcome::Done(self.result(false))
     }
@@ -1736,6 +1768,7 @@ impl<F: Frontend> Run<'_, F> {
             if let Some(failed) = self.price_spawn(step) {
                 return Ok(failed);
             }
+            self.note_unknown_cost(adapter, step);
             let ctx = self.ctx();
             let main = if step.mode == StepMode::Interactive {
                 adapter.interactive(&eff, &ctx)?
@@ -1774,6 +1807,7 @@ impl<F: Frontend> Run<'_, F> {
             if let Some(failed) = self.price_spawn(step) {
                 return Ok(failed);
             }
+            self.note_unknown_cost(adapter, step);
             let main = match self.prepare_interactive(adapter, &eff)? {
                 Ok(spec) => spec,
                 Err(failed) => return Ok(failed),
@@ -1860,6 +1894,7 @@ impl<F: Frontend> Run<'_, F> {
             if let Some(failed) = self.price_spawn(step) {
                 return Ok(failed);
             }
+            self.note_unknown_cost(adapter, step);
             let spec = adapter.headless(&eff, &self.ctx())?;
             if let Some(failed) = self.write_files_or_fail(&spec, &step.id) {
                 return Ok(failed);
@@ -1912,52 +1947,188 @@ impl<F: Frontend> Run<'_, F> {
 
     /// A step with `max_budget_usd`: what its execution has recorded spending across
     /// every attempt of it in the run, and the budget. `None` without one.
+    /// The budget is `max_budget_usd` plus what a resume's `--extra-budget` granted this
+    /// execution (`extraBudgetUsd` on its row).
     fn budget_of(&self, step: &AgentStep) -> Option<(f64, f64)> {
-        let budget = step.max_budget_usd?;
+        let budget = step.max_budget_usd? + self.journal.execution_extra_budget_usd(&step.id);
         Some((self.journal.execution_cost_usd(&step.id), budget))
     }
 
-    /// Before a spawn of a step with a budget: what it may still spend, for the adapter
-    /// (`ctx.budgets`); or, with nothing left, the step's failure.
-    fn price_spawn(&self, step: &AgentStep) -> Option<Outcome> {
-        let (spent, budget) = self.budget_of(step)?;
+    /// Before any agent spawn, with a run budget: what the run may still spend; or, with
+    /// nothing left, the run's stop (`budget-exhausted`, resumable). `Ok(None)` without a
+    /// run budget.
+    /// `step_spent` is the step's own budget figures, so a stop names both budgets
+    /// when both have run out.
+    fn run_budget_left(
+        &self,
+        step_id: &str,
+        step_spent: Option<(f64, f64)>,
+    ) -> Result<Option<f64>, Outcome> {
+        let Some(budget) = self.run_budget else {
+            return Ok(None);
+        };
+        let spent = self.journal.run_cost_usd();
         let left = budget - spent;
-        if budget_text(left).parse::<f64>().unwrap_or(0.0) <= 0.0 {
-            return Some(self.fail(
-                &format!(
-                    "step '{}' has no budget left: {} recorded of its max_budget_usd {}",
-                    step.id,
-                    usd(spent),
-                    usd(budget)
-                ),
-                Some(&step.id),
-            ));
+        if nothing_left(left) {
+            return Err(self.run_exhausted(spent, budget, step_id, step_spent));
         }
-        self.st
-            .borrow_mut()
-            .ctx
-            .budgets
-            .insert(step.id.clone(), left);
+        Ok(Some(left))
+    }
+
+    /// The run's stop on its run budget, resumable: `budget-exhausted`, or
+    /// `run-and-step-budget` when the step's own `max_budget_usd` (`step_spent`: what it
+    /// recorded, and its budget) has nothing left either.
+    fn run_exhausted(
+        &self,
+        spent: f64,
+        budget: f64,
+        step_id: &str,
+        step_spent: Option<(f64, f64)>,
+    ) -> Outcome {
+        match step_spent.filter(|(s, b)| nothing_left(b - s)) {
+            Some((step_spent, step_budget)) => self.fail_for(
+                &format!(
+                    "run budget and step '{step_id}''s max_budget_usd exhausted: {} recorded of the run's {} budget, {} of the step's {}{}",
+                    usd(spent),
+                    usd(budget),
+                    usd(step_spent),
+                    usd(step_budget),
+                    self.more_budget_hint()
+                ),
+                Some(step_id),
+                Some(RUN_AND_STEP_BUDGET),
+            ),
+            None => self.fail_for(
+                &format!(
+                    "run budget exhausted: {} recorded of its {} budget{}",
+                    usd(spent),
+                    usd(budget),
+                    self.more_budget_hint()
+                ),
+                Some(step_id),
+                Some(BUDGET_EXHAUSTED),
+            ),
+        }
+    }
+
+    /// How to continue a run a budget stopped, ending its failure message.
+    fn more_budget_hint(&self) -> String {
+        format!(
+            "; resume with more budget to continue (whiphand run --resume {} --extra-budget <usd>)",
+            self.run_id
+        )
+    }
+
+    /// Before every spawn of an agent step: the run budget, then the step's own. What
+    /// the spawn may still spend (the smaller of the two) goes to the adapter
+    /// (`ctx.budgets`); with nothing left of either, the run stops.
+    fn price_spawn(&self, step: &AgentStep) -> Option<Outcome> {
+        let mut left = match self.run_budget_left(&step.id, self.budget_of(step)) {
+            Ok(left) => left,
+            Err(stopped) => return Some(stopped),
+        };
+        if let Some((spent, budget)) = self.budget_of(step) {
+            let step_left = budget - spent;
+            if nothing_left(step_left) {
+                return Some(self.fail_for(
+                    &format!(
+                        "step '{}' has no budget left: {} recorded of its max_budget_usd {}{}",
+                        step.id,
+                        usd(spent),
+                        usd(budget),
+                        self.more_budget_hint()
+                    ),
+                    Some(&step.id),
+                    Some(STEP_BUDGET),
+                ));
+            }
+            left = Some(left.map_or(step_left, |run_left| run_left.min(step_left)));
+        }
+        let run_capped = self
+            .run_budget_remaining()
+            .is_some_and(|run_left| left.is_some_and(|l| run_left <= l));
+        {
+            let mut st = self.st.borrow_mut();
+            if run_capped {
+                st.run_capped.insert(step.id.clone());
+            } else {
+                st.run_capped.remove(&step.id);
+            }
+        }
+        if let Some(left) = left {
+            self.st
+                .borrow_mut()
+                .ctx
+                .budgets
+                .insert(step.id.clone(), left);
+        }
         None
+    }
+
+    /// With a run budget, the first spawn of the run whose cost is not recorded in USD
+    /// (it counts $0) gets a `run:degraded` (`run-budget`), once per run.
+    fn note_unknown_cost(&self, adapter: Adapter, step: &AgentStep) {
+        if self.run_budget.is_none() || self.unknown_cost_noted.get() {
+            return;
+        }
+        let why = if adapter == Adapter::Copilot {
+            "copilot reports premium requests, not a USD cost"
+        } else if step.mode == StepMode::Interactive {
+            "an interactive session records no USD cost (a claude harvest's is counted)"
+        } else {
+            return;
+        };
+        self.unknown_cost_noted.set(true);
+        self.emit(obj! {
+            "type" => "run:degraded", "capability" => "run-budget",
+            "reason" => format!(
+                "step '{}' is the first spawn the run budget cannot count: {why}, so it, and any later one like it, counts $0",
+                step.id
+            ),
+        });
     }
 
     /// After a step's last spawn: its failure when what it recorded is over its budget
     /// (checked here for every runner, after the fact), or its runner stopped there.
+    ///
+    /// Claude is capped at the smaller of the run's and the step's remainder, so a stop
+    /// there is the run budget's when the run's remainder was the cap it got (or the run
+    /// budget is used up now): the run stops as `budget-exhausted`, or as
+    /// `run-and-step-budget` when the step's own budget is used up too (a tie). Only a
+    /// stop at the step's own remainder alone, or a recorded cost over `max_budget_usd`
+    /// with run budget left, is `step-budget`.
     fn over_budget(&self, step: &AgentStep, stopped: bool) -> Option<Outcome> {
-        let (spent, budget) = self.budget_of(step)?;
-        if spent <= budget && !stopped {
+        let step_budget = self.budget_of(step);
+        let over_step = step_budget.is_some_and(|(spent, budget)| spent > budget);
+        if !stopped && !over_step {
             return None;
         }
+        if let Some(budget) = self.run_budget {
+            let spent = self.journal.run_cost_usd();
+            let run_capped = self.st.borrow().run_capped.contains(&step.id);
+            if nothing_left(budget - spent) || (stopped && run_capped) {
+                return Some(self.run_exhausted(spent, budget, &step.id, step_budget));
+            }
+        }
+        let (spent, budget) = step_budget?;
         let how = if stopped { "stopped at" } else { "went over" };
-        Some(self.fail(
+        Some(self.fail_for(
             &format!(
-                "step '{}' {how} its max_budget_usd: {} recorded of {}",
+                "step '{}' {how} its max_budget_usd: {} recorded of {}{}",
                 step.id,
                 usd(spent),
-                usd(budget)
+                usd(budget),
+                self.more_budget_hint()
             ),
             Some(&step.id),
+            Some(STEP_BUDGET),
         ))
+    }
+
+    /// What is left of the run budget now, without stopping anything.
+    fn run_budget_remaining(&self) -> Option<f64> {
+        self.run_budget
+            .map(|budget| budget - self.journal.run_cost_usd())
     }
 
     /// Where the session's own record ends before it runs, so only what this
@@ -2309,6 +2480,7 @@ impl<F: Frontend> Run<'_, F> {
                     let mut st = self.st.borrow_mut();
                     st.ctx.context_packs.remove(&a.id);
                     st.ctx.budgets.remove(&a.id);
+                    st.run_capped.remove(&a.id);
                 }
                 outcome
             }
@@ -2793,6 +2965,9 @@ impl<F: Frontend> Run<'_, F> {
             format!("The review found problems. The findings are in {path}. Read them and work with me to resolve them.")
         });
         let adapter = Adapter::get(&src.runner).expect("validated at start");
+        if let Err(stopped) = self.run_budget_left(&src.id, None) {
+            return Ok(Some(stopped));
+        }
         let triage = AgentStep {
             id: format!("{}-triage", src.id),
             mode: StepMode::Interactive,
@@ -2808,6 +2983,7 @@ impl<F: Frontend> Run<'_, F> {
                 .session_ids
                 .insert(triage.id.clone(), crate::random::uuid_v4());
         }
+        self.note_unknown_cost(adapter, &triage);
         let spec = match self.prepare_interactive(adapter, &triage)? {
             Ok(s) => s,
             Err(failed) => return Ok(Some(failed)),
@@ -2854,6 +3030,12 @@ fn budget_degradation(adapter: Adapter, step: &AgentStep) -> Option<&'static str
             "opencode takes no spending cap; the step fails after it ends if its recorded cost is over max_budget_usd",
         ),
     }
+}
+
+/// Whether a budget's remainder is gone: under the hundredth of a cent
+/// `--max-budget-usd` could still be given.
+fn nothing_left(left: f64) -> bool {
+    budget_text(left).parse::<f64>().unwrap_or(0.0) <= 0.0
 }
 
 /// A dollar figure in a budget failure: to the hundredth of a cent, trailing zeros off.

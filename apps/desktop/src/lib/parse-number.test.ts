@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePositiveInt } from './parse-number.ts';
+import { parsePositiveInt, parsePositiveUsd } from './parse-number.ts';
 
 describe('parsePositiveInt', () => {
   it('reads a positive whole number, ignoring surrounding whitespace', () => {
@@ -26,5 +26,20 @@ describe('parsePositiveInt', () => {
     expect(parsePositiveInt('0')).toBeUndefined();
     expect(parsePositiveInt('-1')).toBeUndefined();
     expect(parsePositiveInt('99999999999999999999')).toBeUndefined();
+  });
+});
+
+describe('parsePositiveUsd', () => {
+  it('reads a positive dollar amount, with or without a $', () => {
+    expect(parsePositiveUsd('2')).toBe(2);
+    expect(parsePositiveUsd(' 0.5 ')).toBe(0.5);
+    expect(parsePositiveUsd('$1.25')).toBe(1.25);
+    expect(parsePositiveUsd('.75')).toBe(0.75);
+  });
+
+  it('rejects blank, zero, negatives and lenient number forms', () => {
+    for (const raw of ['', '0', '0.0', '-1', '1e3', '0x10', '1.2.3', '2 dollars', 'Infinity']) {
+      expect(parsePositiveUsd(raw)).toBeUndefined();
+    }
   });
 });

@@ -32,6 +32,14 @@ fn positive_int(value: &str) -> Result<u64, String> {
     }
 }
 
+/// A dollar amount for `--max-cost` / `--extra-budget`: a finite number above 0.
+fn positive_usd(value: &str) -> Result<f64, String> {
+    match value.trim().parse::<f64>() {
+        Ok(n) if n.is_finite() && n > 0.0 => Ok(n),
+        _ => Err("must be a positive number of US dollars".into()),
+    }
+}
+
 /// `-C <dir>`, short-only as commander declared it. `.` resolves to the
 /// current directory, which is what commander's `process.cwd()` default was.
 fn dir_option(help: &'static str) -> Arg {
@@ -177,6 +185,24 @@ pub fn build_cli() -> Command {
                         "on resume, grant each loop that ran out this many more iterations (default 1)",
                     )
                     .value_parser(positive_int),
+                )
+                .arg(
+                    value(
+                        "max-cost",
+                        "usd",
+                        "stop the run before an agent spawn once its recorded cost reaches this many US dollars; \
+                         overrides the workflow's budget for this run",
+                    )
+                    .value_parser(positive_usd),
+                )
+                .arg(
+                    value(
+                        "extra-budget",
+                        "usd",
+                        "on resume, raise the run's budget, and the budget of a step that stopped at its own \
+                         max_budget_usd, by this many US dollars",
+                    )
+                    .value_parser(positive_usd),
                 )
                 .arg(extra()),
         )

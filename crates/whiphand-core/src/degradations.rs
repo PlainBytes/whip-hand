@@ -43,6 +43,7 @@ pub const DEGRADATIONS: &[(&str, &str)] = &[
         "Built-in tool allowlist not enforced for this runner",
     ),
     ("budget", "Step budget not enforced by this runner"),
+    ("run-budget", "Run budget counts some spawns as $0"),
 ];
 
 pub fn is_degradation_id(value: &str) -> bool {

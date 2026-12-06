@@ -563,6 +563,59 @@ describe('NewRunForm max iterations', () => {
   });
 });
 
+describe('NewRunForm max cost', () => {
+  beforeEach(() => {
+    useAppStore.setState({ workspacePath: '/ws', workflows: [], appState: null, drafts: {}, tabs: [], activeTabKey: null });
+  });
+
+  afterEach(() => {
+    useAppStore.setState({ workspacePath: null, workflows: [], appState: null, drafts: {}, tabs: [], activeTabKey: null });
+  });
+
+  async function startRequest(transport: ReturnType<typeof renderNewRunForm>['transport']) {
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    return waitFor(() => {
+      const index = transport.sent.findIndex(l => (JSON.parse(l) as { method: string }).method === 'startRun');
+      if (index === -1) throw new Error('startRun not sent yet');
+      return transport.sentRequest(index);
+    });
+  }
+
+  it('sends the amount as maxCost, like whiphand run --max-cost', async () => {
+    const { transport } = renderNewRunForm();
+    await respond(transport, 'listWorkflows', [LOOPING_WORKFLOW]);
+    await respond(transport, 'listRuns', []);
+    await selectWorkflow(transport, 'cycle');
+
+    fireEvent.change(await screen.findByTestId('max-cost-input'), { target: { value: '2.50' } });
+    const req = await startRequest(transport);
+    expect((req.params as { maxCost?: number }).maxCost).toBe(2.5);
+  });
+
+  it('omits it when left blank, and names the workflow budget that then applies', async () => {
+    const { transport } = renderNewRunForm();
+    const budgeted = { ...LOOPING_WORKFLOW, workflow: { ...LOOPING_WORKFLOW.workflow, budget: { usd: 3 } } };
+    await respond(transport, 'listWorkflows', [budgeted]);
+    await respond(transport, 'listRuns', []);
+    await selectWorkflow(transport, 'cycle');
+
+    expect(await screen.findByText(/Blank = the workflow's \$3\.00\./)).toBeInTheDocument();
+    const req = await startRequest(transport);
+    expect(req.params as object).not.toHaveProperty('maxCost');
+  });
+
+  it('refuses an amount that does not parse instead of running without the cap', async () => {
+    const { transport } = renderNewRunForm();
+    await respond(transport, 'listWorkflows', [LOOPING_WORKFLOW]);
+    await respond(transport, 'listRuns', []);
+    await selectWorkflow(transport, 'cycle');
+
+    fireEvent.change(await screen.findByTestId('max-cost-input'), { target: { value: 'lots' } });
+    expect(await screen.findByText('Must be a positive amount, such as 2 or 0.50.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+  });
+});
+
 const DISABLED_LOOP_WORKFLOW = {
   name: 'feature-development',
   path: '/ws/.whiphand/workflows/feature-development.yaml',

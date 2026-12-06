@@ -890,6 +890,8 @@ export interface RunDraft {
    */
   subdir?: string | undefined;
   maxIterationsRaw: string;
+  /** The `--max-cost` field as typed; absent or blank means the workflow's own `budget:`. */
+  maxCostRaw?: string;
   attachments: PendingAttachment[];
   /**
    * The inputs the form filled in by itself (a workflow's remembered values and

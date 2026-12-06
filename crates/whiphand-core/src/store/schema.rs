@@ -137,6 +137,7 @@ fn step_schema() -> S {
             ]),
         ),
         opt("earlierCostUsd", S::Num),
+        opt("extraBudgetUsd", S::Num),
         opt("total", int(IntRule::NonNegative)),
         opt("completed", int(IntRule::NonNegative)),
         opt("attempt", int(IntRule::Positive)),
@@ -219,9 +220,14 @@ fn manifest_schema() -> S {
         ),
         opt(
             "error",
-            S::Obj(vec![opt("stepId", str0()), req("message", str0())]),
+            S::Obj(vec![
+                opt("stepId", str0()),
+                req("message", str0()),
+                opt("reason", str0()),
+            ]),
         ),
         opt("interruptedReason", str0()),
+        opt("budgetUsd", S::Num),
         opt(
             "degradations",
             S::Arr(Box::new(S::Obj(vec![

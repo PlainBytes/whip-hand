@@ -717,6 +717,7 @@ mod tests {
             mcp: None,
             plugins: None,
             context: None,
+            budget: None,
             steps: Vec::new(),
         }
     }

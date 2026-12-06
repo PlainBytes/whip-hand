@@ -1,5 +1,5 @@
 /** Window-level keyboard shortcuts, bound by action id through the keymap (lib/keymap). */
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { actionById, type ActionId } from './keymap/actions.ts';
 import { matchesChord, parseChord } from './keymap/chord.ts';
 import { chordFor } from './keymap/keymap.ts';
@@ -34,6 +34,14 @@ function isTerminalTarget(target: EventTarget | null): boolean {
 export function useShortcut(actionId: ActionId, handler: () => void, enabled = true): void {
   const chordText = chordFor(useKeymap(), actionId);
   const allowInTerminal = actionById(actionId)?.allowInTerminal ?? false;
+  // The listener calls whatever handler the latest render passed. Kept in a
+  // ref set by a layout effect, so a key pressed straight after a commit
+  // acts on what that commit drew; re-subscribing in a passive effect left a
+  // frame where the keypress reached the previous render's handler.
+  const latest = useRef(handler);
+  useLayoutEffect(() => {
+    latest.current = handler;
+  });
   useEffect(() => {
     const chord = chordText === null ? null : parseChord(chordText);
     if (!enabled || chord === null) return;
@@ -42,9 +50,9 @@ export function useShortcut(actionId: ActionId, handler: () => void, enabled = t
       if (isTypingTarget(event.target) && !(allowInTerminal && isTerminalTarget(event.target))) return;
       if (!matchesChord(event, chord as NonNullable<typeof chord>)) return;
       event.preventDefault();
-      handler();
+      latest.current();
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [chordText, handler, enabled, allowInTerminal]);
+  }, [chordText, enabled, allowInTerminal]);
 }

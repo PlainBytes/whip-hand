@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { useLayoutEffect } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { isTypingTarget, useShortcut } from './use-global-shortcut.ts';
 
@@ -89,6 +90,26 @@ describe('useShortcut', () => {
     document.body.dispatchEvent(event);
     expect(onFire).toHaveBeenCalledTimes(1);
     expect(event.defaultPrevented).toBe(true);
+  });
+
+  // A key pressed right after a render commits must reach that render's
+  // handler: the run page drew a run's worktree, and the shortcut pressed
+  // next still opened the run without it. The press here happens in a later
+  // sibling's layout effect, after the commit and before passive effects.
+  it('reaches the newest handler as soon as a render commits', () => {
+    function PressNow({ now }: { now: boolean }) {
+      useLayoutEffect(() => {
+        // A plain dispatch: fireEvent wraps act, which may not nest inside a render.
+        if (now) document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyK', ctrlKey: true, bubbles: true }));
+      });
+      return null;
+    }
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(<><Harness onFire={first} /><PressNow now={false} /></>);
+    rerender(<><Harness onFire={second} /><PressNow now /></>);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
   });
 
   it('unsubscribes on unmount', () => {

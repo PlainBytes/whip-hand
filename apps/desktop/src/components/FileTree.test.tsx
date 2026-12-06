@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { FakeFileSystem } from '../files/fake-fs.ts';
 import { FileSystemProvider } from '../files/fs-context.tsx';
 import { useFileTree } from '../files/use-file-tree.ts';
-import { deleteKeyLabel, FileTree, isDeleteKey, type FileTreeActions } from './FileTree.tsx';
+import { deleteKeyLabel, FileTree, isDeleteKey, type FileTreeActions, type FocusRequest } from './FileTree.tsx';
 import type { TreeNodes } from '../files/tree-model.ts';
 import { setVirtualViewportHeight, triggerResize, VIRTUAL_ROW_HEIGHT } from '../test/setup.ts';
 import { hasInjectedStyle } from '../test/badge-style.ts';
@@ -48,6 +48,14 @@ function renderTree(fs: FakeFileSystem, root = '/ws', actions: Partial<FileTreeA
   );
 }
 
+/** Resolves after `count` animation frames. */
+function frames(count: number): Promise<void> {
+  return new Promise(resolve => {
+    const step = (left: number) => (left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
+    step(count);
+  });
+}
+
 function workspace(): FakeFileSystem {
   const fs = new FakeFileSystem();
   fs.setFile('/ws/README.md', '# hi');
@@ -84,6 +92,23 @@ describe('FileTree', () => {
     expect(row.querySelector('.pb-tree__tail')).toHaveTextContent(/^n-notes\.md$/);
     // Short names and folders stay whole.
     expect(screen.getByRole('treeitem', { name: 'README.md' }).querySelector('.pb-tree__name--split')).toBeNull();
+  });
+
+  // The tail keeps ten characters as a reader counts them, so an emoji, a ZWJ
+  // sequence or a flag at the seam is never cut into two halves.
+  it.each([
+    ['an emoji', 'release-notes-for-launch-🚀-final.md', '🚀-final.md'],
+    ['a ZWJ sequence', 'notes-for-the-whole-team-👩‍💻.md', '-team-👩‍💻.md'],
+    ['a flag', 'release-checklist-de-🇩🇪.md', 'st-de-🇩🇪.md'],
+    ['an accent from a combining mark', 'meeting-minutes-cafe\u0301-notes.md', 'e\u0301-notes.md'],
+  ])('cuts a long name with %s between characters', async (_name, file, tail) => {
+    const fs = workspace();
+    fs.setFile(`/ws/${file}`, 'x');
+    renderTree(fs);
+    const row = await screen.findByRole('treeitem', { name: file });
+    const head = row.querySelector('.pb-tree__head')!.textContent!;
+    expect(row.querySelector('.pb-tree__tail')!.textContent).toBe(tail);
+    expect(head + tail).toBe(file);
   });
 
   it('loads a directory lazily, only when it is expanded', async () => {
@@ -355,6 +380,59 @@ describe('FileTree keyboard', () => {
     expect(onDelete).toHaveBeenCalledWith('/ws/README.md');
   });
 
+  it('leaves focus alone when a focus request comes while the user is elsewhere', async () => {
+    const fs = workspace();
+    const outside = document.createElement('input');
+    document.body.appendChild(outside);
+    function Host({ request }: { request: FocusRequest | null }) {
+      const tree = useFileTree('/ws');
+      return (
+        <FileTree root="/ws" nodes={tree.nodes} expanded={tree.expanded} selectedPath={null}
+          focusRequest={request} onToggle={tree.toggle} onSelect={() => {}} />
+      );
+    }
+    try {
+      const { rerender } = render(<FileSystemProvider fs={fs}><Host request={null} /></FileSystemProvider>);
+      await screen.findByText('README.md');
+      outside.focus();
+      rerender(<FileSystemProvider fs={fs}><Host request={{ path: '/ws/README.md' }} /></FileSystemProvider>);
+      await frames(2);
+      expect(document.activeElement).toBe(outside);
+    } finally {
+      outside.remove();
+    }
+  });
+
+  // In the app a Fluent dialog plays an exit animation and stays mounted for
+  // a few frames after it closes, holding focus; jsdom drops it at once.
+  it('waits for a closing dialog to go before moving focus', async () => {
+    const fs = workspace();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const button = document.createElement('button');
+    dialog.appendChild(button);
+    document.body.appendChild(dialog);
+    function Host({ request }: { request: FocusRequest | null }) {
+      const tree = useFileTree('/ws');
+      return (
+        <FileTree root="/ws" nodes={tree.nodes} expanded={tree.expanded} selectedPath={null}
+          focusRequest={request} onToggle={tree.toggle} onSelect={() => {}} />
+      );
+    }
+    try {
+      const { rerender } = render(<FileSystemProvider fs={fs}><Host request={null} /></FileSystemProvider>);
+      await screen.findByText('README.md');
+      button.focus();
+      rerender(<FileSystemProvider fs={fs}><Host request={{ path: '/ws/README.md' }} /></FileSystemProvider>);
+      await frames(3);
+      expect(document.activeElement).toBe(button);
+      dialog.remove();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'README.md' })));
+    } finally {
+      dialog.remove();
+    }
+  });
+
   it('does not delete on plain Backspace', async () => {
     const onDelete = vi.fn();
     renderTree(workspace(), '/ws', { onDelete });
@@ -469,8 +547,14 @@ describe('FileTree: a long listing', () => {
     scroller.scrollTop = 5000;
     fireEvent.scroll(scroller);
     expect(third.isConnected).toBe(false);
-    const first = screen.getAllByRole('treeitem')[0];
-    expect(tabStops()).toEqual([first]);
+    // The first row in view, not one of the 12 overscan rows rendered above
+    // it (useVirtualRows): tabbing to one of those would scroll the list. The
+    // row cut by the view's top edge may be skipped for the next one.
+    const rendered = screen.getAllByRole('treeitem');
+    expect(tabStops()).toHaveLength(1);
+    const position = rendered.indexOf(tabStops()[0] as HTMLElement);
+    expect(position).toBeGreaterThanOrEqual(12);
+    expect(position).toBeLessThanOrEqual(13);
 
     scroller.scrollTop = 0;
     fireEvent.scroll(scroller);

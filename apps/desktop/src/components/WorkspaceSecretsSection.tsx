@@ -149,7 +149,7 @@ export function WorkspaceSecretsSection({ workdir }: { workdir: string }) {
             </div>
           ))}
           <Field label="Name" validationMessage={problem} validationState={problem ? 'error' : 'none'}>
-            <Input value={name} placeholder="API_TOKEN" onChange={(_e, data) => setName(data.value.trim())} />
+            <Input className="wh-mono" value={name} placeholder="API_TOKEN" onChange={(_e, data) => setName(data.value.trim())} />
           </Field>
           <Field label="Value">
             <Input

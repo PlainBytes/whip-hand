@@ -13,6 +13,8 @@ import { CodeEditor } from './CodeEditor.tsx';
 import { DismissibleWarning } from './DismissibleWarning.tsx';
 import { EmptyState } from './EmptyState.tsx';
 import { countOccurrences } from '../markdown/find.ts';
+import { toFwd, toWorkspace } from '../shared/path-form.ts';
+import { OpenInEditorButton } from './OpenInEditorButton.tsx';
 import { FindBar } from '../markdown/FindBar.tsx';
 import { Markdown } from '../markdown/Markdown.tsx';
 import { MAX_IMAGE_BYTES } from '../markdown/MarkdownImage.tsx';
@@ -85,16 +87,29 @@ export interface DocContext {
 }
 
 /**
+ * The Source view's line numbers, one per line as the <pre> draws them:
+ * a final newline ends the last line rather than opening an empty one.
+ */
+export function lineNumbers(text: string): string {
+  // A line ends at \n, \r\n or a lone \r: the HTML parser turns each into
+  // one break when the highlighted code is set as innerHTML.
+  const lines = text.split(/\r\n?|\n/);
+  const breaks = lines.length - (lines[lines.length - 1] === '' && lines.length > 1 ? 1 : 0);
+  const count = Math.max(1, breaks);
+  return Array.from({ length: count }, (_, i) => String(i + 1)).join('\n');
+}
+
+/**
  * `path` as the header shows it: relative to `root` when it lies inside, with
- * `/` separators whatever the platform wrote.
+ * `/` separators whatever the platform wrote. Containment is the workspace's
+ * own rule (`toWorkspace`): case-folded and separator-blind for Windows
+ * paths, so `c:\ws` still cuts `C:\ws\a.ts` to `a.ts`. A bare filesystem
+ * root (`/`, `C:\`) cuts nothing: every path would lose its anchor.
  */
 export function displayPath(path: string, root: string | undefined): string {
-  let shown = path;
-  if (root) {
-    const base = root.replace(/[\\/]+$/, '');
-    if (path.startsWith(`${base}/`) || path.startsWith(`${base}\\`)) shown = path.slice(base.length + 1);
-  }
-  return shown.replace(/\\/g, '/');
+  if (!root || /^(?:[\\/]+|[A-Za-z]:[\\/]*)$/.test(root)) return toFwd(path);
+  const shown = toWorkspace(path, root);
+  return shown === '.' ? toFwd(path) : shown;
 }
 
 export interface FilePreviewProps {
@@ -134,6 +149,10 @@ export function FilePreview({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
+  // A failed "Open in editor" launch, said under the header until the next
+  // file or the next try.
+  const [openError, setOpenError] = useState<string | null>(null);
+  useEffect(() => setOpenError(null), [path]);
   const [conflict, setConflict] = useState<{ diskText: string; diskMtimeMs: number } | null>(null);
   const [diskChanged, setDiskChanged] = useState(false);
   /**
@@ -652,11 +671,6 @@ export function FilePreview({
   // the reader to guess where to click first is a shortcut nobody finds.
   useShortcut('files.find', openFind, findable);
 
-  // Hooks must run before the early returns below, so the editor's controls
-  // are assembled here rather than beside the buttons they drive.
-  const hasEditableContent = loaded !== null
-    && (loaded.kind === 'markdown' || loaded.kind === 'text');
-
   if (!path) {
     return (
       <EmptyState icon={<DocumentText48Regular />} title="No file selected">Select a file to preview it.</EmptyState>
@@ -688,6 +702,18 @@ export function FilePreview({
                 lastView = next;
                 setView(next);
               }}
+            />
+          )}
+          {/* Only for a file under a root: the editor opens that folder
+              with the file in front, and the desktop app refuses a file
+              outside it. */}
+          {ready && rootPath !== undefined && (
+            <OpenInEditorButton
+              workdir={rootPath}
+              file={toWorkspace(shownFile, rootPath)}
+              size="small"
+              iconOnly
+              onError={setOpenError}
             />
           )}
           <Button
@@ -742,11 +768,14 @@ export function FilePreview({
       </div>
     );
   } else {
-    const notices = saveError !== null || diskChanged || (findOpen && findable);
+    const notices = saveError !== null || openError !== null || diskChanged || (findOpen && findable);
     body = (
       <>
         {notices && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 12px 0' }}>
+            {openError && (
+              <PbMessageBar intent="error">Could not open this file in the editor: {openError}</PbMessageBar>
+            )}
             {saveError && (
               <PbMessageBar intent="error">Could not save this file: {saveError}</PbMessageBar>
             )}
@@ -796,7 +825,10 @@ export function FilePreview({
           // into something inside first, and so a Ctrl/Cmd-F handler can
           // attach to it directly.
           tabIndex={0}
-          style={{ padding: editing ? 0 : '12px 16px' }}
+          // Editing keeps 8px on the leading edge: the side divider's grab
+          // area reaches that far into this pane (index.css), and the
+          // editor's text must start clear of it.
+          style={{ padding: editing ? '0 0 0 8px' : '12px 16px' }}
         >
           {editing ? (
             // Highlighted by the same highlight.js call, and the same language
@@ -825,12 +857,20 @@ export function FilePreview({
               find={findOpen ? { query: findQuery, activeIndex: findActive, onMatchCount: reportCounts } : undefined}
             />
           ) : (
-            <pre style={{ margin: 0 }} data-testid="preview-source">
-              <code
-                className="hljs"
-                dangerouslySetInnerHTML={{ __html: highlightCode(loaded.text ?? '', languageForPath(loaded.path)) }}
-              />
-            </pre>
+            // Line numbers in their own column beside the one <pre>, not
+            // inside it: highlighted spans can run across lines, and the
+            // numbers must not be copied with the code or read out.
+            <div className="wh-source">
+              <div className="wh-source__ln" aria-hidden="true" data-testid="preview-line-numbers">
+                {lineNumbers(loaded.text ?? '')}
+              </div>
+              <pre className="wh-source__code" data-testid="preview-source">
+                <code
+                  className="hljs"
+                  dangerouslySetInnerHTML={{ __html: highlightCode(loaded.text ?? '', languageForPath(loaded.path)) }}
+                />
+              </pre>
+            </div>
           )}
         </div>
       </>

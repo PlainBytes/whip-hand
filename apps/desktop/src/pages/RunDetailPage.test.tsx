@@ -856,8 +856,11 @@ describe('RunDetailPage', () => {
     });
 
     // The count still has to reach a screen reader through the tab's name.
-    const tab = await screen.findByRole('tab', { name: /artifacts/i });
-    expect(tab).toHaveAccessibleName(expect.stringContaining('2'));
+    // Wait for the count, not just the tab: the tab is there from the start,
+    // named "Artifacts", before getRun's answer has been applied.
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /artifacts/i })).toHaveAccessibleName(expect.stringContaining('2'));
+    });
   });
 
   it('offers no create, rename or delete actions on artifacts', async () => {

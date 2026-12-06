@@ -4,7 +4,7 @@
  * mermaid, which renders an SVG with baked-in colours — can read the same
  * answer the FluentProvider does.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { useAppStore } from '../state/store.ts';
 
 /** jsdom (vitest) doesn't implement matchMedia, so this degrades to light mode there. */
@@ -38,7 +38,9 @@ export function useDarkTheme(): boolean {
  * forces Light or Dark instead of following the system.
  */
 export function useDocumentTheme(dark: boolean): void {
-  useEffect(() => {
+  // A layout effect, not a passive one: it runs before the browser paints,
+  // so no frame shows Fluent in one theme and the pb-* surfaces in the other.
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   }, [dark]);
 }

@@ -11,6 +11,7 @@ import type { LeafNode } from '../../lib/run-tree.ts';
 import { metaLine, progressSummary, stepDuration } from './step-facts.ts';
 import type { StepAwaiting } from './types.ts';
 import { StatusMark } from '../StatusMark.tsx';
+import { Mono } from '../Mono.tsx';
 import { Tag } from '../Tag.tsx';
 
 /** The tile's state class; `wait` comes from the awaiting prop, not the status. */
@@ -81,7 +82,7 @@ export function IterationHistory({ node, clock }: { node: LeafNode; clock: numbe
           <li key={execution.key}>
             <Text size={200}>
               iteration {execution.iteration ?? index + 1} · {execution.status}
-              {duration === null ? '' : ` · ${duration}`}
+              {duration === null ? '' : <> · <Mono>{duration}</Mono></>}
               {execution.verdict ? ` · ${execution.verdict.toUpperCase()}` : ''}
             </Text>
           </li>
@@ -207,7 +208,7 @@ export function StepPill({
           <span className="pb-step__meta" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span data-testid={`step-meta-${nodeKey}`}>{meta}</span>
             {duration !== null && (
-              <span data-testid={`step-duration-${nodeKey}`}>{duration}</span>
+              <span data-testid={`step-duration-${nodeKey}`}><Mono>{duration}</Mono></span>
             )}
             {/* Beside the duration, not behind a click: "how long and how
                 much" is the pair you check on a run you left running. */}

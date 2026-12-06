@@ -26,7 +26,7 @@
  * folders end in an ellipsis. The full name is the row's tooltip. The tree
  * never scrolls sideways.
  */
-import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import {
   Button, Menu, MenuDivider, MenuItem, MenuList, MenuPopover, Text, useRestoreFocusTarget,
 } from '@fluentui/react-components';
@@ -57,11 +57,23 @@ export interface FileTreeActions {
   onDelete: (path: string) => void;
 }
 
+/**
+ * Where focus goes once a row operation is done and its dialog has closed:
+ * the row for `path` (a renamed file under its new name), or, when `path` is
+ * null or not in the tree, the row now standing where the focused one was
+ * (the next one after a delete, or the last). A new object each time.
+ */
+export interface FocusRequest {
+  path: string | null;
+}
+
 export interface FileTreeProps extends Partial<FileTreeActions> {
   root: string;
   nodes: TreeNodes;
   expanded: string[];
   selectedPath: string | null;
+  /** See FocusRequest. Acted on only while focus is lost or in the tree. */
+  focusRequest?: FocusRequest | null;
   onToggle: (path: string) => void;
   onSelect: (path: string) => void;
   /** The pane header's title and the tree's accessible name. */
@@ -78,13 +90,27 @@ const SPLIT_AFTER = 16;
 /** …keeping this many characters at the end. */
 const TAIL = 10;
 
+/** Grapheme clusters where the runtime can find them, else code points. */
+const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl
+  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  : null;
+
+/**
+ * The name in characters as a reader counts them. Counting UTF-16 units
+ * would cut an emoji, a flag or an accented letter in two at the seam.
+ */
+function characters(name: string): string[] {
+  return segmenter ? Array.from(segmenter.segment(name), part => part.segment) : Array.from(name);
+}
+
 /** The name as the row draws it: whole, or a head that ellipsises and a fixed tail. */
 function RowName({ node }: { node: TreeNode }) {
-  if (node.kind === 'file' && node.name.length > SPLIT_AFTER) {
+  const chars = node.kind === 'file' ? characters(node.name) : [];
+  if (chars.length > SPLIT_AFTER) {
     return (
       <span className="pb-tree__name pb-tree__name--split">
-        <span className="pb-tree__head">{node.name.slice(0, -TAIL)}</span>
-        <span className="pb-tree__tail">{node.name.slice(-TAIL)}</span>
+        <span className="pb-tree__head">{chars.slice(0, -TAIL).join('')}</span>
+        <span className="pb-tree__tail">{chars.slice(-TAIL).join('')}</span>
       </span>
     );
   }
@@ -282,7 +308,7 @@ function TreeRow({ row, index, selected, open, tabbable, actions, measure, onAct
 
 export function FileTree(props: FileTreeProps) {
   const {
-    root, nodes, expanded, selectedPath, onToggle, onSelect, label = 'Files', count, headerActions, ...actions
+    root, nodes, expanded, selectedPath, focusRequest, onToggle, onSelect, label = 'Files', count, headerActions, ...actions
   } = props;
   const rootNode = nodes[root];
 
@@ -313,12 +339,15 @@ export function FileTree(props: FileTreeProps) {
   /**
    * The tree keeps one tab stop, and it must be a row that is in the DOM. When
    * the focused or selected row has scrolled out of the rendered window, the
-   * first rendered row takes it, or Tab would skip the whole tree.
+   * first row in view takes it, or Tab would skip the whole tree. Not the
+   * first rendered row: that is overscan above the view, and tabbing to it
+   * would scroll the list.
    */
   const virtualItems = virtual.getVirtualItems();
+  const scrollTop = virtual.scrollOffset ?? 0;
   const renderedTabStop = virtualItems.some(item => item.index === tabbableIndex)
     ? tabbableIndex
-    : virtualItems[0]?.index;
+    : (virtualItems.find(item => item.start >= scrollTop) ?? virtualItems[0])?.index;
 
   /**
    * The row renders a frame or more after the scroll that brings it in; focus
@@ -332,6 +361,41 @@ export function FileTree(props: FileTreeProps) {
       else if (performance.now() < deadline) focusRowWhenRendered(index, deadline);
     });
   }
+
+  // Where the focused row last stood, kept after the row itself is gone.
+  const lastFocusedIndex = useRef(0);
+  useLayoutEffect(() => {
+    if (focused !== null && indexByValue.has(focused)) lastFocusedIndex.current = indexByValue.get(focused)!;
+  });
+
+  // After an operation the dialog closes and hands focus back to a row that
+  // may no longer exist, leaving it on the page body. Move it to the row the
+  // page asked for once the dialog has gone: it plays a short exit animation
+  // first, so wait for it frame by frame (within a second). Then act only if
+  // focus is lost or still in the tree, never if the user went elsewhere.
+  useEffect(() => {
+    if (!focusRequest) return;
+    const { path } = focusRequest;
+    const target = path !== null && indexByValue.has(path)
+      ? indexByValue.get(path)!
+      : Math.min(lastFocusedIndex.current, rows.length - 1);
+    if (target < 0) return;
+    const deadline = performance.now() + 1000;
+    let frame = 0;
+    const attempt = () => {
+      const dialogOpen = document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+      if (dialogOpen) {
+        if (performance.now() < deadline) frame = requestAnimationFrame(attempt);
+        return;
+      }
+      const active = document.activeElement;
+      const lost = active === null || active === document.body;
+      if (lost || scrollRef.current?.contains(active)) moveTo(target);
+    };
+    frame = requestAnimationFrame(attempt);
+    return () => cancelAnimationFrame(frame);
+    // Only a new request moves focus; rows changing on their own must not.
+  }, [focusRequest]);
 
   function moveTo(index: number): void {
     if (index < 0 || index >= rows.length) return;

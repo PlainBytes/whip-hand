@@ -202,6 +202,48 @@ describe('FilesPage file operations', () => {
     });
   });
 
+  // The dialog hands focus back to the row it was opened from; a rename
+  // replaces that row and a delete removes it, so focus would end on the page
+  // body and the keyboard user would have to click back into the tree.
+  it('puts focus on the renamed row once the rename dialog closes', async () => {
+    renderFilesPage(workspace());
+    const row = await screen.findByRole('treeitem', { name: 'notes.md' });
+    row.focus();
+    fireEvent.keyDown(row, { key: 'F2' });
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /name/i }), { target: { value: 'todo.md' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^rename$/i }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: 'todo.md' })));
+  });
+
+  it('puts focus on the next row once a delete is done', async () => {
+    renderFilesPage(workspace());
+    await screen.findByRole('treeitem', { name: 'notes.md' });
+    const names = screen.getAllByRole('treeitem').map(item => item.getAttribute('aria-label'));
+    const target = names[0]!;
+    const next = names[1]!;
+    const row = screen.getByRole('treeitem', { name: target });
+    row.focus();
+    fireEvent.keyDown(row, { key: 'Delete' });
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: next })));
+  });
+
+  it('puts focus on the new last row after deleting the last one', async () => {
+    renderFilesPage(workspace());
+    await screen.findByRole('treeitem', { name: 'notes.md' });
+    const names = screen.getAllByRole('treeitem').map(item => item.getAttribute('aria-label'));
+    const last = names[names.length - 1]!;
+    const before = names[names.length - 2]!;
+    const row = screen.getByRole('treeitem', { name: last });
+    row.focus();
+    fireEvent.keyDown(row, { key: 'Delete' });
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('treeitem', { name: before })));
+  });
+
   it('renders the delete confirmation button in filled red', async () => {
     renderFilesPage(workspace());
     fireEvent.click(await screen.findByRole('treeitem', { name: 'notes.md' }));

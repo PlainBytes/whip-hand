@@ -252,7 +252,7 @@ export function StepRail({ step, earlierStepIds, inStages, guardedByLoopId, onUp
             onChange={(_e, data) => patch({ allow_commits: data.checked || undefined } as Partial<Step>)}
           />
           <Field label="Allowed paths" hint="Comma-separated.">
-            <Input value={allowPathsText} onChange={(_e, data) => setAllowPaths(data.value)} />
+            <Input className="wh-mono" value={allowPathsText} onChange={(_e, data) => setAllowPaths(data.value)} />
           </Field>
           <RestrictionPicker
             label="MCP servers"
@@ -278,7 +278,7 @@ export function StepRail({ step, earlierStepIds, inStages, guardedByLoopId, onUp
       {step.kind === 'command' && (
         <>
           <Field label="Working directory" hint="Relative to the workspace. Blank = workspace root.">
-            <Input value={step.cwd ?? ''} onChange={(_e, data) => patch({ cwd: data.value || undefined } as Partial<Step>)} />
+            <Input className="wh-mono" value={step.cwd ?? ''} onChange={(_e, data) => patch({ cwd: data.value || undefined } as Partial<Step>)} />
           </Field>
           <Field
             label="Successful exit codes"
@@ -357,7 +357,7 @@ export function StepRail({ step, earlierStepIds, inStages, guardedByLoopId, onUp
         validationState={fieldErrors?.output ? 'error' : 'none'}
         validationMessage={fieldErrors?.output}
       >
-        <Input value={step.output ?? ''} onChange={(_e, data) => patch({ output: data.value || undefined } as Partial<Step>)} />
+        <Input className="wh-mono" value={step.output ?? ''} onChange={(_e, data) => patch({ output: data.value || undefined } as Partial<Step>)} />
       </Field>
 
       <Field

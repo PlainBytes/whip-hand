@@ -3,6 +3,7 @@ import { Button, Text } from '@fluentui/react-components';
 import { ChevronDownRegular, ChevronRightRegular } from '@fluentui/react-icons';
 import type { StageRollup } from '../../lib/stage-rollup.ts';
 import { StepStatusIcon } from './StepPill.tsx';
+import { Mono } from '../Mono.tsx';
 
 /**
  * The stage that starts open: the one holding the focused step, else the
@@ -21,15 +22,17 @@ export function defaultExpandedStage(
 }
 
 /**
- * '9 steps · 21m · 20 turns · $1.84'. A part nobody reported is left out
- * rather than shown as a zero, as `spendSummary` does for a pill.
+ * '9 steps · 21m · 20 turns · $1.84', the duration in mono. A part nobody
+ * reported is left out rather than shown as a zero, as `spendSummary` does
+ * for a pill.
  */
-function summaryLine(rollup: StageRollup): string {
-  return [
+function summaryLine(rollup: StageRollup): ReactNode {
+  const parts: ReactNode[] = [
     rollup.steps === 0 ? null : `${rollup.steps} step${rollup.steps === 1 ? '' : 's'}`,
-    rollup.elapsed,
+    rollup.elapsed === null ? null : <Mono key="elapsed">{rollup.elapsed}</Mono>,
     rollup.spend,
-  ].filter((part): part is string => part !== null).join(' · ');
+  ].filter(part => part !== null);
+  return parts.flatMap((part, i) => (i === 0 ? [part] : [' · ', part]));
 }
 
 /**

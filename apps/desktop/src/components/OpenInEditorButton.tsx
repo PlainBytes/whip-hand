@@ -15,6 +15,11 @@ export interface OpenInEditorButtonProps {
   worktree?: { path: string; branch: string };
   /** The run's work directory below `workdir`, when it chose one. */
   subdir?: string | undefined;
+  /**
+   * A file below `workdir` to open instead of a run: the editor opens
+   * `workdir` with the file in front.
+   */
+  file?: string;
   size: 'small' | 'medium';
   iconOnly?: boolean;
   /**
@@ -26,17 +31,17 @@ export interface OpenInEditorButtonProps {
 
 /**
  * Opens a run's worktree, or the repository when it has none (its work
- * directory, or the workspace), in the editor
+ * directory, or the workspace), or a given `file`, in the editor
  * chosen in Preferences. On a host without the `openInEditor` capability (the
  * browser) it stays visible but disabled, with a tooltip saying why.
  */
-export function OpenInEditorButton({ workdir, worktree, subdir, size, iconOnly, onError }: OpenInEditorButtonProps) {
+export function OpenInEditorButton({ workdir, worktree, subdir, file, size, iconOnly, onError }: OpenInEditorButtonProps) {
   const { openInEditor } = useCapabilities();
   const editor = useAppStore(state => state.appState?.editor ?? DEFAULT_EDITOR);
   const [pending, setPending] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const label = `Open ${worktree ? 'worktree' : 'repository'} in ${editorLabel(editor)}`;
+  const label = `Open ${file !== undefined ? 'file' : worktree ? 'worktree' : 'repository'} in ${editorLabel(editor)}`;
   const unavailable = openInEditor === undefined;
 
   // Fluent swallows clicks on a disabledFocusable button before our onClick
@@ -51,7 +56,8 @@ export function OpenInEditorButton({ workdir, worktree, subdir, size, iconOnly, 
     setLocalError(null);
     onError?.(null);
     try {
-      await openRunInEditor(openInEditor, editor, { workdir, worktree, subdir });
+      if (file !== undefined) await openInEditor(workdir, file, editor);
+      else await openRunInEditor(openInEditor, editor, { workdir, worktree, subdir });
     } catch (err) {
       const message = errorMessage(err);
       if (onError) onError(message);

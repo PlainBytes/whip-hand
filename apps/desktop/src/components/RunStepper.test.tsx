@@ -244,6 +244,15 @@ describe('cycles', () => {
     const history = screen.getByTestId('step-history-execute');
     expect(within(history).getAllByRole('listitem')).toHaveLength(3);
   });
+
+  it('sets each iteration duration in mono in the popover', () => {
+    const steps = loopRun(2);
+    Object.assign(steps[1]!, { startedAt: at(0), endedAt: at(47) });
+    render(<RunStepper steps={steps} />);
+    fireEvent.click(screen.getByTestId('step-card-execute'));
+    const history = screen.getByTestId('step-history-execute');
+    expect(within(history).getByText('47s').style.fontFamily).toBe('var(--font-mono)');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -409,6 +418,11 @@ describe('pill duration', () => {
   it('measures a running step against the clock it is handed', () => {
     render(<RunStepper steps={[running]} now={Date.parse(at(47))} />);
     expect(screen.getByTestId('step-duration-x')).toHaveTextContent('47s');
+  });
+
+  it('sets the duration in mono', () => {
+    render(<RunStepper steps={[running]} now={Date.parse(at(47))} />);
+    expect(within(screen.getByTestId('step-duration-x')).getByText('47s').style.fontFamily).toBe('var(--font-mono)');
   });
 
   it('freezes a finished step at its own span, however late it is read', () => {
@@ -784,6 +798,7 @@ describe('stages', () => {
       stageRow('three', '01-a', 1, { kind: 'command', startedAt: at(1260), endedAt: at(1290) }),
     ]} now={Date.parse(at(5000))} />);
     expect(screen.getByTestId('stage-summary-build@01-a')).toHaveTextContent('3 steps · 21m 30s · 20 turns · $1.84');
+    expect(within(screen.getByTestId('stage-summary-build@01-a')).getByText('21m 30s').style.fontFamily).toBe('var(--font-mono)');
   });
 
   it('drops the spend from the summary of a stage whose steps reported none, and never shows a zero', () => {

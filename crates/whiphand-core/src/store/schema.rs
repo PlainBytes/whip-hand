@@ -160,6 +160,13 @@ fn step_schema() -> S {
             ]),
         ),
         opt("exhausted", S::Bool),
+        opt(
+            "attested",
+            S::Arr(Box::new(S::Obj(vec![
+                req("path", str1()),
+                req("sha256", str1()),
+            ]))),
+        ),
     ])
 }
 

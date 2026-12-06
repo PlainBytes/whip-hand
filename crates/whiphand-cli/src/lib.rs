@@ -1,6 +1,7 @@
 //! The `whiphand` CLI (docs/migration.md, Phase 2): a clap surface matching
 //! the commander one it replaces, over whiphand-core's engine.
 
+pub mod check_stage;
 pub mod cli;
 pub mod commands;
 pub mod desktop;
@@ -116,6 +117,18 @@ async fn dispatch(matches: ArgMatches) -> CmdResult {
                     &dir(m),
                 ),
             }
+        }
+        "check-stage" => {
+            check_stage::check_stage(check_stage::CheckStageArgs {
+                collect: flag(m, "collect"),
+                stage: string(m, "stage"),
+                report: string(m, "report"),
+                run_dir: string(m, "run-dir"),
+                dir: dir(m),
+                require_stage: flag(m, "require-stage"),
+                approved_by: string(m, "approved-by"),
+            })
+            .await
         }
         other => unreachable!("clap accepted unknown command {other}"),
     }

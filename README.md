@@ -83,6 +83,8 @@ whiphand run develop --input feature=x --no-worktree                         # r
 whiphand run develop --input feature=y --in-worktree 20260907-141233-a3f1   # run again in that run's worktree, on its branch (refused while another run is using it)
 whiphand run develop -C ~/src --input feature=x --subdir api                 # in a folder of repositories: work in ~/src/api, runs stay with the ~/src workspace
 whiphand worktree remove 20260907-141233-a3f1                                # remove a run's worktree (--force discards uncommitted changes); the branch stays
+whiphand check-stage --collect --run-dir <run dir>                           # (a workflow's command step) every stage's ## Verify into verify.md and verify.lock
+whiphand check-stage <stage file> --report <execute report> --approved-by approve-verify  # (a workflow's command step) diff, scope, ## Changed, the approved lock, frozen Verify commands; VERDICT line
 whiphand                                                                     # the terminal UI, on the current folder
 whiphand tui -C ~/src/shop                                                   # the terminal UI on another workspace
 whiphand desktop                                                             # start the desktop app

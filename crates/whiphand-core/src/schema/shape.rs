@@ -255,6 +255,7 @@ fn manual(cx: &mut Ctx, m: &Record<Raw>) -> Option<ManualStep> {
             ],
         )
     }));
+    let attest = field!(cx, m, "attest", text_list);
     let output = field!(cx, m, "output", optional_text);
     Some(ManualStep {
         id: b.id?,
@@ -266,6 +267,7 @@ fn manual(cx: &mut Ctx, m: &Record<Raw>) -> Option<ManualStep> {
         capture: capture?,
         show_diff: show_diff?,
         default: default?,
+        attest: attest?,
         output: output?,
     })
 }

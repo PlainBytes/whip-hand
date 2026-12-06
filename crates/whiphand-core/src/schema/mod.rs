@@ -52,7 +52,7 @@ fn field_owner(key: &str) -> Option<&'static str> {
         | "allow_commits" | "effort" | "mcp" | "plugins" | "context" | "tools"
         | "max_budget_usd" => "agent",
         "run" | "shell" | "expect_exit" | "timeout_ms" => "command",
-        "title" | "instructions" | "capture" | "show_diff" => "manual",
+        "title" | "instructions" | "capture" | "show_diff" | "attest" => "manual",
         "steps" | "until" | "max_iterations" | "on_exhausted" => "loop",
         "items" | "max_retries" => "stages",
         _ => return None,

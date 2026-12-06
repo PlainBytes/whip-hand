@@ -2304,6 +2304,35 @@ impl<F: Frontend> Run<'_, F> {
         }
     }
 
+    /// `attest:`: each file's path and SHA-256 as the human approved it.
+    /// A file that cannot be read fails the gate: an approval of nothing
+    /// must not read as an approval of something.
+    fn attest(&self, step: &ManualStep) -> Result<Vec<JsValue>, String> {
+        let scope = self.ctx().scope();
+        let tree = self.tree();
+        let mut out = Vec::new();
+        for template in step.attest.iter().flatten() {
+            let rendered = crate::template::render_template(template, &scope).map_err(|e| e.0)?;
+            let path = if crate::node_path::is_absolute(&rendered) {
+                rendered
+            } else {
+                crate::node_path::resolve(&crate::node_path::join(&[&tree, &rendered]))
+            };
+            let fwd = crate::path_form::to_fwd_abs(&path);
+            let bytes = std::fs::read(&path).map_err(|e| {
+                format!(
+                    "cannot attest {fwd}: {}; the file this gate approves must exist when it is answered",
+                    crate::process::launch::errno_name_of(&e)
+                )
+            })?;
+            out.push(JsValue::Obj(obj! {
+                "path" => fwd,
+                "sha256" => crate::stage_check::sha256_hex(&bytes),
+            }));
+        }
+        Ok(out)
+    }
+
     async fn execute_manual(
         &self,
         step: &ManualStep,
@@ -2356,7 +2385,28 @@ impl<F: Frontend> Run<'_, F> {
         if self.aborted() {
             return Ok(self.cancelled());
         }
-        self.emit(obj! { "type" => "step:manual-resolved", "stepId" => step.id.as_str(), "choice" => answer.choice.as_str() });
+        let attested = if answer.choice == "continue" && step.attest.is_some() {
+            match self.attest(step) {
+                Ok(list) => Some(list),
+                Err(reason) => {
+                    // The human did answer; the event says so, and that the
+                    // answer was not recorded as an approval, and why.
+                    self.emit(obj! { "type" => "step:manual-resolved", "stepId" => step.id.as_str(), "choice" => answer.choice.as_str(), "error" => reason.as_str() });
+                    self.emit(obj! { "type" => "step:done", "stepId" => step.id.as_str(), "exitCode" => 1u32 });
+                    return Ok(self.fail(
+                        &format!("{kind} step '{}': {reason}", step.id),
+                        Some(&step.id),
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+        let mut resolved = obj! { "type" => "step:manual-resolved", "stepId" => step.id.as_str(), "choice" => answer.choice.as_str() };
+        if let Some(list) = attested {
+            resolved.set("attested", JsValue::Arr(list));
+        }
+        self.emit(resolved);
         let code: u32 = if answer.choice == "abort" { 1 } else { 0 };
         self.emit(obj! { "type" => "step:done", "stepId" => step.id.as_str(), "exitCode" => code });
         if answer.choice == "abort" {

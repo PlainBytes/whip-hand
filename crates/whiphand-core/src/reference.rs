@@ -154,6 +154,7 @@ mod tests {
             "instructions",
             "capture",
             "show_diff",
+            "attest",
             // loop
             "until",
             "max_iterations",

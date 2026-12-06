@@ -404,6 +404,48 @@ pub fn build_cli() -> Command {
             .arg(extra()),
         )
         .subcommand(sub("desktop", "start the desktop app").arg(extra()))
+        .subcommand(
+            sub(
+                "check-stage",
+                "the deterministic checks a staged workflow runs before review (empty diff, scope, \
+                 ## Changed, the stage file and its frozen Verify commands); --collect gathers every \
+                 stage's Verify commands into verify.md and verify.lock at the end of planning",
+            )
+            .hide(true)
+            .arg(Arg::new("stage").help(
+                "the stage file to check (default: $WHIPHAND_STAGE_PATH, set inside a stages step)",
+            ))
+            .arg(
+                flag(
+                    "collect",
+                    "read every stage file in <run-dir>/plans/ and write verify.md and verify.lock to <run-dir>",
+                )
+                .conflicts_with_all(["stage", "report", "require-stage", "approved-by"]),
+            )
+            .arg(flag(
+                "require-stage",
+                "fail as miswired (exit 2) when there is no stage file, instead of skipping the stage checks",
+            ))
+            .arg(value(
+                "approved-by",
+                "step",
+                "the gate whose `attest:` recorded verify.lock; fail unless verify.lock is what it approved",
+            ))
+            .arg(value(
+                "report",
+                "file",
+                "the executor's report, for ## Changed and ## Deviations from the plan (default: $WHIPHAND_ARTIFACT_EXECUTE)",
+            ))
+            .arg(value(
+                "run-dir",
+                "dir",
+                "the run folder holding plans/ and verify.lock (default: $WHIPHAND_RUN_DIR)",
+            ))
+            .arg(dir_option(
+                "work tree to check and run the Verify commands in",
+            ))
+            .arg(extra()),
+        )
 }
 
 /// The flags string commander prints for an option: `-C <dir>`, `--input <pair...>`.

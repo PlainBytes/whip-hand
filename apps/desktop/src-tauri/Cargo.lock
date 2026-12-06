@@ -5021,6 +5021,7 @@ dependencies = [
  "saphyr-parser",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-util",
  "unicode-normalization",

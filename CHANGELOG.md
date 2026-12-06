@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### `attest:` for gates
+
+- A `manual` or `approval` step accepts `attest:`, a list of templated file paths. When the gate
+  is answered *continue*, the engine records each file's path and SHA-256 on the step's row in
+  `run.json` (`attested`) and on its `step:manual-resolved` event, so a later step can check the
+  file is still what the human approved. A file that cannot be read then fails the step, and the
+  event carries an `error` saying why the answer was not recorded.
+
+### `whiphand check-stage`
+
+- A hidden subcommand for a staged workflow's `command` steps: the mechanical checks an AI
+  reviewer used to spend turns on, for no tokens. `whiphand check-stage [<stage file>]
+  [--report <file>]` checks a built stage and reports every failure: an empty diff, a changed
+  path outside the stage's `## Files` (unless the report names it under `## Deviations from the
+  plan`, which the log lists as explained), the report's `## Changed` against the real changes,
+  a stage file edited after its Verify commands were approved, and each approved Verify command
+  run with its exit code. With `--approved-by <gate>` it also fails when `verify.lock` is no
+  longer the file that gate's latest answer attested (`attest:`), so re-collecting or editing
+  the lock after approval is caught; an attested `verify.md` is held to its hash too. The log ends with `VERDICT: PASS` or `VERDICT: FAIL`; exit 1 on any
+  failure, 2 when the step is miswired (no run folder, lock or `run.json`, an unreadable stage
+  file, or none at all under `--require-stage`). Inputs default to the step's `WHIPHAND_STAGE_PATH`, `WHIPHAND_ARTIFACT_EXECUTE` and
+  `WHIPHAND_RUN_DIR`.
+- `whiphand check-stage --collect` reads every stage file in `<run dir>/plans/` at the end of
+  planning and writes `verify.md` (the Verify commands by stage, for a human to approve) and
+  `verify.lock` (each stage's commands and the SHA-256 of its file) to the run folder. It fails
+  when there are no stage files or any `## Files` or `## Verify` section cannot be parsed,
+  naming every one.
+- Strict formats: `## Files` one path or glob per line, `## Verify` one fenced `sh` block
+  with one command per line (no heredocs), `## Changed` one path per line (a `- ` bullet allowed; `\r\n` line endings read the same).
+  No shipped workflow calls it yet.
+
 ### `default: ask` for gates
 
 - A `manual` or `approval` step accepts `default: ask`: a gate only a human answers.

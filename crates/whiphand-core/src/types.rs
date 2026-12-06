@@ -243,6 +243,10 @@ pub struct ManualStep {
     pub show_diff: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<ManualDefault>,
+    /// Files whose SHA-256 the run records on this step's row when the gate
+    /// is answered *continue*: what the human approved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attest: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
 }

@@ -47,7 +47,7 @@ fn assert_fits_env(env_name: &str, key: &str, value: &str) -> Result<(), Templat
 /// `PATH` with the directory of the shell in front, in Windows form. A bare
 /// `usr\bin\sh.exe` finds Git's coreutils (`uname`, `seq`, `sleep`) only
 /// there; Git's own launchers put it on PATH, and so does this.
-fn path_with_shell_dir(shell: &str, path: Option<&str>) -> String {
+pub fn path_with_shell_dir(shell: &str, path: Option<&str>) -> String {
     let dir = node_path::win32_dirname(&shell.replace('/', "\\"));
     match path.filter(|p| !p.is_empty()) {
         Some(p) => format!("{dir};{p}"),

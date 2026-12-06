@@ -331,6 +331,7 @@ mod tests {
             capture: None,
             show_diff: None,
             default: None,
+            attest: None,
             output: None,
         };
         let (request, _) = futures_block(build_manual_request(
@@ -365,6 +366,7 @@ mod tests {
                 capture: None,
                 show_diff: None,
                 default,
+                attest: None,
                 output: None,
             };
             futures_block(build_manual_request(

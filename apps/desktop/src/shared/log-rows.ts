@@ -351,7 +351,13 @@ export function summarizeEvent(event: WhiphandEvent): Omit<LogRow, 'seq' | 'ts'>
     case 'step:manual':
       return { kind: event.type, stepId: event.stepId, text: `waiting on a human: ${event.request.title}` };
     case 'step:manual-resolved':
-      return { kind: event.type, stepId: event.stepId, text: `human answered: ${event.choice}` };
+      return {
+        kind: event.type,
+        stepId: event.stepId,
+        text: event.error === undefined
+          ? `human answered: ${event.choice}`
+          : `human answered: ${event.choice}, not recorded: ${event.error}`,
+      };
     case 'loop:start':
       return {
         kind: event.type,

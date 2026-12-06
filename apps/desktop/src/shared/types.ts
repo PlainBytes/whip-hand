@@ -143,6 +143,12 @@ export interface CommandStep extends StepCommon {
 
 export type ManualChoice = 'continue' | 'abort' | 'retry';
 
+/** One file a gate's `attest:` recorded when it was answered *continue*: what the human approved. */
+export interface Attestation {
+  path: string;     // absolute, forward slashes
+  sha256: string;   // lowercase hex
+}
+
 /**
  * A human checkpoint. `approval` is the same machinery under a clearer name.
  *
@@ -159,6 +165,8 @@ export interface ManualStep extends StepCommon {
   show_diff?: boolean;
   /** What `whiphand run --yes` picks when there is no human to ask; `ask` means it never picks: a human must answer. */
   default?: 'continue' | 'abort' | 'ask';
+  /** Files (templated paths) whose SHA-256 the run records on this step's row when it is answered *continue*. */
+  attest?: string[];
 }
 
 /** A cycle: run `steps` until the `until` step passes, or the budget runs out. */
@@ -755,7 +763,7 @@ export type WhiphandEvent =
   | { type: 'step:verdict'; stepId: string; verdict: 'pass' | 'fail' }
   | { type: 'step:done'; stepId: string; exitCode: number }
   | { type: 'step:manual'; stepId: string; request: ManualRequest }
-  | { type: 'step:manual-resolved'; stepId: string; choice: ManualChoice }
+  | { type: 'step:manual-resolved'; stepId: string; choice: ManualChoice; attested?: Attestation[]; /** Set when `attest:` could not record the answer; the step then fails. */ error?: string }
   /**
    * `parentLoopId`/`parentIteration` name the loop this one is nested inside,
    * when it is nested — a second `loopId` field would clash with this loop's

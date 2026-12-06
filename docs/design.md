@@ -1079,6 +1079,130 @@ Their loops replay at exactly the budget and rounds the manifest recorded, whate
 `--max-iterations` or `--extra-iterations` say, so a resume never spawns an implementer inside
 work a human has already answered.
 
+### Deterministic stage checks (`whiphand check-stage`)
+
+An AI reviewer should not spend turns on mechanical facts: did the stage change anything, did
+it stay in its files, does the report say what really changed, do its tests pass. `whiphand
+check-stage` checks those for no tokens, so a workflow can run it as a `command` step with
+`verdict: true` before any reviewer starts, and send a failure straight back to the executor
+with a precise log. It is a hidden subcommand (left out of `--help`), called from a step as
+`"{{ run.whiphand }}" check-stage …`. The parsing and comparing live in
+`whiphand_core::stage_check`, unit-tested and reusable by the engine and the desktop; the
+subcommand is the I/O around it.
+
+```
+whiphand check-stage --collect [--run-dir <dir>]
+whiphand check-stage [<stage file>] [--report <file>] [--run-dir <dir>] [-C <work tree>]
+                     [--approved-by <gate step id>] [--require-stage]
+```
+
+Each input defaults to what a command step inside a `stages` body already exports:
+`<stage file>` to `$WHIPHAND_STAGE_PATH`, `--report` to `$WHIPHAND_ARTIFACT_EXECUTE` (the step
+lists the executor, `execute`, in its `inputs:`), `--run-dir` to `$WHIPHAND_RUN_DIR`, and `-C` to
+the current directory, which is the step's work tree. Exit 0 when every check passes, 1 when any
+fails, 2 on a usage error or a miswired step: no run folder, no `verify.lock`, no `run.json` or
+no row for the `--approved-by` step, a stage file that cannot be read, or no stage file at all
+under `--require-stage` (without it, no stage file skips the stage checks). A miswired step
+prints each problem as `[ERROR] …`, checks nothing and ends `VERDICT: FAIL`. A `verdict: true`
+command step reads any non-zero exit, 2 included, as FAIL; the distinction is for the log, and
+for a workflow that wants to tell the two apart.
+
+**Section formats are strict**, so a check fails precisely instead of guessing. Lines may end in
+`\n` or `\r\n`, a `\` in a path reads as `/`, and a heading inside a fenced block is not a heading.
+
+- A stage file's `## Files`: one path or glob per line, relative to the repository root, a `- `
+  (or `* `) bullet allowed, a path holding spaces in backticks. A plain path matches itself
+  and, if it is a directory, everything under it, compared case-sensitively; this is tried
+  first, so a path holding glob characters (`app/[id]/page.tsx`) still matches itself. Failing
+  that, an entry with `*`, `?`, `[` or `{` matches as a glob, the way `allow_paths` does: `*`
+  and `**` skip dotfiles, and on Windows and macOS globs compare case-insensitively. Anything
+  else on the line (`src/a.rs (new)`), an absolute path, `..`, a code block or an empty list is
+  an error naming the line.
+- A stage file's `## Verify`: exactly one fenced `sh` block and nothing else in the section. One
+  command per line, a trailing `\` continuing it onto the next; blank lines and `#` lines are
+  skipped. An empty block means the stage has no command. A heredoc (`<<`) is refused: its
+  body lines would run as commands of their own.
+- An execute report's `## Changed`: one file path per line, like `## Files` but no globs or
+  directories, compared with the changed paths exactly (case-sensitively). It may be empty.
+  A rename counts as both its old and its new path, so both belong in `## Changed`, and both
+  must be covered by `## Files` (or explained under the deviations).
+- An execute report's `## Deviations from the plan` (any `## Deviations…` heading): free text.
+  A changed path counts as named there when it appears as a whole path, not as part of a longer
+  one.
+
+**`--collect`, at the end of planning.** Reads every `*.md` in `<run-dir>/plans/`, the stage
+files the shipped planner writes, in the order the `stages` step runs them. It fails when there
+are none, and when any stage file's `## Files` or `## Verify` cannot be parsed, listing every
+such section of every file. Otherwise it writes two files to the run folder (not `plans/`,
+where every `.md` becomes a stage) and prints the first:
+
+- `verify.md`: for the human approving the commands, every stage's Verify commands grouped by
+  stage (`## <id>: <title>`, the source file, then the commands in a `sh` block, or "No
+  commands.").
+- `verify.lock`: JSON, `{ "version": 1, "stages": [{ "id", "file", "sha256", "commands" }] }`,
+  where `id` is the stage id (the basename minus its extension, as the `stages` step names it),
+  `file` its name in `plans/`, and `sha256` the hex SHA-256 of the stage file's bytes.
+
+A failing `--collect` removes both files first, so the lock of an earlier approval cannot
+outlive a plan that has since changed.
+
+**Why the lock alone proves nothing, and what does.** `verify.lock` sits in the run folder,
+which the git guard ignores, and the executor is a `writes: true` agent with a shell and
+`$WHIPHAND_BIN`: it could edit its stage's `## Verify` and run `check-stage --collect` again, or
+edit the lock and recompute the hashes, and the lock would agree with itself. So the approval
+is recorded where the executor's writes do not stick: the gate after `--collect` (an approval
+with `default: ask`) carries `attest: ["{{ run.dir }}/verify.md", "{{ run.dir }}/verify.lock"]`,
+and the engine records both files' SHA-256 on the gate's row in `run.json` when a human answers
+*continue* (see *Recording what was approved*). That ties what the human read (`verify.md`) to
+what is frozen (`verify.lock`): both come from one `--collect`, and both hashes sit on one
+answer. The checks step passes `--approved-by <that gate's id>`. check-stage takes the step's
+**latest** row, so a later retry voids an earlier approval, and fails the `approval` check
+unless that row is `done` with an attestation ("the latest answer to '<step>' was not an
+approval"), if the step attested a file other than the lock, or if the lock's current SHA-256
+differs from the attested one. The lock is the check that matters; the `verify.md` attestation
+is the record of what was shown, and when the gate attested a `verify.md` beside the lock,
+`approval` also fails if that file no longer matches or cannot be read.
+
+Only the engine's journal writes `run.json`: it holds the manifest in memory and rewrites the
+whole file, atomically, on every event it records and on its heartbeat. The executor's own
+`step:done` and the checks step's `step:start` are such events, so an edit an executor makes to
+`run.json` during its step is overwritten before the checks step spawns. (An edit that sets the
+run's `status` to anything but `running` makes the next heartbeat treat the lease as lost,
+which stops writes and cancels the run, so it fails the run rather than passing a check.) The limits, stated
+plainly: an agent with an unsandboxed shell could still forge `run.json` while the checks step
+itself runs, or edit it while the run is stopped, since a resume loads `run.json` from disk. The
+protection is aimed at the realistic failure, an executor that "fixes" a failing Verify command
+by rewriting the stage and the lock to match: that now fails `approval`.
+
+**The checks.** Every one runs and every failure is reported, not just the first:
+
+1. *Diff*: the work tree's repository against HEAD, untracked files included, both sides of a
+   rename, `.whiphand` paths left out (the diff `context: diff` uses). Empty fails: the stage
+   changed nothing.
+2. *Scope*: every changed path must be covered by the stage's `## Files`. A path outside it
+   passes only if the report names it under `## Deviations from the plan`; the log lists it as
+   `[explained]`, and the reviewer judges whether the reason holds. Any other path fails.
+3. *Changed*: the report's `## Changed` against the changed paths; a path missing from either
+   side fails, named.
+4. *Approval* (with `--approved-by`): `verify.lock` against what the gate attested, above.
+   Without the flag it is `[skipped]` and the lock is taken as it stands.
+5. *Stage file*: its SHA-256 against `verify.lock`. A stage file edited after collection fails
+   (stage files live in the run folder, which the git guard ignores, so an executor could edit
+   them), as does a stage the lock does not hold.
+6. *Verify*: each of the stage's commands **from `verify.lock`**, never from the stage file, run
+   in the work tree through the shell command steps use (`/bin/sh`, Git for Windows' `sh.exe` on
+   Windows, its directory first on `PATH`), one `sh -c` each, its output passed through and its
+   exit code logged. A non-zero exit fails.
+
+With no stage file (no argument and no `$WHIPHAND_STAGE_PATH`, as in a workflow without
+stages) the scope, stage-file and Verify checks are `[skipped]` and only the diff and the report
+are checked.
+
+The output is plain lines a human and an agent both read: `[ok]`, `[FAIL]`, `[explained]` or
+`[skipped]`, the check's name, then what it found. A Verify command's own output sits between
+`$ <command>` and its result line. The log ends with every failure listed again, so a tail holds
+them, then `VERDICT: PASS` or `VERDICT: FAIL`.
+
 ## Agent restrictions
 
 `mcp:` and `plugins:` (workflow level, overridable per agent step) narrow what an agent step
@@ -1418,6 +1542,25 @@ its implementing agent to leave the work uncommitted — an agent that commits a
 a clean tree and a human approving a blank screen. Nothing in the engine enforces it: a commit
 *removes* porcelain lines rather than adding them, so the write-guard's snapshot cannot see one
 either. Every shipped template says it in its `execute` prompt, and `scaffold.rs` pins that (`executing_templates_keep_their_pins`).
+
+### Recording what was approved (`attest:`)
+
+`attest:` on a `manual` or `approval` step lists files, each a templated path (relative paths
+resolve against the execution tree), whose content the human's answer stands for. When the
+gate is answered *continue*, the engine reads each file and records its path (absolute, forward
+slashes) and SHA-256 on the step's row in `run.json`: `attested: [{ path, sha256 }]`. The
+`step:manual-resolved` event carries the same list. *Retry* and *abort* record nothing, and a
+row that starts again (a later loop iteration, a resume re-running the gate) starts without
+one. A file that cannot be read when the gate is answered fails the step, naming it: an
+approval of nothing must not read as an approval of something. The `step:manual-resolved`
+event still records the human's choice, with an `error` saying why it was not recorded as an
+approval, and no `attested`. `validate` checks the paths'
+placeholders like any templated field.
+
+The point is that the record lives in engine-owned state rather than beside the files: a
+later check compares the file as it is now with what was approved (`whiphand check-stage
+--approved-by`, under *Stages*), so rewriting the file, even consistently with its
+neighbours, fails.
 
 ### Sending work back (`capture: review`)
 

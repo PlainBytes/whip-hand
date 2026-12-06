@@ -544,7 +544,19 @@ pub fn summarize_event(event: &JsObject) -> Option<LogRow> {
             step,
             format!("waiting on a human: {}", s(p("request").get("title"))),
         ),
-        "step:manual-resolved" => row(ty, step, format!("human answered: {}", s(p("choice")))),
+        "step:manual-resolved" => {
+            let error = p("error");
+            let text = if error.is_undefined() {
+                format!("human answered: {}", s(p("choice")))
+            } else {
+                format!(
+                    "human answered: {}, not recorded: {}",
+                    s(p("choice")),
+                    s(error)
+                )
+            };
+            row(ty, step, text)
+        }
         "loop:start" => row(
             ty,
             None,

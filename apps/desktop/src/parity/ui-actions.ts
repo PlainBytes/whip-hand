@@ -161,4 +161,16 @@ export const uiActions: Record<string, Record<string, string>> = {
   desktop: {
     _command: 'exempt:starts-this-app',
   },
+  // `whiphand check-stage` is a hidden helper a staged workflow's command
+  // steps call (`"{{ run.whiphand }}" check-stage …`); nobody starts it by hand.
+  'check-stage': {
+    _command: 'exempt:cli-only-called-by-workflow-command-steps',
+    '<stage>': 'exempt:cli-only',
+    '--collect': 'exempt:cli-only',
+    '--report': 'exempt:cli-only',
+    '--run-dir': 'exempt:cli-only',
+    '--require-stage': 'exempt:cli-only',
+    '--approved-by': 'exempt:cli-only',
+    '-C': 'exempt:cli-only',
+  },
 };

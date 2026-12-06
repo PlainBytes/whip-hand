@@ -13,12 +13,12 @@ Every `yaml` block below is a complete, valid workflow unless its first line is 
 | `name` | yes | Non-blank string, shown in run lists. |
 | `description` | no | One line of text. |
 | `inputs` | no | Input name → input spec (below). |
-| `on_findings` | no | `report` \| `loop` \| `interactive`. Overrides the workspace setting (default `report`) for a `verdict: true` step that is **not** inside a loop. |
+| `on_findings` | no | `report` \| `loop` \| `interactive`. Overrides the workspace's (default `report`) for a `verdict: true` step **outside** a loop. |
 | `worktree` | no | `true`, `false`, or `{ base, branch, sync }` (below). |
 | `mcp` | no | Workflow-default MCP policy, plus server definitions (below). |
 | `plugins` | no | Workflow-default plugin policy (below). |
 | `context` | no | Workflow-default context pack of agent steps (below). |
-| `budget` | no | `usd` (positive number): a run whose recorded cost (all steps, all attempts) reaches it stops before the next agent spawn (failed, resumable). `--max-cost` overrides; `--resume --extra-budget` raises. |
+| `budget` | no | `usd` (positive number): a run whose recorded cost (all steps and attempts) reaches it stops before its next agent spawn (failed, resumable). `--max-cost` overrides; `--resume --extra-budget` raises. |
 | `steps` | yes | Non-empty list of steps. |
 
 No other key is allowed at the root: `enabled:` or any step field there fails with
@@ -91,20 +91,20 @@ Runs an LLM CLI.
 | `runner` | yes | `claude`, `copilot` or `opencode`. |
 | `model` | no | Runner-specific model name (`opus`, `sonnet`, `haiku` for claude). Absent = runner default. |
 | `fallback_model` | no | Claude only: model used while `model` is busy or unavailable; others report `run:degraded`. |
-| `mode` | yes | `interactive`: a live session with the human; when it ends, a short headless "harvest" spawn writes the artifact. `headless`: runs alone, no human. |
-| `writes` | yes | `false`: file-edit tools are denied except for the step's own artifact, and any change to the working tree fails the step. `true`: may edit the tree. |
+| `mode` | yes | `interactive`: a live session with the human; when it ends, a headless "harvest" spawn writes the artifact. `headless`: runs alone. |
+| `writes` | yes | `false`: file-edit tools are denied except for the step's own artifact; any change to the tree fails the step. `true`: may edit the tree. |
 | `prompt` | yes | The task. Templated (`{{ inputs.* }}`, `{{ run.* }}`, `{{ loop.* }}`, `{{ stage.* }}`). The engine appends input paths, the artifact path and (for `verdict: true`) the verdict format; do not restate them. |
 | `output` | yes | Artifact file the agent writes. |
-| `allow_paths` | no | Globs (templated) a `writes: true` step may change; any other changed path fails the step. Paths with a `.whiphand` segment never count as changes. |
+| `allow_paths` | no | Globs (templated) a `writes: true` step may change; any other change fails the step. Paths with a `.whiphand` segment never count. |
 | `allow_commits` | no | `true` lets the agent move HEAD (commit). Default: an agent that commits fails the step. |
 | `effort` | no | `low` \| `medium` \| `high` \| `xhigh` \| `max`: the runner's reasoning effort. |
 | `harvest_timeout_ms` | no | Positive integer; an interactive step's harvest time limit. Default 300000. |
 | `timeout_ms` | no | Headless only, as on command steps: the runner is killed and the step fails. |
-| `max_budget_usd` | no | USD cap over every attempt (retries, resumes). Claude headless and harvests stop at what is left; opencode is checked after it; copilot (no USD cost) is not. |
+| `max_budget_usd` | no | USD cap over all attempts (retries, resumes). Claude headless and harvests stop at what is left; opencode is checked after it; copilot (no USD cost) is not. |
 | `mcp` | no | `{ allow: [...] }` or `{ deny: [...] }`; replaces the workflow `mcp` policy for this step. No `servers` here. |
 | `plugins` | no | `{ allow: [...] }` or `{ deny: [...] }`; replaces the workflow `plugins` policy. |
 | `context` | no | `none` or `{ inputs, diff, tests }`; replaces the workflow `context` (see "Context packs"). |
-| `tools` | no | Built-in tools the runner offers, e.g. `[read, search, shell]` (see "Built-in tools"). Absent = the runner's defaults. |
+| `tools` | no | Built-in tools the runner offers, e.g. `[read, search, shell]` (see "Built-in tools"). Absent: runner defaults. |
 | `inputs`, `verdict`, `enabled` | no | As above. |
 
 Tell an implementing agent to leave its work **uncommitted** when a later step reviews or
@@ -153,9 +153,10 @@ offered inside a loop) or *abort*.
 |---|---|---|
 | `title` | yes | Templated. |
 | `instructions` | yes | Templated. |
-| `capture` | no | `note`: free text, required to continue. `review`: an overall comment plus per-file comments, required to retry. Needs `output`. |
+| `capture` | no | `note`: free text, required to continue. `review`: overall and per-file comments, required to retry. Needs `output`. |
 | `show_diff` | no | `true` shows the working tree's diff against HEAD. |
-| `default` | no | `continue` \| `abort`: the answer `whiphand run --yes` takes. `ask`: only a human answers, never `--yes` (no terminal: the run fails, resumable). Required on every gate inside a `stages` step for `--yes` runs. |
+| `default` | no | `continue` \| `abort`: what `whiphand run --yes` answers. `ask`: only a human answers (`--yes` with no terminal: the run fails, resumable). Required on gates in `stages` for `--yes`. |
+| `attest` | no | Templated paths. On *continue*, each file's SHA-256 goes in `run.json`; a missing file fails the step. |
 | `output` | no | File the answer (and captured text) is written to. Required with `capture`. |
 | `inputs`, `verdict`, `enabled` | no | As above. Named inputs are shown to the human. |
 
@@ -189,7 +190,7 @@ Runs its body once per file matching a glob, one stage at a time, each gated by 
 
 | Field | Required | Value |
 |---|---|---|
-| `items` | yes | Glob, templated, re-evaluated before each stage; relative to the execution tree or absolute (`"{{ run.dir }}/plans/*.md"`). No match at the start fails the step. |
+| `items` | yes | Glob, templated, re-evaluated before each stage; relative to the execution tree or absolute (`"{{ run.dir }}/plans/*.md"`). No match for the first stage fails the step. |
 | `steps` | yes | Non-empty body. |
 | `max_retries` | no | Non-negative integer; rejections allowed per stage. Default 2 (3 attempts). |
 | `enabled` | no | As above. |
@@ -247,7 +248,7 @@ earlier `writes: true` step, `interactive` opens a live session. Prefer an expli
 | `{{ run.id }}`, `{{ run.slug }}`, `{{ run.name }}` | Run id, slug, display name | everywhere templated |
 | `{{ run.dir }}` | Run folder, absolute | steps only |
 | `{{ run.workdir }}` | Execution tree (worktree or workspace), absolute | steps only |
-| `{{ run.whiphand }}` | The `whiphand` CLI, absolute (also `$WHIPHAND_BIN` in command steps and agent sessions); quote it in `run:` (`'"{{ run.whiphand }}" validate x.yaml'`). A step using it fails when no CLI was found | steps only |
+| `{{ run.whiphand }}` | The `whiphand` CLI, absolute (also `$WHIPHAND_BIN` in command steps and agent sessions); quote it in `run:` (`'"{{ run.whiphand }}" validate x.yaml'`). Without a CLI, a step using it fails | steps only |
 | `{{ loop.iteration }}`, `{{ loop.max_iterations }}` | 1-based iteration, budget of the nearest loop | inside a loop |
 | `{{ stage.index }}`, `{{ stage.total }}`, `{{ stage.id }}`, `{{ stage.title }}` | Current stage | inside a stages step |
 

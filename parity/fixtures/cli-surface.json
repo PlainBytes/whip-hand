@@ -363,6 +363,53 @@
       "name": "desktop",
       "args": [],
       "options": []
+    },
+    {
+      "name": "check-stage",
+      "args": [
+        {
+          "name": "stage",
+          "required": false
+        }
+      ],
+      "options": [
+        {
+          "flags": "--collect",
+          "required": false,
+          "hasDefault": true,
+          "long": "--collect"
+        },
+        {
+          "flags": "--require-stage",
+          "required": false,
+          "hasDefault": true,
+          "long": "--require-stage"
+        },
+        {
+          "flags": "--approved-by <step>",
+          "required": true,
+          "hasDefault": false,
+          "long": "--approved-by"
+        },
+        {
+          "flags": "--report <file>",
+          "required": true,
+          "hasDefault": false,
+          "long": "--report"
+        },
+        {
+          "flags": "--run-dir <dir>",
+          "required": true,
+          "hasDefault": false,
+          "long": "--run-dir"
+        },
+        {
+          "flags": "-C <dir>",
+          "required": true,
+          "hasDefault": true,
+          "short": "-C"
+        }
+      ]
     }
   ]
 }

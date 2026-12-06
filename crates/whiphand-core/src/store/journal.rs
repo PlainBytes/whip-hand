@@ -554,7 +554,7 @@ impl Inner {
                     "loopId" => p("loopId"), "iteration" => p("iteration"), "outerLoops" => p("outerLoops"),
                     "stage" => p("stage"), "status" => "running", "startedAt" => now.as_str(),
                     "endedAt" => undef.clone(), "exitCode" => undef.clone(), "artifact" => undef.clone(),
-                    "verdict" => undef.clone(),
+                    "verdict" => undef.clone(), "attested" => undef.clone(),
                 };
                 self.begin_step(
                     &id_of("stepId"),
@@ -618,6 +618,10 @@ impl Inner {
                 self.open_waits(&now);
             }
             "step:manual-resolved" => {
+                let attested = p("attested");
+                if !attested.is_undefined() {
+                    self.upsert_step(&id_of("stepId"), &obj! { "attested" => attested });
+                }
                 self.manifest.set("manualPending", undef);
                 self.close_waits(&now);
             }

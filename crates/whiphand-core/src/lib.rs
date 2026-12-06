@@ -35,6 +35,7 @@ pub mod schema;
 pub mod secret_store;
 pub mod secrets;
 pub mod segment;
+pub mod stage_check;
 pub mod steps;
 pub mod storage;
 pub mod store;

@@ -219,6 +219,9 @@ fn manual(s: &ManualStep, kind: &str) -> JsObject {
             ManualDefault::Ask => "ask",
         }),
     );
+    if let Some(p) = &s.attest {
+        o.set("attest", strings(p));
+    }
     opt(&mut o, "output", s.output.clone());
     o
 }

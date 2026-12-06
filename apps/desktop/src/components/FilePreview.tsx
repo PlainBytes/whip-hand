@@ -653,11 +653,6 @@ export function FilePreview({
   // the reader to guess where to click first is a shortcut nobody finds.
   useShortcut('files.find', openFind, findable);
 
-  // Hooks must run before the early returns below, so the editor's controls
-  // are assembled here rather than beside the buttons they drive.
-  const hasEditableContent = loaded !== null
-    && (loaded.kind === 'markdown' || loaded.kind === 'text');
-
   if (!path) {
     return (
       <EmptyState icon={<DocumentText48Regular />} title="No file selected">Select a file to preview it.</EmptyState>

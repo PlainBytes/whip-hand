@@ -123,7 +123,7 @@ export function RestrictionPicker({
             </div>
           ))}
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 0 }}>
-            <Input
+            <Input className="wh-mono"
               aria-label={`Add ${label} name`}
               placeholder="name"
               size="small"

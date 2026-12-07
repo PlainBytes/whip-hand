@@ -1979,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "whiphand-agent"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2001,7 +2001,7 @@ dependencies = [
 
 [[package]]
 name = "whiphand-cli"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "clap",
  "serde_json",
@@ -2015,7 +2015,7 @@ dependencies = [
 
 [[package]]
 name = "whiphand-core"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
@@ -2035,14 +2035,14 @@ dependencies = [
 
 [[package]]
 name = "whiphand-job"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "windows-sys",
 ]
 
 [[package]]
 name = "whiphand-protocol"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2051,7 +2051,7 @@ dependencies = [
 
 [[package]]
 name = "whiphand-tui"
-version = "0.13.0"
+version = "0.16.0"
 dependencies = [
  "ansi-to-tui",
  "base64 0.23.1",

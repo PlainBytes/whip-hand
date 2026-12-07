@@ -37,6 +37,13 @@ describe('OpenInEditorButton', () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
+  it('opens a given file below the workdir, labelled as the file', async () => {
+    const openInEditor = vi.fn(() => Promise.resolve());
+    renderButton({ host: 'desktop', localFiles: true, openInEditor }, { worktree: undefined, file: 'docs/plan.md', iconOnly: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Open file in Visual Studio Code' }));
+    await waitFor(() => expect(openInEditor).toHaveBeenCalledWith('/ws', 'docs/plan.md', { kind: 'vscode' }));
+  });
+
   it('opens the workdir itself, labelled as the repository, without a worktree', async () => {
     const openInEditor = vi.fn().mockResolvedValue(undefined);
     renderButton({ host: 'desktop', localFiles: true, openInEditor }, { worktree: undefined });

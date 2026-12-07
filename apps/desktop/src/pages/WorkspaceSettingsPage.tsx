@@ -295,7 +295,7 @@ export function WorkspaceSettingsPage() {
         validationState={form.artifacts_dir.trim() === '' ? 'error' : 'none'}
         validationMessage={form.artifacts_dir.trim() === '' ? 'Artifacts directory is required' : undefined}
       >
-        <Input
+        <Input className="wh-mono"
           value={form.artifacts_dir}
           placeholder="Runs folder of this workspace's storage"
           onChange={(_e, data) => update(prev => ({ ...prev, artifacts_dir: data.value }))}

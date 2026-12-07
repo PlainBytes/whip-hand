@@ -9,6 +9,11 @@ const run = (extra: Partial<RunSummary> = {}): RunSummary => ({
 } as RunSummary);
 
 describe('RunCard', () => {
+  it('sets the duration in mono', () => {
+    render(<RunCard run={run({ status: 'succeeded', endedAt: '2026-01-01T00:01:30Z' })} waiting={false} stages={new Map()} onOpen={() => {}} />);
+    expect(screen.getByText('1m 30s').style.fontFamily).toBe('var(--font-mono)');
+  });
+
   it('is one button named for the run and its status, showing name, workflow and status', () => {
     const onOpen = vi.fn();
     render(<RunCard run={run()} waiting={false} stages={new Map()} onOpen={onOpen} />);

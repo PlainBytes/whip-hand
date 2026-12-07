@@ -41,7 +41,7 @@ import type { FileSystemPort } from '../files/fs-port.ts';
 import { DiffFileList } from '../diff/DiffFileList.tsx';
 import { DiffFileView } from '../diff/DiffFileView.tsx';
 import type { WorkingDiff } from '../diff/types.ts';
-import { DIFF_SOURCE_ID, type ReviewRequest } from './model.ts';
+import type { ReviewRequest } from './model.ts';
 import { SplitView } from '../components/SplitView.tsx';
 import { PaneHeader } from '../components/PaneHeader.tsx';
 import { SPLIT_NARROW_MAX_WIDTH, useNarrowLayout } from '../lib/use-narrow-layout.ts';

@@ -57,10 +57,113 @@ body {
 .pb-split__handle[aria-orientation="horizontal"].is-dragging::before,
 .pb-split__handle[aria-orientation="horizontal"]:focus-visible::before { width: 100%; height: 2px; }
 
-/* The side pane's divider reaches 4px into it (the package's grab area).
-   Its scroll area stops short of that, so the tree's scrollbar sits beside
-   the grab area, not under it; the hairline stays where it is. */
-.pb-pane--side:has(+ .pb-split__handle) .pb-pane__scroll { margin-inline-end: 4px; }
+/* The side pane's divider: the package centres its 9px grab area on the
+   hairline, reaching 4px into both panes, so it lay over the tree's
+   scrollbar. Here the hairline sits at the grab area's leading edge, on the
+   side pane's own edge, and the grab area reaches 8px into the main pane
+   only, whose edges are padding. The tree's scrollbar and the selected
+   row's highlight run right up to the hairline. The grip, centred on the
+   hairline, half overhangs the scrollbar, so it lets clicks through. */
+.pb-pane--side + .pb-split__handle[aria-orientation="vertical"] { margin-inline: 0 -8px; justify-content: flex-start; }
+.pb-pane--side + .pb-split__handle[aria-orientation="vertical"] .pb-split__grip { left: calc(var(--hairline) / 2); pointer-events: none; }
+
+/* Fields and switches, drawn as @plainbytes/ui Field draws them, on Fluent's
+   own controls (number fields included): 32px, a surface fill, a 1px line-strong edge on all four
+   sides (no accent underline), radius-s corners, the 2px indigo ring hugging
+   the edge on keyboard focus, a signal-fail edge when the control is
+   invalid. Height stays Fluent's own (32px medium, 24px small). The class is
+   doubled where Griffel's single-class rules would otherwise tie and win by
+   load order. */
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton) {
+  background-color: var(--surface);
+  border: var(--hairline) solid var(--line-strong);
+  border-radius: var(--radius-s);
+}
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton)::after { display: none; }
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):hover { border-color: var(--ink-muted); }
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):has(:focus-visible) {
+  border-color: var(--indigo);
+  outline: var(--focus-width) solid var(--indigo);
+  outline-offset: 0;
+}
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):has([aria-invalid="true"]) { border-color: var(--signal-fail); }
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton):has(:disabled) {
+  background-color: var(--surface-sunken);
+  border-color: var(--line);
+}
+/* A number field draws Fluent's edge on a ::before layer inside the root,
+   not on the root: hidden, so the root's edge above is the only one. */
+.pb .fui-SpinButton.fui-SpinButton::before { display: none; }
+/* The ring is the field's own, drawn on its edge above. The package's
+   global :focus-visible ring would otherwise land on the input, textarea or
+   button inside too, a second ring 2px inside the first. */
+.pb :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-Combobox, .fui-SpinButton) :focus-visible { outline: none; }
+/* Paths, commands, ids and names typed as code (`wh-mono` at the site). */
+.pb .wh-mono :is(input, textarea),
+.pb textarea.wh-mono { font: 400 13px/1.5 var(--font-mono); }
+
+.pb .fui-Field .fui-Field__label { font: 600 13px/1.3 var(--font-sans); color: var(--ink); }
+.pb .fui-Field .fui-Field__hint { font: 400 12px/1.35 var(--font-sans); color: var(--ink-muted); }
+.pb .fui-Field .fui-Field__validationMessage { font: 600 12px/1.35 var(--font-sans); }
+/* An error (Fluent marks the control invalid only for errors, not for
+   warnings, though both are role="alert") replaces the hint, in
+   signal-fail, and its words carry it without an icon. */
+.pb .fui-Field:has([aria-invalid="true"]) > .fui-Field__validationMessage { color: var(--signal-fail); }
+.pb .fui-Field:has([aria-invalid="true"]) > .fui-Field__hint { display: none; }
+.pb .fui-Field:has([aria-invalid="true"]) .fui-Field__validationMessageIcon { display: none; }
+
+/* Checkbox: radius-xs corners, indigo when checked (the theme's brand). */
+.pb .fui-Checkbox .fui-Checkbox__indicator.fui-Checkbox__indicator { border-radius: var(--radius-xs); }
+
+/* Switch: a radius-s track and a radius-xs thumb, never a pill. Fluent's
+   round thumb is an icon; it is hidden and drawn square instead. Its focus
+   ring is Fluent's own, round the switch and its label. The checked track's
+   class is tripled to stay indigo against Fluent's checked hover rule; only
+   an enabled switch is indigo, a disabled one is grey whichever way it is. */
+.pb .fui-Switch .fui-Switch__indicator.fui-Switch__indicator {
+  position: relative;
+  width: 32px;
+  height: 16px;
+  border-radius: var(--radius-s);
+  border: 0;
+  background-color: var(--surface);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+}
+.pb .fui-Switch .fui-Switch__indicator > svg { display: none; }
+.pb .fui-Switch .fui-Switch__indicator::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-xs);
+  background-color: var(--ink-muted);
+}
+.pb .fui-Switch .fui-Switch__input:enabled:checked ~ .fui-Switch__indicator.fui-Switch__indicator.fui-Switch__indicator { background-color: var(--indigo); box-shadow: none; }
+.pb .fui-Switch .fui-Switch__input:checked ~ .fui-Switch__indicator::after { left: 19px; }
+.pb .fui-Switch .fui-Switch__input:enabled:checked ~ .fui-Switch__indicator::after { background-color: var(--on-indigo); }
+.pb .fui-Switch .fui-Switch__input:disabled ~ .fui-Switch__indicator.fui-Switch__indicator { background-color: var(--surface-sunken); box-shadow: inset 0 0 0 var(--hairline) var(--line); }
+.pb .fui-Switch .fui-Switch__input:disabled ~ .fui-Switch__indicator::after { background-color: var(--line-strong); }
+
+/* The file preview's Source view (FilePreview.tsx), as @plainbytes/ui
+   CodeView draws code: mono 13/1.6, line numbers in ink-muted behind a
+   hairline, not selectable. The numbers are a column of their own beside
+   the code, in the same type so their lines stay level; the code scrolls
+   sideways on its own and the numbers stay put. */
+.wh-source { display: flex; align-items: flex-start; font: 400 13px/1.6 var(--font-mono); }
+.wh-source__ln {
+  flex: none;
+  padding-right: var(--space-3);
+  margin-right: var(--space-3);
+  border-right: var(--hairline) solid var(--line);
+  color: var(--ink-muted);
+  text-align: right;
+  white-space: pre;
+  user-select: none;
+}
+.wh-source__code { flex: 1; min-width: 0; margin: 0; overflow-x: auto; white-space: pre; font: inherit; }
+.wh-source__code code { font: inherit; }
 
 /* File tree row actions (FileTree.tsx): at the row's end, shown on hover and
    on the selected row, so the name keeps the width the rest of the time. */

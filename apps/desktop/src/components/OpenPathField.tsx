@@ -28,7 +28,7 @@ export function OpenPathField(
 
   return (
     <div style={{ display: 'flex', gap: 6 }}>
-      <Input
+      <Input className="wh-mono"
         aria-label="Workspace path"
         placeholder="/path/to/workspace"
         value={value}

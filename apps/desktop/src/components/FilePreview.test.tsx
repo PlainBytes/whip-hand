@@ -5,7 +5,8 @@ import { FileSystemProvider } from '../files/fs-context.tsx';
 import { MAX_RENDERED_PREVIEW_BYTES } from '../files/file-kind.ts';
 import { MAX_IMAGE_BYTES } from '../markdown/MarkdownImage.tsx';
 import { resolveInWorkspace } from '../markdown/resolve.ts';
-import { FilePreview, resetPreviewViewForTests } from './FilePreview.tsx';
+import { CapabilitiesProvider } from '../capabilities.tsx';
+import { displayPath, FilePreview, lineNumbers, resetPreviewViewForTests } from './FilePreview.tsx';
 
 // PdfView has its own tests (pdf/PdfView.test.tsx) against a fake pdf.js;
 // here it only has to be handed the right bytes. The stand-in shows what it
@@ -131,6 +132,18 @@ describe('FilePreview header', () => {
 });
 
 describe('FilePreview source toggle', () => {
+  it('numbers the lines beside the code, out of what is read and copied', async () => {
+    const text = 'const a = 1;\n\nconst b = `two\nlines`;\n';
+    renderPreview(fsWith({ '/ws/a.ts': text }), '/ws/a.ts');
+    await waitFor(() => expect(screen.getByTestId('preview-source').textContent).toBe(text));
+    const numbers = screen.getByTestId('preview-line-numbers');
+    expect(numbers.textContent).toBe('1\n2\n3\n4');
+    expect(numbers).toHaveAttribute('aria-hidden', 'true');
+    // Beside the code, not inside it: selecting the code selects no number.
+    expect(screen.getByTestId('preview-source').contains(numbers)).toBe(false);
+    expect(numbers.className).toBe('wh-source__ln');
+  });
+
   it('offers the source without entering edit mode', async () => {
     renderPreview(fsWith({ '/ws/a.md': '# Title' }), '/ws/a.md');
     fireEvent.click(await screen.findByRole('button', { name: 'Source' }));
@@ -1075,5 +1088,70 @@ describe('FilePreview live refresh', () => {
     await nextFrame();
 
     expect(scroller.scrollTop).toBe(0);
+  });
+});
+
+describe('displayPath', () => {
+  // Every case here holds on any host. POSIX case is left out: a Windows host
+  // folds case for every path (hostPlatform), so '/WS' is inside '/ws' there.
+  it.each([
+    ['inside a POSIX root', '/ws/docs/a.md', '/ws', 'docs/a.md'],
+    ['a root with a trailing separator', '/ws/docs/a.md', '/ws/', 'docs/a.md'],
+    ['inside a Windows root', 'C:\\ws\\docs\\a.md', 'C:\\ws', 'docs/a.md'],
+    ['a drive letter in another case', 'C:\\ws\\a.md', 'c:\\ws', 'a.md'],
+    ['a folder in another case on Windows', 'C:\\WS\\Docs\\a.md', 'C:\\ws', 'Docs/a.md'],
+    ['mixed separators', 'C:/ws\\docs/a.md', 'C:\\ws\\', 'docs/a.md'],
+    ['a sibling that shares the prefix', '/ws2/a.md', '/ws', '/ws2/a.md'],
+    ['a path outside the root', '/elsewhere/a.md', '/ws', '/elsewhere/a.md'],
+    ['a root of /', '/etc/hosts', '/', '/etc/hosts'],
+    ['a bare drive root', 'C:\\a.md', 'C:\\', 'C:/a.md'],
+    ['no root', 'C:\\ws\\a.md', undefined, 'C:/ws/a.md'],
+  ])('shows %s', (_name, path, root, shown) => {
+    expect(displayPath(path, root)).toBe(shown);
+  });
+});
+
+describe('lineNumbers', () => {
+  it.each([
+    ['an empty file has one line', '', '1'],
+    ['one line without a newline', 'a', '1'],
+    ['a final newline ends the last line', 'a\n', '1'],
+    ['blank lines count', 'a\n\nb', '1\n2\n3'],
+    ['a blank last line counts', 'a\n\n', '1\n2'],
+    ['Windows line ends', 'a\r\nb\r\n', '1\n2'],
+    ['classic Mac line ends', 'a\rb\r', '1\n2'],
+  ])('%s', (_name, text, expected) => {
+    expect(lineNumbers(text)).toBe(expected);
+  });
+});
+
+describe('FilePreview open in editor', () => {
+  function renderWithEditor(openInEditor: (workdir: string, relPath: string, editor: unknown) => Promise<void>, rootPath?: string) {
+    return render(
+      <CapabilitiesProvider value={{ host: 'desktop', localFiles: true, openInEditor }}>
+        <FileSystemProvider fs={fsWith({ '/ws/docs/a.ts': 'const a = 1;' })}>
+          <FilePreview path="/ws/docs/a.ts" rootPath={rootPath} onDirtyChange={() => {}} />
+        </FileSystemProvider>
+      </CapabilitiesProvider>,
+    );
+  }
+
+  it('opens the previewed file in the editor, relative to the root it is shown under', async () => {
+    const openInEditor = vi.fn(() => Promise.resolve());
+    renderWithEditor(openInEditor, '/ws');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open file in Visual Studio Code' }));
+    await waitFor(() => expect(openInEditor).toHaveBeenCalledWith('/ws', 'docs/a.ts', { kind: 'vscode' }));
+  });
+
+  it('says why under the header when the editor does not start', async () => {
+    renderWithEditor(() => Promise.reject(new Error('Couldn\'t start "code"')), '/ws');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open file in Visual Studio Code' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not open this file in the editor: Couldn\'t start "code"');
+  });
+
+  it('offers no editor button for a file shown without a root', async () => {
+    renderWithEditor(() => Promise.resolve());
+    await screen.findByTestId('preview-source');
+    expect(screen.queryByRole('button', { name: /^Open file in/ })).not.toBeInTheDocument();
   });
 });

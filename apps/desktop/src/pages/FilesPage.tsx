@@ -14,7 +14,7 @@ import { useFileTree } from '../files/use-file-tree.ts';
 import { useFileSystem } from '../files/fs-context.tsx';
 import { joinPath, parentPath, validateName } from '../files/tree-model.ts';
 import { DocumentAdd16Regular, FolderAdd16Regular } from '@fluentui/react-icons';
-import { FileTree } from '../components/FileTree.tsx';
+import { FileTree, type FocusRequest } from '../components/FileTree.tsx';
 import { TreePreviewSplit } from '../components/TreePreviewSplit.tsx';
 import { FilePreview } from '../components/FilePreview.tsx';
 import { Page } from '../components/Page.tsx';
@@ -46,6 +46,7 @@ export function FilesPage() {
   const tree = useFileTree(workspacePath);
   const fs = useFileSystem();
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const [dirty, setDirty] = useState(false);
   /** Action the dirty guard is holding until the user decides. */
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -230,7 +231,11 @@ export function FilesPage() {
       if (mode === 'newFile') {
         setOpenInEditMode(true);
         setSelectedPath(destination);
-      } else if (mode === 'rename' && selectedPath === target) {
+      }
+      // The dialog hands focus back to the row it came from, which a rename
+      // has replaced: point the tree at the new name's row instead.
+      if (mode === 'rename') setFocusRequest({ path: destination });
+      if (mode === 'rename' && selectedPath === target) {
         // Keep previewing the same file under its new name: FilePreview's
         // load effect already depends on `path`, and `destination` differs
         // from the old `selectedPath`, so setting it is enough to force a
@@ -258,6 +263,8 @@ export function FilesPage() {
       // else in the tree must not close what you were reading.
       if (wasOpen) setSelectedPath(null);
       setDeleting(null);
+      // Its row is gone: focus moves to the row now in its place.
+      setFocusRequest({ path: null });
     } catch (e) {
       setDeleteError(errorMessage(e));
     } finally {
@@ -291,6 +298,7 @@ export function FilesPage() {
             nodes={tree.nodes}
             expanded={tree.expanded}
             selectedPath={selectedPath}
+            focusRequest={focusRequest}
             onToggle={tree.toggle}
             onSelect={select}
             onCreateFile={dirPath => guarded({ kind: 'ops', mode: 'newFile', target: dirPath })}

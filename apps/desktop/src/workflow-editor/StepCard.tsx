@@ -253,7 +253,7 @@ export function StepCard({
                     validationState={fieldErrors?.run ? 'error' : 'none'}
                     validationMessage={fieldErrors?.run}
                   >
-                    <Textarea value={step.run} rows={8} onChange={(_e, data) => patch({ run: data.value })} />
+                    <Textarea className="wh-mono" value={step.run} rows={8} onChange={(_e, data) => patch({ run: data.value })} />
                   </Field>
                 )}
                 {(step.kind === 'manual' || step.kind === 'approval') && (
@@ -306,7 +306,7 @@ function StagesFields({
         validationMessage={fieldErrors?.items}
         style={{ flex: '1 1 min(320px, 100%)' }}
       >
-        <Input value={step.items} onChange={(_e, data) => patch({ items: data.value })} />
+        <Input className="wh-mono" value={step.items} onChange={(_e, data) => patch({ items: data.value })} />
       </Field>
       <Field
         label="Max retries"

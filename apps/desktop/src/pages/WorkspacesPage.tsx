@@ -31,7 +31,7 @@ import { OpenPathField } from '../components/OpenPathField.tsx';
 import { Page } from '../components/Page.tsx';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { RecentWorkspace, WorkspaceDetails, WorkspaceGit } from '../shared/protocol.gen.ts';
-import { formatStarted } from './run-columns.tsx';
+import { StartedAt } from './run-columns.tsx';
 import { Tag } from '../components/Tag.tsx';
 
 // Stable reference: an inline `?? []` in a zustand selector loops forever.
@@ -113,7 +113,7 @@ function WorkspaceCard({ w, actions }: { w: WorkspaceDetails; actions: ColumnAct
       <Text size={200}>
         {[gitLabel(w.git), statusLabel(w), w.storage === 'local' ? 'Project' : 'User folder', `${w.runCount} runs`].join(' · ')}
       </Text>
-      <Text size={200} style={dim}>Last opened {formatStarted(w.lastOpenedAt)}</Text>
+      <Text size={200} style={dim}>Last opened <StartedAt value={w.lastOpenedAt} /></Text>
       <WorkspaceActions w={w} actions={actions} wrap />
     </div>
   );
@@ -168,7 +168,7 @@ const makeColumns = (actions: ColumnActions): TableColumnDefinition<WorkspaceDet
         <Text>{w.runCount}</Text>
         {w.lastRunAt && (
           <Text size={100} style={{ color: 'var(--colorNeutralForeground3)' }}>
-            {formatStarted(w.lastRunAt)}
+            <StartedAt value={w.lastRunAt} />
           </Text>
         )}
       </span>
@@ -177,7 +177,7 @@ const makeColumns = (actions: ColumnActions): TableColumnDefinition<WorkspaceDet
   createTableColumn<WorkspaceDetails>({
     columnId: 'lastOpened',
     renderHeaderCell: () => 'Last opened',
-    renderCell: w => formatStarted(w.lastOpenedAt),
+    renderCell: w => <StartedAt value={w.lastOpenedAt} />,
   }),
   createTableColumn<WorkspaceDetails>({
     columnId: 'actions',

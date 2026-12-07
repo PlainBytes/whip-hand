@@ -797,7 +797,7 @@ pub async fn run(a: RunArgs) -> CmdResult {
         err_line(&format!("  ⚠ {w}"));
     }
     let workdir = opened.root.clone();
-    let prompter = Prompter::terminal(a.yes, a.json);
+    let prompter = Prompter::terminal(a.yes, a.json, &workdir);
 
     if let Some(problem) = usage_problem(&a) {
         err_line(problem);

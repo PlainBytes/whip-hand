@@ -413,6 +413,12 @@
                   "remember": true,
                   "multiline": false
                 },
+                "lint_command": {
+                  "required": false,
+                  "prompt": "Lint command (leave blank to skip linting)",
+                  "remember": true,
+                  "multiline": false
+                },
                 "push_command": {
                   "required": false,
                   "prompt": "Push command (leave blank to skip pushing)",
@@ -425,22 +431,77 @@
                 "base": "{{ inputs.base }}",
                 "branch": "feature/{{ run.slug }}"
               },
+              "mcp": {
+                "allow": []
+              },
+              "plugins": {
+                "allow": []
+              },
               "steps": [
                 {
-                  "id": "plan",
-                  "inputs": [
-                    "attachments"
+                  "kind": "loop",
+                  "id": "planning",
+                  "steps": [
+                    {
+                      "kind": "loop",
+                      "id": "plan-check",
+                      "steps": [
+                        {
+                          "id": "plan",
+                          "inputs": [
+                            "attachments",
+                            "collect-verify",
+                            "approve-verify"
+                          ],
+                          "kind": "agent",
+                          "runner": "claude",
+                          "model": "opus",
+                          "mode": "interactive",
+                          "writes": true,
+                          "prompt": "We are planning: {{ inputs.feature }}.\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me on a plan, then cut the work into stages. Order them so each builds on\nthe earlier ones, which the workflow will already have committed by the time it is\nbuilt, and keep each small enough to review in one sitting.\nWrite one file per stage into {{ run.dir }}/plans/, named NN-slug.md, and nowhere\nelse. The build turns every .md file in that folder into a stage, so put nothing\nelse there. Each stage file follows this template, and a command reads its\n`## Files` and `## Verify` sections, so keep to their formats exactly:\n# <Stage title>\nThe commit subject: imperative mood, at most 72 characters.\n## Goal\nWhat this stage achieves, and why, in plain sentences. It becomes the commit\nmessage's body.\n## Scope\nWhat to build or change.\n## Out of scope\nWhat this stage must leave alone, including work that belongs to a later stage.\n## Files\nEvery file the stage may add, change or delete: one path or glob per line, relative\nto the repository root, a `- ` bullet allowed, and nothing else on the line (no\nnotes, no prose, no code block). Put a path that holds spaces in backticks. A\nrename needs both the old and the new path. A change outside this list fails the\nstage's checks unless the executor explains it.\n## Acceptance criteria\nCheckable statements a reviewer can walk through one by one.\n## Verify\nExactly one fenced ```sh block and nothing else in the section: the exact commands\nthat exercise this stage, because the workflow's test command may not cover it. One\ncommand per line, run from the repository root (a trailing \\ continues a command\nonto the next line), no heredocs (<<). An empty block means none. The human approves\nthese exact lines, so do not rely on a script this same stage adds (its content\nwould be written after the approval): prefer commands that already exist (the test\nrunner, a linter, `grep`, `test -f <path>`), or a script an earlier stage adds.\nA human approves every stage's Verify commands when planning ends; the workflow\nthen runs them, exactly as approved, after every attempt at the stage.\nChange nothing in the repository. The artifact you write is the agreed plan as it\nnow stands, not a transcript of our conversation.\nIf a collect-verify log marked VERDICT: FAIL is attached, fix every section it\nnames. If Verify feedback is attached, the human asked for changes: make every one.\nBefore you tell me the plan is done, list {{ run.dir }}/plans/ and confirm that every\nstage file is there and that nothing was written elsewhere, then run\n    \"{{ run.whiphand }}\" check-stage --collect\nand fix every section it names until it prints VERDICT: PASS.\n",
+                          "output": "plan.md",
+                          "allow_paths": [
+                            "{{ run.dir }}/**"
+                          ],
+                          "mcp": {
+                            "deny": []
+                          },
+                          "plugins": {
+                            "deny": []
+                          }
+                        },
+                        {
+                          "id": "collect-verify",
+                          "verdict": true,
+                          "kind": "command",
+                          "run": "\"{{ run.whiphand }}\" check-stage --collect",
+                          "output": "collect-verify.log"
+                        }
+                      ],
+                      "until": "collect-verify",
+                      "max_iterations": 3
+                    },
+                    {
+                      "id": "approve-verify",
+                      "inputs": [
+                        "plan",
+                        "collect-verify"
+                      ],
+                      "verdict": true,
+                      "kind": "approval",
+                      "title": "Approve the Verify commands",
+                      "instructions": "The collect-verify log lists, stage by stage, the commands each stage's checks\nwill run in the work tree after every attempt, unattended. Approve to freeze\nthem, or request changes with comments: the planning session reopens with them\nattached.\n",
+                      "capture": "review",
+                      "default": "ask",
+                      "attest": [
+                        "{{ run.dir }}/verify.md",
+                        "{{ run.dir }}/verify.lock"
+                      ],
+                      "output": "verify-feedback.md"
+                    }
                   ],
-                  "kind": "agent",
-                  "runner": "claude",
-                  "model": "opus",
-                  "mode": "interactive",
-                  "writes": true,
-                  "prompt": "We are planning: {{ inputs.feature }}.\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me on a plan, then cut the work into stages. Order them so each builds on\nthe earlier ones, which the workflow will already have committed by the time it is\nbuilt, and keep each small enough to review in one sitting.\nWrite one file per stage into {{ run.dir }}/plans/, named NN-slug.md, and nowhere\nelse. The build turns every .md file in that folder into a stage, so put nothing\nelse there. Each stage file follows this template:\n# <Stage title>\n## Goal\nWhat this stage achieves, and why.\n## Scope\nWhat to build or change.\n## Out of scope\nWhat this stage must leave alone, including work that belongs to a later stage.\n## Files\nThe files it touches.\n## Acceptance criteria\nCheckable statements a reviewer can walk through one by one.\n## Verify\nThe exact command(s) that exercise this stage, because the workflow's test command\nmay not cover it.\nChange nothing in the repository. The artifact you write is the agreed plan as it\nnow stands, not a transcript of our conversation.\nBefore you tell me the plan is done, list {{ run.dir }}/plans/ and confirm that every\nstage file is there and that nothing was written elsewhere.\n",
-                  "output": "plan.md",
-                  "allow_paths": [
-                    "{{ run.dir }}/**"
-                  ]
+                  "until": "approve-verify",
+                  "max_iterations": 5
                 },
                 {
                   "kind": "stages",
@@ -453,13 +514,13 @@
                       "steps": [
                         {
                           "kind": "loop",
-                          "id": "test-fix",
+                          "id": "check-fix",
                           "steps": [
                             {
                               "id": "execute",
                               "inputs": [
                                 "stage",
-                                "tests",
+                                "checks",
                                 "review"
                               ],
                               "kind": "agent",
@@ -467,19 +528,33 @@
                               "model": "sonnet",
                               "mode": "headless",
                               "writes": true,
-                              "prompt": "Implement stage {{ stage.index }} of {{ stage.total }}: {{ stage.title }}.\nEarlier stages are implemented and already committed by the workflow —\nread the tree or `git log` if you need them. Implement only this stage,\nand leave it uncommitted: committing is the workflow's job, not yours. A\nhuman reads the working tree at the gate below, and the workflow commits\nit once they have accepted. If a tests log marked VERDICT: FAIL is\nattached, fix every failure first; if review findings are attached,\naddress every point.\nImplement everything the stage asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nThe files you changed or added, one line each.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, not only the workflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the stage, with the reason.\n## Findings addressed\nOnly when a tests log, review findings or rejection feedback were\nattached: one line per point, and how you addressed it.\n",
-                              "output": "execute-report.md"
+                              "prompt": "Implement stage {{ stage.index }} of {{ stage.total }}: {{ stage.title }}.\nEarlier stages are implemented and already committed by the workflow —\nread the tree or `git log` if you need them. Implement only this stage,\nand leave it uncommitted: committing is the workflow's job, not yours. A\nhuman reads the working tree at the gate below, and the workflow commits\nit once they have accepted. If a checks log marked VERDICT: FAIL is\nincluded, fix every failure it shows before anything else; if review\nfindings are included, address every point.\nImplement everything the stage asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nEvery path outside `.whiphand` that `git -c core.quotePath=false status\n--porcelain --untracked-files=all` shows when you are done, one path per\nline and nothing else on the line (a `- ` prefix is allowed; put a path\nholding spaces in backticks, not quotes). A rename lists both the old and\nthe new path. A check compares this list with the working tree.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, including the stage's `## Verify` commands, not only the\nworkflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the stage, with the reason. Name here, each with\nits reason, every changed path the stage's `## Files` does not cover: a\ncheck fails any such path this section does not name.\n## Findings addressed\nOnly when a checks log, review findings or rejection feedback were\nincluded: one line per point, and how you addressed it.\n",
+                              "output": "execute-report.md",
+                              "effort": "medium",
+                              "context": {
+                                "inputs": "inline",
+                                "tests": "tail"
+                              },
+                              "tools": [
+                                "read",
+                                "search",
+                                "edit",
+                                "shell"
+                              ]
                             },
                             {
-                              "id": "tests",
+                              "id": "checks",
+                              "inputs": [
+                                "execute"
+                              ],
                               "verdict": true,
                               "kind": "command",
-                              "run": "eval \"{{ inputs.test_command }}\"",
+                              "run": "failed=\nreport=$(\"{{ run.whiphand }}\" check-stage --approved-by approve-verify --require-stage --report \"$WHIPHAND_ARTIFACT_EXECUTE\" 2>&1) || failed=\" check-stage\"\nif [ -n \"{{ inputs.test_command }}\" ]; then\n  printf '== tests: %s\\n' \"{{ inputs.test_command }}\"\n  ( eval \"{{ inputs.test_command }}\" ) || failed=\"$failed tests\"\nelse\n  printf '== tests: [skipped] no test command\\n'\nfi\necho\nif [ -n \"{{ inputs.lint_command }}\" ]; then\n  printf '== lint: %s\\n' \"{{ inputs.lint_command }}\"\n  ( eval \"{{ inputs.lint_command }}\" ) || failed=\"$failed lint\"\nelse\n  printf '== lint: [skipped] no lint command\\n'\nfi\necho\nprintf '== stage checks and Verify commands (run before the tests and lint)\\n'\nprintf '%s\\n\\n' \"$report\" | sed '/^VERDICT:/d'\nif [ -n \"$failed\" ]; then\n  printf 'Failed:%s\\nVERDICT: FAIL\\n' \"$failed\"\n  exit 1\nfi\nprintf 'VERDICT: PASS\\n'\n",
                               "timeout_ms": 1800000,
-                              "output": "tests.log"
+                              "output": "checks.log"
                             }
                           ],
-                          "until": "tests",
+                          "until": "checks",
                           "max_iterations": 3
                         },
                         {
@@ -487,7 +562,7 @@
                           "inputs": [
                             "stage",
                             "execute",
-                            "tests"
+                            "checks"
                           ],
                           "verdict": true,
                           "kind": "agent",
@@ -495,8 +570,19 @@
                           "model": "opus",
                           "mode": "headless",
                           "writes": false,
-                          "prompt": "Review the uncommitted working-tree diff (`git diff` plus untracked\nfiles) against this stage only. Walk the stage requirement by\nrequirement and state for each whether it is met. If the implementer's\nreport says a previous rejection's feedback was addressed, check that every\npoint it names was actually addressed.\nCheck every claim in the execute report against the diff. A false claim\nis blocking. Also blocking:\n- HEAD moved, or the executor committed (check `git log`)\n- changes outside the stage's scope\n- an empty diff when the stage requires changes\n- a review or rejection point that was not addressed\nIf the attached tests log does not exercise the changed code, say so and\nrun the relevant tests yourself, with read-only commands only.\nAn improvement outside the stage is non-blocking at most.\n",
-                          "output": "review.md"
+                          "prompt": "Review the uncommitted change in this prompt against this stage only. The\nchecks log shows the tests, the lint command and the mechanical checks (a\nnon-empty diff, every changed path in the stage's ## Files or explained, the\nreport's ## Changed matching the diff, the approved Verify commands) already\npassed; do not redo them.\nWalk the stage's acceptance criteria one by one and state for each whether it\nis met and the code is correct. If the report says review findings or a\nprevious rejection's feedback were addressed, check that every point it names\nwas actually addressed.\nCheck every claim in the execute report about what the code does against the\ndiff. A false claim is blocking. Also blocking:\n- a path the checks log lists as [explained] whose reason does not hold\n- work that belongs to another stage or the stage's out of scope\n- a review or rejection point that was not addressed\nIf neither the checks log nor the report's ## Verified shows the changed code\nexercised, say so; you may run other read-only commands to check a claim.\nAn improvement outside the stage is non-blocking at most.\n",
+                          "output": "review.md",
+                          "effort": "high",
+                          "context": {
+                            "inputs": "inline",
+                            "diff": true,
+                            "tests": "tail"
+                          },
+                          "tools": [
+                            "read",
+                            "search",
+                            "shell"
+                          ]
                         }
                       ],
                       "until": "review",
@@ -524,18 +610,9 @@
                     },
                     {
                       "id": "commit-message",
-                      "inputs": [
-                        "stage",
-                        "review",
-                        "accept"
-                      ],
-                      "kind": "agent",
-                      "runner": "claude",
-                      "model": "haiku",
-                      "mode": "headless",
-                      "writes": false,
-                      "prompt": "Write the commit message for the change staged on this branch.\nIts source of truth is `git diff --cached`, plus the attached plan or stage\nfile, review and feedback for why the change was made. Do not copy or\nparaphrase an existing commit message, such as one from `git log`.\nThe subject is the first line: imperative mood, at most 72 characters, no\ntrailing period. Then one blank line, then a body of one to three lines, each\nwrapped at 72 characters, in plain sentences with no bullets. The body says\nwhat changed and why.\nTrailers such as `Co-Authored-By` are allowed. If you add any, put them after\nthe body, separated from it by one blank line.\nThe file holds the message and nothing else: no preamble, no code fences, no\nreview.\nIf the index is empty, write a one-line subject saying so instead of asking.\n",
-                      "output": "commit-message.md"
+                      "kind": "command",
+                      "run": "msg=\"{{ run.dir }}/commit-messages/{{ stage.id }}.txt\"\nmkdir -p \"{{ run.dir }}/commit-messages\" || exit 1\n{\n  printf '%s\\n' \"{{ stage.title }}\" | LC_ALL=C awk '\n    BEGIN { for (i = 128; i < 248; i++) byte[i] = sprintf(\"%c\", i) }\n    # The number of bytes that follow lead byte c in UTF-8; -1 for a\n    # continuation byte; 0 for ASCII.\n    function follows(c,  i) {\n      for (i = 128; i < 248; i++) if (byte[i] == c) break\n      if (i < 192) return i < 128 ? 0 : -1\n      return i < 224 ? 1 : i < 240 ? 2 : 3\n    }\n    {\n      s = $0\n      if (length(s) > 72) {\n        t = substr(s, 1, 73)\n        if (sub(/ +[^ ]*$/, \"\", t) && t != \"\") s = t\n        else {\n          n = 72; k = 0\n          while (n > 0 && follows(substr(s, n, 1)) < 0) { n--; k++ }\n          if (n > 0 && follows(substr(s, n, 1)) > k) n--; else n += k\n          s = substr(s, 1, n)\n        }\n      }\n      print s; exit\n    }'\n  LC_ALL=C awk '\n    function emit(line) { if (gap) print \"\"; gap = 0; print line }\n    function flush(  n, i, w, line) {\n      if (para == \"\") return\n      n = split(para, w, /[ \\t]+/); line = \"\"\n      for (i = 1; i <= n; i++) {\n        if (w[i] == \"\") continue\n        if (line == \"\") line = w[i]\n        else if (length(line) + 1 + length(w[i]) <= 72) line = line \" \" w[i]\n        else { emit(line); line = cont w[i] }\n      }\n      emit(line); para = \"\"; cont = \"\"\n    }\n    { sub(/\\r$/, \"\"); t = $0; sub(/^ */, \"\", t) }\n    fence != \"\" { if (goal) emit($0); if (substr(t, 1, 3) == fence) fence = \"\"; next }\n    /^ *(```|~~~)/ { if (goal) { flush(); emit($0) }; fence = substr(t, 1, 3); next }\n    /^ *##?([ \\t]|$)/ { if (goal) exit; goal = (tolower($0) ~ /^ *## +goal[ \\t#]*$/); gap = 1; next }\n    !goal { next }\n    /^[ \\t]*$/ { flush(); gap = 1; next }\n    /^[ \\t]*([-*+]|[0-9]+[.)])[ \\t]/ { flush(); para = t; cont = \"  \"; next }\n    { para = para \" \" $0 }\n    END { flush() }\n  ' \"$WHIPHAND_STAGE_PATH\"\n} > \"$msg\" || exit 1\ncat \"$msg\"\n",
+                      "output": "commit-message.log"
                     },
                     {
                       "id": "commit",
@@ -543,7 +620,7 @@
                         "commit-message"
                       ],
                       "kind": "command",
-                      "run": "git diff --cached --quiet && echo \"nothing to commit for this stage\" || git commit -F \"$WHIPHAND_ARTIFACT_COMMIT_MESSAGE\"",
+                      "run": "git diff --cached --quiet && echo \"nothing to commit for this stage\" || git commit --cleanup=whitespace -F \"{{ run.dir }}/commit-messages/{{ stage.id }}.txt\"",
                       "output": "commit.log"
                     }
                   ],

@@ -144,6 +144,12 @@ for the next small step on the same branch. Anything already uncommitted when it
 its commit; a first step records it, so the review does not count it against the run. `develop` is for a larger feature: on `feature/<run slug>` in its own git worktree,
 brought up to your trunk's remote state, it cuts the plan into stages and builds, reviews, accepts
 and commits them one at a time, then pushes the branch (leave the push command blank to skip that).
+Before any stage is built you approve, at a gate `--yes` never answers, the `## Verify` commands
+the planner wrote for every stage; each stage's `checks` then runs exactly those, plus your test
+and lint commands and `whiphand check-stage`, which also fails a change outside the stage's
+`## Files` that the executor does not explain. Its headless steps get the same lean defaults as
+`iterate`'s, and each stage's commit message is the stage's title and `## Goal`, written by a
+command rather than a model.
 `whiphand new-workflow` scaffolds from `iterate`. With `--from <file>` (or `--from -` for stdin) it
 saves that workflow file instead: it is validated first, and a file with problems prints them and
 writes nothing; its `name:` becomes the given name, its comments and layout are kept. An existing
@@ -374,8 +380,9 @@ steps:
 `execute` reads `tests`, `review` and `sign-off` as forward references, each resolving to its
 own loop's previous pass and dropped when that loop has none yet — so a round that requests
 changes, or a run that just failed its tests, sends fresh feedback back into the next attempt.
-That's the shape the starter workflows ship with (`iterate` names the step `checks`) — see
-`docs/design.md`'s "Sending work back" section for the nested-loop details.
+That's the shape the starter workflows ship with (`iterate` and `develop` name the step `checks`
+and run more than the tests in it) — see `docs/design.md`'s "Sending work back" section for the
+nested-loop details.
 
 **Step kinds.** `agent` (the default), `command`, `manual`, `approval`, and `loop` — a cycle
 over its own `steps` that repeats until its `until` step passes, bounded by
@@ -385,6 +392,8 @@ what a loop's `until` watches, and what `on_findings` (below) reacts to outside 
 
 **Human steps.** `manual` and `approval` stop the run and ask — on a terminal `whiphand`
 prompts you; without one it fails naming the step, unless `--yes` takes the step's default.
+The terminal prompt lists the step's inputs by path and prints any that is a command log
+(`.log`, up to 32 KB) in full, such as `develop`'s Verify commands.
 A gate with `default: ask` is never answered by `--yes` (or the desktop's auto-approve): it is
 asked on a terminal, and without one the run fails there, resumable.
 The desktop app gives the decision the whole page: `show_diff: true` shows the working tree
@@ -415,6 +424,8 @@ file, if it touched anything outside the given globs. See the shipped
 `develop` workflow and `docs/design.md`'s "Stages" section for the rest.
 The shipped `develop` workflow's stage gate defaults to `continue`, so `whiphand run --yes` or
 the desktop's "Approve gates automatically" switch accepts every stage without asking.
+Its Verify gate (`approve-verify`) is `default: ask`, so a run waits there for a human, and an
+unattended `--yes` run without a terminal fails there, resumable.
 That workflow's commit steps are POSIX shell lines; command steps run through a POSIX shell on every
 OS (see *Windows* below), so it runs unchanged on Linux, macOS and Windows.
 

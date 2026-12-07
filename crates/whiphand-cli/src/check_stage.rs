@@ -631,16 +631,22 @@ async fn check(c: Check) -> i32 {
     }
 
     // 4. verify.lock against what the gate approved.
-    match (&c.approved_by, &wired.manifest, &wired.lock) {
+    // Commands from a lock no human approved are never run.
+    let approved = match (&c.approved_by, &wired.manifest, &wired.lock) {
         (Some(step), Some(manifest), Some((path, bytes))) => {
-            check_approval(&mut log, manifest, step, path, bytes)
+            let before = log.failures.len();
+            check_approval(&mut log, manifest, step, path, bytes);
+            log.failures.len() == before
         }
-        _ => log.note(
-            "skipped",
-            "approval",
-            "no --approved-by: verify.lock is not checked against a human's approval",
-        ),
-    }
+        _ => {
+            log.note(
+                "skipped",
+                "approval",
+                "no --approved-by: verify.lock is not checked against a human's approval",
+            );
+            true
+        }
+    };
 
     // 5. The stage file against verify.lock, then 6. its frozen Verify commands.
     match (stage, &wired.lock) {
@@ -674,7 +680,11 @@ async fn check(c: Check) -> i32 {
                             ),
                         );
                     }
-                    run_verify(&mut log, &locked.commands, &c.workdir);
+                    if approved {
+                        run_verify(&mut log, &locked.commands, &c.workdir);
+                    } else {
+                        log.note("skipped", "verify", "the lock is not the approved one");
+                    }
                 }
                 Err(e) => {
                     log.fail("stage file", e);

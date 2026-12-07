@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### `develop` approves its Verify commands and writes commit messages without a model
+
+- Planning in the `develop` starter workflow is now a loop: the interactive `plan` writes the
+  stage files, a new `collect-verify` command runs `whiphand check-stage --collect`, and a stage
+  file whose `## Files` or `## Verify` it cannot parse sends the planner back with the log. Then
+  a new `approve-verify` gate shows you every stage's Verify commands. It is `default: ask`, so
+  `--yes` and the desktop's auto-approve never answer it; approving records the SHA-256 of
+  `verify.md` and `verify.lock` (`attest:`), and requesting changes reopens the planner with your
+  comments. The planner's prompt gives the strict section formats: `## Files` one path or glob
+  per line (both sides of a rename), `## Verify` one fenced `sh` block, one command per line, no
+  heredocs, and no command that runs a script the same stage adds.
+- Each stage's `tests` step is now `checks`, in a loop renamed `check-fix`, the same script as
+  `iterate`'s with a new optional `lint_command` input, and `check-stage --approved-by
+  approve-verify --require-stage`: besides an empty diff and `## Changed`, it fails a change
+  outside the stage's `## Files` that the report does not explain under `## Deviations from the
+  plan`, a `verify.lock` that is not what you approved or a stage file changed since, and runs
+  the stage's approved Verify commands. A stage that changes nothing now fails its checks and
+  reaches `accept` with that log.
+- `commit-message` is a command step, not a Haiku session: the subject is the stage's `# title`,
+  cut at 72 bytes on a character boundary, and the body its `## Goal`, wrapped at 72, fenced
+  blocks kept as they are. The message is written to
+  `commit-messages/<stage id>.txt` in the run folder, which `commit` passes to
+  `git commit --cleanup=whitespace -F`.
+- The same lean defaults as `iterate`: no plugins or MCP servers in headless steps, the
+  interactive `plan` keeps yours; `execute` read, search, edit, shell at `medium` with its inputs
+  and the checks log's tail in its prompt; `review` read, search, shell at `high` with its
+  inputs, the diff and the checks log's tail, and a prompt trimmed to the judgement.
+- A copy of the old `develop` reads as *modified*; `whiphand restore-workflows develop --replace`
+  takes the new one.
+- The terminal's gate prompt prints, under the list of input paths, every input that is a command
+  log (`.log`, up to 32 KB) in full, so `approve-verify` shows the commands themselves.
+- `whiphand check-stage` no longer runs a stage's Verify commands when the `approval` check
+  failed: they come from a lock no human approved, and are reported as `[skipped]`.
+- `check-stage` (and so `--collect`) refuses a `## Verify` line holding a control character
+  other than tab (ESC, a lone CR, DEL, C1 controls), a Unicode bidi override, isolate or mark, or
+  a zero-width or line-separator character, naming
+  the line: such a line can show the human one command while running another. The terminal's
+  gate prompt prints any such character in what it shows visibly (`^[`, `\u{202e}`).
+
 ### Leaner `iterate` with deterministic checks
 
 - The `iterate` starter workflow loads no plugins or MCP servers in its headless steps

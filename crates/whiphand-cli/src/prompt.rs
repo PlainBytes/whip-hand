@@ -11,9 +11,13 @@ use tokio_util::sync::CancellationToken;
 use whiphand_core::engine::manual::ManualResponse;
 use whiphand_core::js::{Record, is_js_whitespace};
 use whiphand_core::jsval::{JsObject, JsValue, ObjExt};
+use whiphand_core::stage_check::show_hidden_chars;
 use whiphand_core::types::Workflow;
 
 use crate::io::err_raw;
+
+/// The largest command log a gate prints in full on the terminal.
+const INLINE_LOG_MAX: u64 = 32 * 1024;
 
 const AUTO_NOTE: &str = "(auto-approved by --yes; no note provided)";
 
@@ -23,6 +27,8 @@ pub struct Prompter {
     /// `--yes`: resolve manual steps to their default instead of asking.
     pub yes: bool,
     pub is_tty: bool,
+    /// The workspace root a gate's workspace-relative artifact paths resolve against.
+    root: String,
     write: Box<dyn Fn(&str)>,
     read: ReadLine,
 }
@@ -57,10 +63,11 @@ fn s(v: &JsValue) -> String {
 
 impl Prompter {
     /// The real terminal. `json` runs never prompt: their stdin is not a person.
-    pub fn terminal(yes: bool, json: bool) -> Self {
+    pub fn terminal(yes: bool, json: bool, root: &str) -> Self {
         Prompter {
             yes,
             is_tty: !json && std::io::stdin().is_terminal(),
+            root: root.to_string(),
             write: Box::new(err_raw),
             read: Box::new(read_stdin_line),
         }
@@ -77,6 +84,7 @@ impl Prompter {
         Prompter {
             yes,
             is_tty,
+            root: String::new(),
             write: out,
             read: Box::new(move || {
                 let next = answers.borrow_mut().pop_front();
@@ -97,8 +105,12 @@ impl Prompter {
         }
     }
 
+    /// Everything a gate shows comes from the workflow, an agent or a command,
+    /// none of it terminal control: a control character (ESC, a lone CR) or a
+    /// bidi override is printed visibly, so text cannot hide or reorder itself
+    /// (a Verify command the human approves, say).
     fn render_request(&self, request: &JsObject) {
-        let w = &self.write;
+        let w = |text: &str| (self.write)(&show_hidden_chars(text));
         let heading = if request.str_prop("kind") == Some("approval") {
             "Decision"
         } else {
@@ -138,10 +150,32 @@ impl Prompter {
             for a in artifacts {
                 w(&format!("  - {}: {}\n", s(a.get("id")), s(a.get("path"))));
             }
+            for a in artifacts {
+                if let Some(text) = self.inline_log(&s(a.get("path"))) {
+                    w(&format!("\n{}:\n{}\n", s(a.get("id")), js_trim_end(&text)));
+                }
+            }
         }
         if let Some(diff) = context.get("diff").as_str().filter(|d| !d.is_empty()) {
             w(&format!("\nWorking tree diff:\n{}\n", js_trim_end(diff)));
         }
+    }
+
+    /// A command step's log, for printing in full under the gate: unlike an
+    /// agent's document, it is what a command printed, such as the Verify
+    /// commands a human approves, and a terminal has no other way to show it.
+    /// Only a `.log` of at most [`INLINE_LOG_MAX`] bytes; any other stays a path.
+    fn inline_log(&self, path: &str) -> Option<String> {
+        if !path.ends_with(".log") {
+            return None;
+        }
+        let native = whiphand_core::path_form::to_native(path, &self.root);
+        let meta = std::fs::metadata(&native).ok()?;
+        if meta.len() > INLINE_LOG_MAX {
+            return None;
+        }
+        let bytes = std::fs::read(&native).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// `Frontend.runManual`.
@@ -414,6 +448,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_gate_shows_control_characters_instead_of_obeying_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir
+            .path()
+            .join("collect.log")
+            .to_string_lossy()
+            .replace('\\', "/");
+        // On a terminal this would erase `echo hi` and show only `true`.
+        std::fs::write(
+            &log,
+            "```sh\necho hi\u{1b}[2K\rtrue\necho \u{202e}ih\n```\n",
+        )
+        .unwrap();
+        let req = request(json!({
+            "context": {
+                "artifacts": [{ "id": "collect-verify", "path": log }],
+                "diff": "+echo \u{1b}[31mred\u{1b}[0m\r\n",
+            },
+        }));
+        let (_, text) = ask(vec!["a"], req).await;
+        assert!(
+            text.contains("echo hi^[[2K^Mtrue\necho \\u{202e}ih\n"),
+            "{text}"
+        );
+        assert!(text.contains("+echo ^[[31mred^[[0m"), "{text}");
+        assert!(
+            !text.contains('\u{1b}') && !text.contains('\u{202e}'),
+            "{text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_gate_prints_a_small_command_log_in_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_string_lossy().replace('\\', "/");
+        std::fs::write(path("collect.log"), "## 01-api\n```sh\ncargo test\n```\n").unwrap();
+        std::fs::write(path("plan.md"), "the plan body\n").unwrap();
+        let big = "x".repeat(INLINE_LOG_MAX as usize + 1);
+        std::fs::write(path("big.log"), &big).unwrap();
+        let req = request(json!({ "context": { "artifacts": [
+            { "id": "plan", "path": path("plan.md") },
+            { "id": "collect-verify", "path": path("collect.log") },
+            { "id": "big", "path": path("big.log") },
+        ] } }));
+        let (_, text) = ask(vec!["a"], req).await;
+        assert!(
+            text.contains(&format!("  - collect-verify: {}\n", path("collect.log"))),
+            "{text}"
+        );
+        assert!(
+            text.contains("\ncollect-verify:\n## 01-api\n```sh\ncargo test\n```\n"),
+            "{text}"
+        );
+        // A document stays a path, and so does a log past the cap.
+        assert!(!text.contains("the plan body"), "{text}");
+        assert!(!text.contains("xxxx"), "{text}");
+    }
+
+    #[tokio::test]
     async fn on_a_terminal_it_renders_the_question_and_reads_a_choice() {
         let (got, text) = ask(vec!["a"], request(json!({}))).await;
         assert_eq!(got.unwrap(), choice("abort"));
@@ -515,6 +608,7 @@ mod tests {
         let p = Prompter {
             yes: false,
             is_tty: true,
+            root: String::new(),
             write: out,
             read: Box::new(|| Box::pin(std::future::pending())),
         };

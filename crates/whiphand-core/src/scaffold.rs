@@ -820,6 +820,293 @@ mod tests {
         assert!(at("check-stage") < at("eval \"{{ inputs.test_command }}\""));
     }
 
+    /// `develop` gets iterate's lean defaults, plus what stage files allow: a
+    /// human approves every stage's Verify commands when planning ends (the
+    /// checks hold the frozen list to that approval), and each stage's commit
+    /// message is written by a command from the stage file, not by a model.
+    #[test]
+    fn develop_ships_lean_defaults() {
+        use crate::types::{
+            BuiltinTool as T, Capture, ContextDiff, ContextInputs, ContextTests, EffortLevel,
+            ManualDefault, Restriction, Step, StepMode, effective_context,
+        };
+        fn find<'a>(steps: &'a [Step], id: &str) -> Option<&'a Step> {
+            steps.iter().find_map(|s| {
+                if s.id() == id {
+                    Some(s)
+                } else if s.is_container() {
+                    find(s.child_steps(), id)
+                } else {
+                    None
+                }
+            })
+        }
+        let text = read_template("develop");
+        let wf = parse_workflow(text).unwrap();
+        let none = Some(Restriction::Allow(vec![]));
+        let open = Some(Restriction::Deny(vec![]));
+        assert_eq!(wf.mcp.as_ref().unwrap().restriction, none);
+        assert_eq!(wf.plugins.as_ref().unwrap().restriction, none);
+        assert!(wf.inputs.as_ref().unwrap().get("lint_command").is_some());
+        let agent = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Agent(a)) => a.clone(),
+            _ => panic!("{id} is not an agent step"),
+        };
+        let command = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Command(c)) => c.clone(),
+            _ => panic!("{id} is not a command step"),
+        };
+        let until = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Loop(l)) => l.until.clone(),
+            _ => panic!("{id} is not a loop"),
+        };
+
+        // Planning: plan → collect-verify until it parses, then the human
+        // approves the commands; a rejection reopens the plan.
+        let plan = agent("plan");
+        assert_eq!(plan.mode, StepMode::Interactive);
+        assert_eq!(plan.mcp.as_ref().unwrap().restriction, open);
+        assert_eq!(plan.plugins.as_ref().unwrap().restriction, open);
+        assert_eq!((plan.tools.as_ref(), plan.effort), (None, None));
+        for needed in ["collect-verify", "approve-verify"] {
+            assert!(plan.inputs.as_ref().unwrap().iter().any(|i| i == needed));
+        }
+        for format in [
+            "## Files",
+            "## Verify",
+            "```sh",
+            "<<",
+            "both the old and the new path",
+        ] {
+            assert!(plan.prompt.contains(format), "plan prompt: {format}");
+        }
+        assert_eq!(until("plan-check"), "collect-verify");
+        assert_eq!(until("planning"), "approve-verify");
+        let collect = command("collect-verify");
+        assert_eq!(collect.verdict, Some(true));
+        assert_eq!(collect.run, "\"{{ run.whiphand }}\" check-stage --collect");
+        let Some(Step::Approval(gate)) = find(&wf.steps, "approve-verify") else {
+            panic!("approve-verify is not an approval step")
+        };
+        assert_eq!(gate.default, Some(ManualDefault::Ask));
+        assert_eq!(gate.capture, Some(Capture::Review));
+        assert_eq!(gate.verdict, Some(true));
+        assert!(
+            gate.inputs
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|i| i == "collect-verify")
+        );
+        assert_eq!(
+            gate.attest.as_deref(),
+            Some(
+                &[
+                    "{{ run.dir }}/verify.md".to_string(),
+                    "{{ run.dir }}/verify.lock".to_string()
+                ][..]
+            )
+        );
+
+        // Each stage: execute → checks until they pass, then review.
+        for (id, tools, effort) in [
+            (
+                "execute",
+                &[T::Read, T::Search, T::Edit, T::Shell][..],
+                EffortLevel::Medium,
+            ),
+            (
+                "review",
+                &[T::Read, T::Search, T::Shell][..],
+                EffortLevel::High,
+            ),
+        ] {
+            let a = agent(id);
+            assert_eq!(a.mode, StepMode::Headless, "{id}");
+            assert_eq!(a.tools.as_deref(), Some(tools), "{id}");
+            assert_eq!(a.effort, Some(effort), "{id}");
+            let c = effective_context(&wf, &a).unwrap();
+            assert_eq!(c.inputs, ContextInputs::Inline, "{id}");
+            assert_eq!(c.diff != ContextDiff::Off, id == "review", "{id}");
+            assert_eq!(c.tests, ContextTests::Tail, "{id}");
+        }
+        assert!(agent("execute").prompt.contains("both the old and"));
+        assert_eq!(until("check-fix"), "checks");
+        let checks = command("checks");
+        assert_eq!(checks.verdict, Some(true));
+        assert!(checks.run.contains(
+            "\"{{ run.whiphand }}\" check-stage --approved-by approve-verify --require-stage \
+             --report \"$WHIPHAND_ARTIFACT_EXECUTE\""
+        ));
+        assert!(checks.run.contains("eval \"{{ inputs.lint_command }}\""));
+        let at = |needle: &str| checks.run.find(needle).unwrap();
+        assert!(at("check-stage") < at("eval \"{{ inputs.test_command }}\""));
+
+        // The commit message is a command: no step but plan, execute and
+        // review spawns a model.
+        let message = command("commit-message");
+        let file = "\"{{ run.dir }}/commit-messages/{{ stage.id }}.txt\"";
+        assert!(message.run.contains(&format!("msg={file}")));
+        assert!(message.run.contains("\"{{ stage.title }}\""));
+        assert!(message.run.contains("goal"));
+        assert!(
+            command("commit")
+                .run
+                .contains(&format!("git commit --cleanup=whitespace -F {file}"))
+        );
+        let mut agents = Vec::new();
+        fn agents_in(steps: &[Step], out: &mut Vec<String>) {
+            for s in steps {
+                match s {
+                    Step::Agent(a) => out.push(a.id.clone()),
+                    _ if s.is_container() => agents_in(s.child_steps(), out),
+                    _ => {}
+                }
+            }
+        }
+        agents_in(&wf.steps, &mut agents);
+        assert_eq!(agents, ["plan", "execute", "review"]);
+    }
+
+    /// develop's commit-message script, run through the shell and awk command
+    /// steps use: a CRLF stage file whose ## Goal holds paragraphs, bullets
+    /// and a fenced block (with a `# comment` that is not a heading), and
+    /// titles that are cut at a space, or on a UTF-8 character boundary.
+    #[test]
+    fn develop_writes_the_commit_message_from_the_stage_file() {
+        use crate::process::shell::{ShellResult, resolve_shell};
+        use crate::types::Step;
+        let ShellResult::Ok(shell) = resolve_shell() else {
+            eprintln!("skipped: no POSIX shell");
+            return;
+        };
+        let path = if cfg!(windows) {
+            Some(crate::engine::command::path_with_shell_dir(
+                &shell,
+                std::env::var("PATH").ok().as_deref(),
+            ))
+        } else {
+            None
+        };
+        let sh = |script: &str, cwd: &std::path::Path| {
+            let mut cmd = std::process::Command::new(&shell);
+            cmd.arg("-c").arg(script).current_dir(cwd);
+            if let Some(p) = &path {
+                cmd.env("PATH", p);
+            }
+            cmd
+        };
+        let has = |tool: &str| {
+            sh(&format!("command -v {tool}"), std::path::Path::new("."))
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        if !has("awk") {
+            eprintln!("skipped: no awk");
+            return;
+        }
+        let wf = parse_workflow(read_template("develop")).unwrap();
+        let Some(Step::Stages(build)) = wf.steps.iter().find(|s| s.id() == "build") else {
+            panic!("no build stages step")
+        };
+        let Some(Step::Command(step)) = build.steps.iter().find(|s| s.id() == "commit-message")
+        else {
+            panic!("commit-message is not a command step")
+        };
+        // As command steps see them: each placeholder is a shell variable.
+        let script = step
+            .run
+            .replace("{{ run.dir }}", "${WHIPHAND_RUN_DIR}")
+            .replace("{{ stage.id }}", "${WHIPHAND_STAGE_ID}")
+            .replace("{{ stage.title }}", "${WHIPHAND_STAGE_TITLE}");
+        assert!(!script.contains("{{"), "{script}");
+        let dir = tempfile::tempdir().unwrap();
+        let stage = dir.path().join("01-api.md");
+        let text = "# ignored: the title comes from the engine\n\
+            ## Out of scope\n```sh\n## Goal\n```\n\
+            ## Goal\n\
+            Parse the stage sections strictly, so a check can fail precisely instead of\n\
+            guessing at what the planner meant.\n\
+            \n\
+            - a bullet that runs on long enough to need wrapping at seventy-two columns\n\
+            - second\n\
+            \n\
+            ```sh\n# a comment, not a heading\ncargo test   --all\n\n```\n\
+            After the fence.\n\
+            ## Scope\nNot this.\n";
+        std::fs::write(&stage, text.replace('\n', "\r\n")).unwrap();
+        let body = "\n\
+            Parse the stage sections strictly, so a check can fail precisely instead\n\
+            of guessing at what the planner meant.\n\
+            \n\
+            - a bullet that runs on long enough to need wrapping at seventy-two\n\
+            \x20 columns\n\
+            - second\n\
+            \n\
+            ```sh\n# a comment, not a heading\ncargo test   --all\n\n```\n\
+            After the fence.\n";
+        let long =
+            "Add the stage parser and wire it into check-stage for every staged workflow run";
+        let accents = format!("a{}", "é".repeat(40));
+        let euros = format!("x{}", "€".repeat(30));
+        for (title, subject) in [
+            (
+                long,
+                "Add the stage parser and wire it into check-stage for every staged",
+            ),
+            // 72 bytes would end inside an é (2 bytes) or a € (3 bytes).
+            (accents.as_str(), &format!("a{}", "é".repeat(35))[..]),
+            (euros.as_str(), &format!("x{}", "€".repeat(23))[..]),
+            ("Short title", "Short title"),
+        ] {
+            let out = sh(&script, dir.path())
+                .env("WHIPHAND_RUN_DIR", dir.path())
+                .env("WHIPHAND_STAGE_ID", "01-api")
+                .env("WHIPHAND_STAGE_TITLE", title)
+                .env("WHIPHAND_STAGE_PATH", &stage)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let message = std::fs::read(dir.path().join("commit-messages/01-api.txt")).unwrap();
+            let message = String::from_utf8(message).expect("the message is valid UTF-8");
+            assert_eq!(message, format!("{subject}\n{body}"), "{title}");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), message);
+        }
+
+        // develop's commit step keeps the last message as written, the `#`
+        // line in its fence included (git's default cleanup strips it).
+        if !has("git") {
+            eprintln!("skipped the commit: no git");
+            return;
+        }
+        let Some(Step::Command(commit)) = build.steps.iter().find(|s| s.id() == "commit") else {
+            panic!("commit is not a command step")
+        };
+        let commit = commit
+            .run
+            .replace("{{ run.dir }}", "${WHIPHAND_RUN_DIR}")
+            .replace("{{ stage.id }}", "${WHIPHAND_STAGE_ID}")
+            .replace(
+                "git commit",
+                "git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit",
+            );
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let mut setup = sh("git init -q && echo x > a.txt && git add a.txt", &repo);
+        assert!(setup.output().unwrap().status.success());
+        let out = sh(&commit, &repo)
+            .env("WHIPHAND_RUN_DIR", dir.path())
+            .env("WHIPHAND_STAGE_ID", "01-api")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let logged = sh("git log -1 --format=%B", &repo).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&logged.stdout).trim_end(),
+            format!("Short title\n{body}").trim_end()
+        );
+    }
+
     #[test]
     fn executing_templates_keep_their_pins() {
         for name in ["iterate", "develop"] {

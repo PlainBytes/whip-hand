@@ -1022,7 +1022,7 @@ that point: the loop and every loop enclosing it inside the stages body stop the
 whatever round they were in, so an outer review loop does not go round again spending its
 budget before a human sees anything. The stage carries on to its next body-level step, which
 the rule above guarantees includes a gate. The gate is told once per loop that ran out
-("The review cycle 'test-fix' never passed within 3 iterations — its findings are attached."),
+("The review cycle 'check-fix' never passed within 3 iterations — its findings are attached."),
 and that loop's `until` artifact is put in front of the human even if the gate did not list
 it. A loop that sets its own `on_exhausted: interactive` still opens triage and stops the run,
 as it does outside a stage. Outside a `stages` step, loop exhaustion is unchanged.
@@ -1043,7 +1043,9 @@ genuine failure from before the `stages` step began is not erased by it either.
 **A stage with no diff is a normal stage.** A stage whose work turned out to need no change
 to the tree — a no-op refactor stage, a stage that was already satisfied by earlier work —
 still goes through `accept` like any other: the diff the gate shows is simply empty, and
-accepting it says "correct, move on" rather than "here is a change". The shipped workflow's
+accepting it says "correct, move on" rather than "here is a change". (In the shipped `develop`
+its `checks` fail an empty diff, so its `check-fix` loop runs out and hands the stage to the
+gate with that log; the human can still accept it.) The shipped workflow's
 per-stage `commit` step accounts for this: a bare `git commit` would exit 1 ("nothing to
 commit") and fail the run right there, so it checks the index first (`git diff --cached
 --quiet && echo … || git commit -F …`) and exits 0 without committing when there is nothing
@@ -1123,7 +1125,12 @@ for a workflow that wants to tell the two apart.
 - A stage file's `## Verify`: exactly one fenced `sh` block and nothing else in the section. One
   command per line, a trailing `\` continuing it onto the next; blank lines and `#` lines are
   skipped. An empty block means the stage has no command. A heredoc (`<<`) is refused: its
-  body lines would run as commands of their own.
+  body lines would run as commands of their own. So is a line holding a character a terminal
+  does not print as text (a C0 control other than tab, such as ESC or a lone CR; DEL; a C1
+  control; a bidi override, isolate or mark, U+061C, U+200E–U+200F, U+202A–U+202E and
+  U+2066–U+2069; a zero-width or line-separator character, U+200B–U+200D, U+2028–U+2029,
+  U+2060–U+2065 and U+FEFF): it could make the line the human approves look like another
+  command.
 - An execute report's `## Changed`: one file path per line, like `## Files` but no globs or
   directories, compared with the changed paths exactly (case-sensitively). It may be empty.
   A rename counts as both its old and its new path, so both belong in `## Changed`, and both
@@ -1194,7 +1201,9 @@ by rewriting the stage and the lock to match: that now fails `approval`.
 6. *Verify*: each of the stage's commands **from `verify.lock`**, never from the stage file, run
    in the work tree through the shell command steps use (`/bin/sh`, Git for Windows' `sh.exe` on
    Windows, its directory first on `PATH`), one `sh -c` each, its output passed through and its
-   exit code logged. A non-zero exit fails.
+   exit code logged. A non-zero exit fails. When the *approval* check failed, none of them
+   runs (`[skipped] verify: the lock is not the approved one`): a lock no human approved
+   holds commands nobody has read.
 
 With no stage file (no argument and no `$WHIPHAND_STAGE_PATH`, as in a workflow without
 stages) the scope, stage-file and Verify checks are `[skipped]` and only the diff and the report
@@ -1675,6 +1684,65 @@ The reviewer stays an independent session: it gets the plan, the report, the che
 baseline and the diff in its prompt, not the executor's reasoning, and its prompt keeps only the
 judgement (each requirement met, the code correct, the report's claims true, scope); it may still
 run read-only commands such as the plan's `## Verify`.
+
+**What each `develop` step gets.** The same lean defaults (`plugins:`/`mcp:` `{ allow: [] }`, the
+interactive `plan` opting back in with `{ deny: [] }`), with the stage file as the plan, so the
+checks can also hold each stage to its `## Files` and its approved `## Verify` commands:
+
+```
+planning (loop, until approve-verify, 5 rounds)
+  plan-check (loop, until collect-verify, 3 rounds)
+    plan            interactive; writes the stage files to {{ run.dir }}/plans/
+    collect-verify  check-stage --collect: verify.md and verify.lock, or the sections it cannot parse
+  approve-verify    approval, default: ask, attest: [verify.md, verify.lock], capture: review
+build (stages, one per plans/*.md)
+  do-review (loop, until review)
+    check-fix (loop, until checks)
+      execute       sonnet, medium; read, search, edit, shell; { inputs: inline, tests: tail }
+      checks        check-stage --approved-by approve-verify --require-stage, tests, lint
+    review          opus, high; read, search, shell; { inputs: inline, diff: true, tests: tail }
+  accept            approval, default: continue
+  stage-changes     git add
+  commit-message    command: the stage's title and ## Goal
+  commit            git commit -F
+push
+```
+
+- **The Verify gate.** The planner's prompt spells out the strict `## Files` and `## Verify`
+  formats (see *Deterministic stage checks*) and has it run `check-stage --collect` itself before
+  it ends. `collect-verify` runs it again as a `verdict: true` command; a stage file it cannot
+  parse fails it, and `plan` opens again with the log (`collect-verify` is a forward reference
+  in `plan-check`). Once it passes, `approve-verify` shows the plan and the log, which holds
+  `verify.md`, to the human: the desktop and the TUI open each input of a gate, and the CLI's
+  prompt prints a gate input that is a command log (`.log`, up to 32 KB) in full under its
+  path list, so the commands themselves are on screen on every frontend. The prompt shows any
+  control character or bidi control in what it prints visibly (ESC as `^[`, a bidi override as
+  `\u{202e}`) rather than passing it to the terminal. The planner is told
+  not to make a Verify command run a script the same stage adds, since that script's content
+  would be written after the approval. It is `default: ask`, so neither `--yes` nor the desktop's
+  auto-approve answers it: the commands it approves run unattended later. *Continue* records
+  the SHA-256 of `verify.md` and `verify.lock` on its row; *retry* reopens `plan` with the
+  comments (`approve-verify` is a forward reference in `planning`), and the new round's
+  `--collect` rewrites both files, so only the latest approval counts.
+- **The checks.** Each stage's `checks` is iterate's script with `check-stage --approved-by
+  approve-verify --require-stage --report "$WHIPHAND_ARTIFACT_EXECUTE"`: on top of the diff and
+  `## Changed` checks, a change outside the stage's `## Files` fails unless the report names it
+  under `## Deviations from the plan`, `verify.lock` must be what the gate attested and the
+  stage file what the lock hashed, and the stage's frozen Verify commands run. The executor's
+  prompt therefore asks for the exact `## Changed` list (both sides of a rename) and an
+  explained deviation for any path outside `## Files`; the reviewer's keeps the judgement:
+  each acceptance criterion, the code, the report's claims, and whether an `[explained]`
+  deviation's reason holds.
+- **The commit message is a command, not a model.** `commit-message` writes the stage's
+  `# title` (`{{ stage.title }}`, cut at the last space within 72 bytes, or else at 72 bytes
+  backed off to a UTF-8 character boundary) as the subject and its `## Goal` section,
+  paragraphs and list items re-wrapped at 72 and fenced blocks kept line for line (a `#` line
+  inside one is not a heading), as the body, to
+  `{{ run.dir }}/commit-messages/<stage id>.txt` (a command's own `output` is a log with a
+  header, so it cannot be the message), and prints it. The planner's template says the title
+  is the commit subject. `commit` passes that file to `git commit --cleanup=whitespace -F`, so
+  a `#` line in a fenced block is kept whatever `commit.cleanup` says. It is plain `awk` under
+  `LC_ALL=C`, so mawk, busybox, gawk and Git for Windows' awk all count bytes alike.
 
 ### The research workflow
 

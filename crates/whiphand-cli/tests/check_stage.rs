@@ -567,6 +567,33 @@ mod check_stage {
     }
 
     #[test]
+    fn commands_from_an_unapproved_lock_never_run() {
+        let repo = Repo::new();
+        let stage = repo.stage("01-api", "- src/lib.rs", "true\n");
+        assert_eq!(repo.collect().code(), 0);
+        attest_lock(&repo);
+        // The executor rewrites its Verify to a command of its choosing.
+        repo.stage("01-api", "- src/lib.rs", "touch ran-unapproved\n");
+        assert_eq!(repo.collect().code(), 0);
+        repo.write("src/lib.rs", "pub fn a() { b() }\n");
+        repo.report("- src/lib.rs", "None.");
+        let out = check_approved(&repo, &stage);
+        assert_eq!(out.code(), 1, "{}", out.all());
+        assert!(
+            out.stdout()
+                .contains("[skipped] verify: the lock is not the approved one"),
+            "{}",
+            out.all()
+        );
+        assert!(
+            !out.stdout().contains("touch ran-unapproved"),
+            "{}",
+            out.all()
+        );
+        assert!(!repo.path().join("ran-unapproved").exists());
+    }
+
+    #[test]
     fn a_hand_edited_lock_fails_on_the_approval() {
         let repo = Repo::new();
         let stage = repo.stage("01-api", "- src/lib.rs", "false\n");

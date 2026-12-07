@@ -313,6 +313,47 @@ pub fn parse_changed(report_text: &str) -> Result<Vec<String>, Vec<SectionError>
     }
 }
 
+/// A character a terminal does not show as itself: a C0 control other than
+/// tab (ESC, a lone CR, …), DEL, a C1 control, a Unicode bidi override,
+/// isolate or mark, which reorders the text around it, or a zero-width or
+/// line-separator character, which a terminal shows as nothing. Any of them
+/// can make a line read differently from what it runs.
+pub fn is_hidden_char(c: char) -> bool {
+    matches!(
+        c,
+        '\0'..='\u{8}'
+            | '\u{a}'..='\u{1f}'
+            | '\u{7f}'..='\u{9f}'
+            | '\u{61c}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{feff}'
+    )
+}
+
+/// `text` with every [`is_hidden_char`] made visible, for a terminal: a C0
+/// control and DEL in caret form (ESC is `^[`), the rest as `\u{…}`. Newlines,
+/// tabs and a CR that ends a line are kept.
+pub fn show_hidden_chars(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\n' | '\t' => out.push(c),
+            '\r' if chars.peek() == Some(&'\n') => out.push(c),
+            '\0'..='\u{1f}' => {
+                out.push('^');
+                out.push(char::from(c as u8 + 0x40));
+            }
+            '\u{7f}' => out.push_str("^?"),
+            _ if is_hidden_char(c) => out.push_str(&format!("\\u{{{:x}}}", u32::from(c))),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// A fenced block still open while `## Verify` is read.
 struct OpenBlock {
     c: char,
@@ -396,6 +437,18 @@ pub fn parse_verify(stage_text: &str) -> Result<Vec<String>, Vec<SectionError>> 
     let mut commands = Vec::new();
     let mut pending: Option<(usize, String)> = None;
     for (number, line) in body {
+        if let Some(c) = line.chars().find(|c| is_hidden_char(*c)) {
+            errors.push(SectionError::new(
+                VERIFY,
+                Some(number),
+                format!(
+                    "holds the control character U+{:04X}, which a terminal does not show as text \
+                     (it can hide or reorder what the human approves): write the command in plain text",
+                    u32::from(c)
+                ),
+            ));
+            continue;
+        }
         let line = line.trim_end();
         if pending.is_none() && (line.trim().is_empty() || line.trim_start().starts_with('#')) {
             continue;
@@ -803,6 +856,43 @@ mod tests {
             "{}",
             dangling[0]
         );
+    }
+
+    #[test]
+    fn verify_refuses_characters_a_terminal_hides() {
+        // ESC + erase-line + CR: on a terminal this line shows as just `true`.
+        for (line, code) in [
+            ("echo hi\u{1b}[2K\rtrue", "U+001B"),
+            ("echo hi\rtrue", "U+000D"),
+            ("echo\u{7f} hi", "U+007F"),
+            ("echo \u{9b}2K hi", "U+009B"),
+            ("echo \u{202e}ih", "U+202E"),
+            ("echo \u{2066}hi\u{2069}", "U+2066"),
+            ("./build\u{200b}", "U+200B"),
+            ("echo \u{200f}hi", "U+200F"),
+            ("echo hi\u{2028}true", "U+2028"),
+            ("echo \u{61c}hi", "U+061C"),
+            ("echo \u{feff}hi", "U+FEFF"),
+            ("echo \u{2060}hi", "U+2060"),
+        ] {
+            let text = stage("a", &format!("```sh\nmake\n{line}\n```"));
+            let errors = parse_verify(&text).unwrap_err();
+            assert_eq!(errors.len(), 1, "{line:?}: {errors:?}");
+            assert_eq!(errors[0].line, Some(9), "{line:?}");
+            assert!(errors[0].message.contains(code), "{}", errors[0]);
+        }
+        // A tab, and a CRLF line ending, are plain text.
+        let ok = stage("a", "```sh\nmake\tall\ntrue\n```").replace('\n', "\r\n");
+        assert_eq!(parse_verify(&ok).unwrap(), ["make\tall", "true"]);
+    }
+
+    #[test]
+    fn hidden_characters_are_shown() {
+        assert_eq!(
+            show_hidden_chars("echo hi\u{1b}[2K\rtrue\r\nnext\tx\u{7f}\u{0}\u{9b}\u{202e}\n"),
+            "echo hi^[[2K^Mtrue\r\nnext\tx^?^@\\u{9b}\\u{202e}\n"
+        );
+        assert_eq!(show_hidden_chars("plain é €"), "plain é €");
     }
 
     #[test]

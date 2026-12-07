@@ -12,6 +12,7 @@ use whiphand_core::config::load_workspace_config;
 use whiphand_core::config_home::host_config_home;
 use whiphand_core::engine::attachments::AttachmentSource;
 use whiphand_core::engine::resume::plan_resume;
+use whiphand_core::engine::run_overrides::RunRestrictionOverrides;
 use whiphand_core::engine::runner::{RunOptions, run_workflow};
 use whiphand_core::js::Record;
 use whiphand_core::process::container::Container;
@@ -39,6 +40,8 @@ pub struct StartParams {
     pub subdir: Option<String>,
     /// `whiphand run --yes`: every manual step takes its default unasked.
     pub yes: bool,
+    /// MCP and plugin restrictions for this run only.
+    pub restriction_overrides: Option<RunRestrictionOverrides>,
 }
 
 /// What `resumeRun` hands it.
@@ -48,6 +51,8 @@ pub struct ResumeParams {
     pub extra_iterations: Option<u64>,
     /// `--extra-budget` (`ResumePlan::grant_extra_budget`).
     pub extra_budget: Option<f64>,
+    /// Restrictions added to the ones the run already has.
+    pub restriction_overrides: Option<RunRestrictionOverrides>,
 }
 
 fn notify_event(agent: &Agent, job: &Job, run_id: Option<&str>, event: Value) {
@@ -176,7 +181,7 @@ pub async fn run_job(agent: Rc<Agent>, job: Rc<Job>, params: StartParams, opened
             subdir: params.subdir,
             degradations: opened.degradations.clone(),
             whiphand_bin: whiphand_core::whiphand_bin::resolve(),
-            restriction_overrides: None,
+            restriction_overrides: params.restriction_overrides,
         };
         let result = run_workflow(&opts, &frontend)
             .await
@@ -239,7 +244,7 @@ pub async fn resume_job(
             subdir: None,
             degradations: opened.degradations.clone(),
             whiphand_bin: whiphand_core::whiphand_bin::resolve(),
-            restriction_overrides: None,
+            restriction_overrides: params.restriction_overrides,
         };
         let result = run_workflow(&opts, &frontend)
             .await

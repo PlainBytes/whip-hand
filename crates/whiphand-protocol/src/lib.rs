@@ -610,6 +610,53 @@ pub struct Base64Attachment {
     pub base64: String,
 }
 
+/// What one run sets for one kind (`mcp` or `plugins`) of one target.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum RestrictionOverrideMode {
+    /// No restriction, even where the workflow has one.
+    All,
+    /// Steps only: drop the step's own setting, so it uses the workflow's.
+    Inherit,
+    Allow,
+    Deny,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RestrictionOverride {
+    pub mode: RestrictionOverrideMode,
+    /// Required for `allow` and `deny`, absent for `all` and `inherit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub names: Option<Vec<String>>,
+}
+
+/// The overrides of one target; an absent kind is left as the workflow wrote it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetRestrictionOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mcp: Option<RestrictionOverride>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub plugins: Option<RestrictionOverride>,
+}
+
+/// One run's overrides of a workflow's `mcp:` / `plugins:` restrictions.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRestrictionOverrides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub workflow: Option<TargetRestrictionOverride>,
+    /// Keyed by agent step id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "Record<string, TargetRestrictionOverride>")]
+    pub steps: Option<BTreeMap<String, TargetRestrictionOverride>>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct StartRunParams {
@@ -651,6 +698,10 @@ pub struct StartRunParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub yes: Option<bool>,
+    /// MCP and plugin restrictions for this run only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub restrictions: Option<RunRestrictionOverrides>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -678,6 +729,10 @@ pub struct ResumeRunParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub extra_budget: Option<f64>,
+    /// MCP and plugin restrictions added to the ones the run already has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub restrictions: Option<RunRestrictionOverrides>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1206,6 +1261,10 @@ pub struct RunDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub yes: Option<bool>,
+    /// The form's MCP and plugin restriction overrides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub restrictions: Option<RunRestrictionOverrides>,
     pub attachments: Vec<DraftAttachment>,
     pub created_at: String,
     pub updated_at: String,

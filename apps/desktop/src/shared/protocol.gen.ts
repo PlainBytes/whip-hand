@@ -149,6 +149,22 @@ export type PathAttachment = { path: string, };
 
 export type Base64Attachment = { name: string, base64: string, };
 
+export type RestrictionOverrideMode = "all" | "inherit" | "allow" | "deny";
+
+export type RestrictionOverride = { mode: RestrictionOverrideMode, 
+/**
+ * Required for `allow` and `deny`, absent for `all` and `inherit`.
+ */
+names?: Array<string>, };
+
+export type TargetRestrictionOverride = { mcp?: RestrictionOverride, plugins?: RestrictionOverride, };
+
+export type RunRestrictionOverrides = { workflow?: TargetRestrictionOverride, 
+/**
+ * Keyed by agent step id.
+ */
+steps?: Record<string, TargetRestrictionOverride>, };
+
 export type StartRunParams = { workdir: string, workflow: string, inputs?: Record<string, string>, dryRun?: boolean, maxIterations?: number, 
 /**
  * `whiphand run --max-cost`: the run budget in USD, replacing the workflow's `budget:`.
@@ -167,7 +183,11 @@ subdir?: string,
  * The desktop's `whiphand run --yes`: every manual or approval step takes its default,
  * and a run whose stage gates have no explicit `default` is refused. Absent is off.
  */
-yes?: boolean, };
+yes?: boolean, 
+/**
+ * MCP and plugin restrictions for this run only.
+ */
+restrictions?: RunRestrictionOverrides, };
 
 export type JobIdResult = { jobId: string, };
 
@@ -176,7 +196,11 @@ export type ResumeRunParams = { workdir: string, runId: string, freshSession?: b
  * `whiphand run --resume --extra-budget`: USD added to the run budget and to a step
  * that stopped at its own `max_budget_usd`.
  */
-extraBudget?: number, };
+extraBudget?: number, 
+/**
+ * MCP and plugin restrictions added to the ones the run already has.
+ */
+restrictions?: RunRestrictionOverrides, };
 
 export type JobParams = { jobId: string, };
 
@@ -319,7 +343,11 @@ maxCost?: string,
 /**
  * The form's `--yes` toggle; absent means off.
  */
-yes?: boolean, attachments: Array<DraftAttachment>, createdAt: string, updatedAt: string, };
+yes?: boolean, 
+/**
+ * The form's MCP and plugin restriction overrides.
+ */
+restrictions?: RunRestrictionOverrides, attachments: Array<DraftAttachment>, createdAt: string, updatedAt: string, };
 
 export type RunTabRef = { "kind": "run", workdir: string, identityKey?: string, runId: string, preview: boolean, } | { "kind": "draft", draftId: string, };
 

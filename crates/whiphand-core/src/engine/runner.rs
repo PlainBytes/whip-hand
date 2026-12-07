@@ -2079,6 +2079,10 @@ impl<F: Frontend> Run<'_, F> {
 
     /// With a run budget, the first spawn of the run whose cost is not recorded in USD
     /// (it counts $0) gets a `run:degraded` (`run-budget`), once per run.
+    ///
+    /// A claude interactive session's read carries only the token totals; its cost
+    /// is counted from the harvest, whose `modelUsage` and cost cover the whole
+    /// resumed session, an earlier run's spend included when it was resumed from one.
     fn note_unknown_cost(&self, adapter: Adapter, step: &AgentStep) {
         if self.run_budget.is_none() || self.unknown_cost_noted.get() {
             return;
@@ -2158,6 +2162,11 @@ impl<F: Frontend> Run<'_, F> {
     /// in as that spawn's usage, which the harvest's then adds to. When they
     /// cannot be read the step keeps whatever its harvest reports, and the
     /// run says so.
+    ///
+    /// A claude session's read carries only the token totals. The harvest
+    /// resumes the session, so its `modelUsage` and cost cover the whole of
+    /// it (and an earlier run's spend too, when the session was resumed from
+    /// one), while its top-level token counts are its own turns only.
     fn record_session_usage(&self, step: &AgentStep, spec: &JsObject, mark: &SessionMark) {
         let sid = self.st.borrow().ctx.session_ids.get(&step.id).cloned();
         let cwd = spec.str_prop("cwd").unwrap_or_default();

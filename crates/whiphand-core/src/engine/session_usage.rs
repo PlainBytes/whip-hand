@@ -10,7 +10,11 @@
 //!   and a subagent's turns to `<session id>/subagents/agent-*.jsonl` beside
 //!   it. Each assistant message carries `message.usage` and `message.model`;
 //!   one message can be written as several records with the same
-//!   `message.id`, so each id counts once. There is no cost.
+//!   `message.id`, so each id counts once. Only the four token totals are
+//!   reported: no `modelUsage` and no cost. Those come from the step's
+//!   harvest, which resumes the session, so claude restores its cost state
+//!   and the harvest's `modelUsage` and cost cover the whole session (an
+//!   earlier run's spend too, when the session was resumed from one).
 //! - **copilot** (1.0.83 and later) writes `<home>/session-state/<session
 //!   id>/events.jsonl` (`$COPILOT_HOME`, else `~/.copilot`); every exit ends
 //!   it with a `session.shutdown` whose `modelMetrics` carry the session's
@@ -346,7 +350,12 @@ fn read_claude(
     if parsed == 0 && malformed > 0 {
         return Err(format!("{what} is not JSON lines"));
     }
-    Ok(models.report(None))
+    // Totals only: the harvest's `modelUsage` already covers the session,
+    // and a second one here would be added to it.
+    Ok(models.report(None).map(|mut report| {
+        report.remove("modelUsage");
+        report
+    }))
 }
 
 /// One `session.shutdown`'s totals: tokens per model, and premium requests.
@@ -523,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn a_claude_transcript_counts_each_message_once_per_model() {
+    fn a_claude_transcript_counts_each_message_once() {
         let root = tempfile::tempdir().unwrap();
         let h = homes(root.path());
         put(
@@ -542,7 +551,7 @@ mod tests {
         assert_eq!(
             compact(read("claude", SID, CWD, &h, &SessionMark::default())),
             Ok(Some(
-                r#"{"kind":"usage","inputTokens":17,"cacheReadTokens":3000,"cacheWriteTokens":1200,"outputTokens":245,"modelUsage":{"claude-opus-4-5":{"inputTokens":7,"cacheReadTokens":2000,"cacheWriteTokens":1000,"outputTokens":200},"claude-haiku-4-5":{"inputTokens":10,"cacheReadTokens":1000,"cacheWriteTokens":200,"outputTokens":45}}}"#
+                r#"{"kind":"usage","inputTokens":17,"cacheReadTokens":3000,"cacheWriteTokens":1200,"outputTokens":245}"#
                     .into()
             ))
         );
@@ -561,8 +570,7 @@ mod tests {
         assert_eq!(
             compact(read("claude", SID, CWD, &h, &mark)),
             Ok(Some(
-                r#"{"kind":"usage","inputTokens":1,"outputTokens":2,"modelUsage":{"m":{"inputTokens":1,"outputTokens":2}}}"#
-                    .into()
+                r#"{"kind":"usage","inputTokens":1,"outputTokens":2}"#.into()
             ))
         );
     }
@@ -581,9 +589,7 @@ mod tests {
         );
         assert_eq!(
             compact(read("claude", SID, CWD, &h, &SessionMark::default())),
-            Ok(Some(
-                r#"{"kind":"usage","outputTokens":4,"modelUsage":{"m":{"outputTokens":4}}}"#.into()
-            ))
+            Ok(Some(r#"{"kind":"usage","outputTokens":4}"#.into()))
         );
     }
 

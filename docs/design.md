@@ -195,7 +195,9 @@ headless claude step's one `result`, opencode's counts that grow turn by turn), 
 spawn's reports *add* to what the step's earlier spawns spent: every counter, and
 `modelUsage` per model and per field. `step:spawn` marks where one spawn ends and the next
 begins, and `step:start` starts the sum over, so a retry, a resumed step or the next loop
-iteration records its own spend. A retry can land on the row an earlier attempt filled (same
+iteration records its own spend. One exception comes from claude itself: a
+harvest resumes the session, so its `modelUsage` and `costUsd` are the whole session's (see
+"The interactive handoff"). A retry can land on the row an earlier attempt filled (same
 id, iteration, loops and stage): the new execution's first `usage` report clears that row's
 counters before it lays its own over them (its `lastAction` stays), so two attempts' figures
 never mix, even when the retry's session fails and no harvest follows. The journal (`SpawnUsage` in `log_rows.rs`),
@@ -279,8 +281,10 @@ headlessly, after the human has left:
    ```
    The real claude harvest also passes `--output-format json`: the artifact arrives
    through the Write tool, so stdout is free to carry the one `result` event, which is
-   parsed as `claude-json` progress and records the harvest's cost and tokens on the
-   step, added to the session's own (below).
+   parsed as `claude-json` progress and records its cost and tokens on the step. Its
+   four token counts are the harvest's own turns, added to the session's (below); its
+   `modelUsage` and `total_cost_usd` are totals for the whole resumed session, because
+   claude restores the session's cost state on resume.
    Its `result` text (the reply, such as why it could not write the file) is logged as
    stdout, since a `json` run has no assistant events to show it otherwise, and a missing or
    empty artifact's failure quotes it, flattened to one line and cut at 300 characters, so
@@ -301,10 +305,13 @@ already are, so a session resumed from an earlier run counts only what this one 
   `\` and `:` included, turned into `-`; failing that folder, any project folder holding the
   id), and a subagent's turns to `<session id>/subagents/*.jsonl` beside it. Every assistant
   record's `message.usage` counts once per `message.id` (claude writes one message as several
-  records) under its `message.model`, into `inputTokens`, `cacheReadTokens`,
-  `cacheWriteTokens`, `outputTokens` and `modelUsage`. `<synthetic>` messages (an API error
-  shown as a reply) and malformed lines are skipped. A transcript has no cost: `costUsd` is
-  the harvest's alone, and no price is guessed.
+  records), into `inputTokens`, `cacheReadTokens`, `cacheWriteTokens` and `outputTokens`.
+  `<synthetic>` messages (an API error shown as a reply) and malformed lines are skipped.
+  The read reports no `modelUsage` and no cost (a transcript has none, and no price is
+  guessed): the step's `modelUsage` and `costUsd` are the harvest's alone, which already
+  cover the whole session. When the session was resumed from an earlier run or loop
+  iteration, those two include its spend as well (a known limit: nothing is subtracted),
+  while the four token counts leave the earlier turns out.
 - **copilot** (1.0.83 and later) writes `<home>/session-state/<session id>/events.jsonl`
   (`$COPILOT_HOME`, else `~/.copilot`), ending every clean exit with a `session.shutdown`
   whose `modelMetrics[<model>].tokenDetails` (`input`, `cache_read`, `cache_write`, `output`)

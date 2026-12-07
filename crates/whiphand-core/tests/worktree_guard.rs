@@ -53,6 +53,7 @@ async fn run(ws: &std::path::Path, escape: bool) -> RunResult {
         subdir: None,
         degradations: Vec::new(),
         whiphand_bin: None,
+        restriction_overrides: None,
     };
     run_workflow(&opts, &Plain).await.unwrap()
 }

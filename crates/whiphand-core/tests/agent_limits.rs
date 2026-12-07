@@ -147,6 +147,7 @@ fn options(workflow: &str, ws: &Path, dry_run: bool) -> RunOptions {
         subdir: None,
         degradations: Vec::new(),
         whiphand_bin: None,
+        restriction_overrides: None,
     }
 }
 

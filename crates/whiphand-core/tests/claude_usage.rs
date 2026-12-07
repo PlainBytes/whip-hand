@@ -154,6 +154,7 @@ fn run_with(
                 subdir: None,
                 degradations: Vec::new(),
                 whiphand_bin: None,
+                restriction_overrides: None,
             },
             &stub,
         )

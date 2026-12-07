@@ -170,6 +170,21 @@ fn step_schema() -> S {
     ])
 }
 
+/// What a run overrode of its workflow's `mcp:` / `plugins:` restrictions.
+fn restriction_overrides_schema() -> S {
+    let value = || {
+        S::Obj(vec![
+            req("mode", S::Enum(&["all", "inherit", "allow", "deny"])),
+            opt("names", S::Arr(Box::new(str0()))),
+        ])
+    };
+    let target = || S::Obj(vec![opt("mcp", value()), opt("plugins", value())]);
+    S::Obj(vec![
+        opt("workflow", target()),
+        opt("steps", S::Rec(Box::new(target()))),
+    ])
+}
+
 fn manifest_schema() -> S {
     S::Obj(vec![
         req("version", S::Version),
@@ -235,6 +250,7 @@ fn manifest_schema() -> S {
         ),
         opt("interruptedReason", str0()),
         opt("budgetUsd", S::Num),
+        opt("restrictionOverrides", restriction_overrides_schema()),
         opt(
             "degradations",
             S::Arr(Box::new(S::Obj(vec![

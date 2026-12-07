@@ -43,6 +43,7 @@ fn only_claude_takes_the_fallback_model_and_the_others_report_it() {
                 subdir: None,
                 degradations: Vec::new(),
                 whiphand_bin: None,
+                restriction_overrides: None,
             },
             &Plain,
         )

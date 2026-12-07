@@ -176,6 +176,7 @@ pub async fn run_job(agent: Rc<Agent>, job: Rc<Job>, params: StartParams, opened
             subdir: params.subdir,
             degradations: opened.degradations.clone(),
             whiphand_bin: whiphand_core::whiphand_bin::resolve(),
+            restriction_overrides: None,
         };
         let result = run_workflow(&opts, &frontend)
             .await
@@ -238,6 +239,7 @@ pub async fn resume_job(
             subdir: None,
             degradations: opened.degradations.clone(),
             whiphand_bin: whiphand_core::whiphand_bin::resolve(),
+            restriction_overrides: None,
         };
         let result = run_workflow(&opts, &frontend)
             .await

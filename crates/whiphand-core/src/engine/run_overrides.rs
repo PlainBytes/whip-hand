@@ -4,6 +4,7 @@
 //! [`restrictions::resolve`]: crate::engine::restrictions::resolve
 
 use crate::js::Record;
+use crate::jsval::{JsObject, JsValue, ObjExt};
 use crate::types::{McpSettings, PluginSettings, Restriction, Step, Workflow};
 
 /// What one run sets for one kind (`mcp` or `plugins`) of one target.
@@ -15,6 +16,44 @@ pub enum RestrictionOverride {
     Inherit,
     Allow(Vec<String>),
     Deny(Vec<String>),
+}
+
+impl RestrictionOverride {
+    fn to_js(&self) -> JsValue {
+        let (mode, names) = match self {
+            RestrictionOverride::All => ("all", None),
+            RestrictionOverride::Inherit => ("inherit", None),
+            RestrictionOverride::Allow(names) => ("allow", Some(names)),
+            RestrictionOverride::Deny(names) => ("deny", Some(names)),
+        };
+        let mut o = JsObject::new();
+        o.set("mode", mode);
+        if let Some(names) = names {
+            let names: Vec<JsValue> = names.iter().map(JsValue::from).collect();
+            o.set("names", names);
+        }
+        JsValue::Obj(o)
+    }
+
+    /// `None` for anything that is not one of the four modes.
+    fn from_js(value: &JsValue) -> Option<RestrictionOverride> {
+        let names = || {
+            value
+                .get("names")
+                .as_arr()
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(|n| n.as_str().map(str::to_string))
+                .collect()
+        };
+        match value.get("mode").as_str()? {
+            "all" => Some(RestrictionOverride::All),
+            "inherit" => Some(RestrictionOverride::Inherit),
+            "allow" => Some(RestrictionOverride::Allow(names())),
+            "deny" => Some(RestrictionOverride::Deny(names())),
+            _ => None,
+        }
+    }
 }
 
 /// The overrides of one target; `None` leaves that kind as the workflow wrote it.
@@ -35,6 +74,21 @@ impl TargetOverride {
         }
         if later.plugins.is_some() {
             self.plugins.clone_from(&later.plugins);
+        }
+    }
+
+    fn to_js(&self) -> JsValue {
+        let mut o = JsObject::new();
+        for (kind, value) in self.kinds() {
+            o.set(kind, value.to_js());
+        }
+        JsValue::Obj(o)
+    }
+
+    fn from_js(value: &JsValue) -> TargetOverride {
+        TargetOverride {
+            mcp: RestrictionOverride::from_js(value.get("mcp")),
+            plugins: RestrictionOverride::from_js(value.get("plugins")),
         }
     }
 
@@ -59,6 +113,41 @@ impl RunRestrictionOverrides {
     pub fn is_empty(&self) -> bool {
         self.workflow.as_ref().is_none_or(TargetOverride::is_empty)
             && self.steps.iter().all(|(_, target)| target.is_empty())
+    }
+
+    /// The manifest's `restrictionOverrides`. A target that sets no kind is left out.
+    pub fn to_js(&self) -> JsValue {
+        let mut o = JsObject::new();
+        if let Some(target) = self.workflow.as_ref().filter(|t| !t.is_empty()) {
+            o.set("workflow", target.to_js());
+        }
+        let mut steps = JsObject::new();
+        for (id, target) in self.steps.iter().filter(|(_, t)| !t.is_empty()) {
+            steps.set(id, target.to_js());
+        }
+        if !steps.is_empty() {
+            o.set("steps", steps);
+        }
+        JsValue::Obj(o)
+    }
+
+    /// Reads [`to_js`](Self::to_js) back; an absent value is no overrides.
+    pub fn from_js(value: &JsValue) -> Self {
+        let mut overrides = Self::default();
+        let workflow = TargetOverride::from_js(value.get("workflow"));
+        overrides.workflow = (!workflow.is_empty()).then_some(workflow);
+        for (id, target) in value
+            .get("steps")
+            .as_obj()
+            .into_iter()
+            .flat_map(|o| o.iter())
+        {
+            let target = TargetOverride::from_js(target);
+            if !target.is_empty() {
+                overrides.steps.insert(id.to_string(), target);
+            }
+        }
+        overrides
     }
 
     /// Per target and per kind, a value `later` sets replaces this one's; what `later`
@@ -596,5 +685,41 @@ mod tests {
         let later = for_workflow(target(None, Some(All)));
         first.merge(&later);
         assert_eq!(first, later);
+    }
+
+    #[test]
+    fn the_manifest_value_has_the_documented_shape_and_round_trips() {
+        let mut overrides = RunRestrictionOverrides {
+            workflow: Some(target(Some(All), Some(Deny(names(&["p"]))))),
+            ..Default::default()
+        };
+        overrides
+            .steps
+            .insert("a".into(), target(Some(Allow(Vec::new())), None));
+        overrides
+            .steps
+            .insert("b".into(), target(None, Some(Inherit)));
+        let value = overrides.to_js();
+        assert_eq!(
+            crate::jsval::stringify_compact(&value),
+            r#"{"workflow":{"mcp":{"mode":"all"},"plugins":{"mode":"deny","names":["p"]}},"steps":{"a":{"mcp":{"mode":"allow","names":[]}},"b":{"plugins":{"mode":"inherit"}}}}"#
+        );
+        assert_eq!(RunRestrictionOverrides::from_js(&value), overrides);
+    }
+
+    #[test]
+    fn empty_targets_are_not_recorded() {
+        let mut overrides = RunRestrictionOverrides {
+            workflow: Some(TargetOverride::default()),
+            ..Default::default()
+        };
+        overrides
+            .steps
+            .insert("a".into(), TargetOverride::default());
+        assert_eq!(crate::jsval::stringify_compact(&overrides.to_js()), "{}");
+        assert_eq!(
+            RunRestrictionOverrides::from_js(&JsValue::Undefined),
+            RunRestrictionOverrides::default()
+        );
     }
 }

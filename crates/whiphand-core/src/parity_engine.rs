@@ -207,6 +207,7 @@ fn run_workflow_op(op: &Value, repo: &Path) -> Value {
         subdir: None,
         degradations: Vec::new(),
         whiphand_bin: None,
+        restriction_overrides: None,
     };
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -271,6 +272,7 @@ fn run_workflow_op(op: &Value, repo: &Path) -> Value {
                 subdir: None,
                 degradations: Vec::new(),
                 whiphand_bin: None,
+                restriction_overrides: None,
             };
             match run_workflow(&again_opts, &frontend).await {
                 Ok(again) => {

@@ -51,6 +51,7 @@ fn no_runner_records_a_workflow_servers_credentials() {
                 subdir: None,
                 degradations: Vec::new(),
                 whiphand_bin: None,
+                restriction_overrides: None,
             },
             &Plain,
         )

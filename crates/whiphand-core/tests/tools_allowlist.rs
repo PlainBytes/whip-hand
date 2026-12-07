@@ -31,6 +31,7 @@ async fn events_of(workflow: &str) -> String {
             subdir: None,
             degradations: Vec::new(),
             whiphand_bin: None,
+            restriction_overrides: None,
         },
         &Plain,
     )

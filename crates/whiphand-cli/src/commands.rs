@@ -75,7 +75,7 @@ impl From<WorkflowError> for Thrown {
 
 pub type CmdResult = Result<i32, Thrown>;
 
-fn workspace_config(workdir: &str) -> Result<WorkspaceConfig, Thrown> {
+pub(crate) fn workspace_config(workdir: &str) -> Result<WorkspaceConfig, Thrown> {
     Ok(load_workspace_config(
         Path::new(workdir),
         &host_config_home(),

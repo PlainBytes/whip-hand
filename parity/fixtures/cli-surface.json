@@ -348,6 +348,36 @@
       ]
     },
     {
+      "name": "report",
+      "args": [],
+      "options": [
+        {
+          "flags": "--since <date>",
+          "required": true,
+          "hasDefault": false,
+          "long": "--since"
+        },
+        {
+          "flags": "--workflow <name>",
+          "required": true,
+          "hasDefault": false,
+          "long": "--workflow"
+        },
+        {
+          "flags": "--csv",
+          "required": false,
+          "hasDefault": true,
+          "long": "--csv"
+        },
+        {
+          "flags": "-C <dir>",
+          "required": true,
+          "hasDefault": true,
+          "short": "-C"
+        }
+      ]
+    },
+    {
       "name": "tui",
       "args": [],
       "options": [

@@ -397,6 +397,25 @@ pub fn build_cli() -> Command {
         )
         .subcommand(
             sub(
+                "report",
+                "what each workflow's steps cost across this workspace's runs, read from their run.json files: \
+                 runs, spawns, retries, gate rejections, loop fix rounds, cost, turns and tokens by kind",
+            )
+            .arg(value(
+                "since",
+                "date",
+                "only runs started since a date (2026-12-01, UTC) or within an age (12h, 7d, 2w)",
+            ))
+            .arg(value("workflow", "name", "only runs of this workflow"))
+            .arg(flag(
+                "csv",
+                "print CSV, one row per workflow and step, header first, instead of the table",
+            ))
+            .arg(dir_option("working folder"))
+            .arg(extra()),
+        )
+        .subcommand(
+            sub(
                 "tui",
                 "open the terminal UI: follow and drive the working folder's runs",
             )

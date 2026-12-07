@@ -161,6 +161,16 @@ export const uiActions: Record<string, Record<string, string>> = {
   desktop: {
     _command: 'exempt:starts-this-app',
   },
+  // `whiphand report` sums every run's run.json per workflow and step, for a
+  // terminal or a spreadsheet (--csv). CLI-only by design: the app shows each
+  // run's own cost and tokens on its run page (docs/design.md, "whiphand report").
+  report: {
+    _command: 'exempt:cli-only-cross-run-report',
+    '--since': 'exempt:cli-only',
+    '--workflow': 'exempt:cli-only',
+    '--csv': 'exempt:cli-only',
+    '-C': 'exempt:cli-only',
+  },
   // `whiphand check-stage` is a hidden helper a staged workflow's command
   // steps call (`"{{ run.whiphand }}" check-stage …`); nobody starts it by hand.
   'check-stage': {

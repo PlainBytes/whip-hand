@@ -85,6 +85,8 @@ whiphand run develop -C ~/src --input feature=x --subdir api                 # i
 whiphand worktree remove 20260907-141233-a3f1                                # remove a run's worktree (--force discards uncommitted changes); the branch stays
 whiphand check-stage --collect --run-dir <run dir>                           # (a workflow's command step) every stage's ## Verify into verify.md and verify.lock
 whiphand check-stage <stage file> --report <execute report> --approved-by approve-verify  # (a workflow's command step) diff, scope, ## Changed, the approved lock, frozen Verify commands; VERDICT line
+whiphand report --since 7d                                                   # what each workflow's steps cost over the last week, from the runs' run.json
+whiphand report --workflow factory --csv > cost.csv                          # one CSV row per step, for a spreadsheet
 whiphand                                                                     # the terminal UI, on the current folder
 whiphand tui -C ~/src/shop                                                   # the terminal UI on another workspace
 whiphand desktop                                                             # start the desktop app
@@ -219,6 +221,18 @@ A run can carry a **name** (`--name`, the desktop's New run dialog, or later wit
 `whiphand rename-run`, where `''` clears it), shown in place of its id in the UI and
 notifications. See `docs/design.md` for how a step sees its run's name and how auto-naming
 works.
+
+### What runs cost (`whiphand report`)
+
+`whiphand report` sums the runs under the workspace's runs folder per workflow and step:
+the runs the step ran in, its spawns (every execution, retries included), retries, gate
+rejections, a loop's fix rounds (rounds past the first, so factory's `ci-loop` shows its CI fix
+rounds), cost, turns and tokens by kind (input, output, cache read, cache write). It reads only
+the runs' `run.json` files and spends nothing. A figure a runner did not report (copilot and
+opencode tokens, runs recorded before usage was) shows `—`, not `0`. One only some of a step's
+executions reported is marked `*`. A run folder it cannot read is skipped with a warning. `--since` takes a date (`2026-12-01`) or an age (`12h`, `7d`,
+`2w`), `--workflow` one workflow, and `--csv` prints CSV with a header row. `docs/design.md`
+defines each column.
 
 ## Checking your setup (`whiphand doctor`)
 

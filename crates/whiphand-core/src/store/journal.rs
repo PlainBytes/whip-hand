@@ -390,7 +390,7 @@ impl Inner {
             existing.spread(&obj! { "lastAction" => progress_action_text(p) })
         } else {
             let spawns = self.spawn_usage.entry(step_id.to_string()).or_default();
-            // A reused row (a stage retry, a resumed step) still holds the
+            // A reused row (a findings retry, a resumed step) still holds the
             // last execution's figures: its first report starts them over.
             let base = if spawns.is_empty() {
                 let base = without_usage(&existing);
@@ -1055,8 +1055,9 @@ impl RunJournal {
     }
 
     /// What the step's execution in flight (else its latest) has recorded spending, in
-    /// USD, across every attempt of it in the run: a stage retry, a findings retry and a
-    /// resume land on the same row, while each loop round and each stage has its own.
+    /// USD, across every attempt of it in the run: a findings retry and a resume land on
+    /// the same row, while each loop round, each stage and each stage attempt (a retry of
+    /// a rejected stage) has its own (`iteration` is the attempt, see `frames.rs`).
     pub fn execution_cost_usd(&self, step_id: &str) -> f64 {
         let inner = self.lock();
         inner
@@ -1350,7 +1351,7 @@ mod tests {
         );
         spawn(&r, "harvest");
         usage(&r, r#"{"turns":1,"costUsd":0.5,"outputTokens":1}"#);
-        // The same row again (a stage retry); its session exits non-zero, so no harvest.
+        // The same row again (a findings retry); its session exits non-zero, so no harvest.
         r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "interactive" });
         spawn(&r, "main");
         r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "tool", "tool" => "Edit" } });

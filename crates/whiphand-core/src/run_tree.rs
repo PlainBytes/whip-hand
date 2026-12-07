@@ -716,7 +716,12 @@ pub fn leaf_usage(leaf: &LeafNode) -> JsObject {
     sum_rows(&leaf.executions)
 }
 
-fn sum_rows(rows: &[StepRow]) -> JsObject {
+/// What the given rows spent, added up as a step's line and the run's total
+/// add them: every counter each row reported, its cost by [`row_cost_usd`]
+/// (earlier attempts included). A counter no row reported stays absent.
+///
+/// [`row_cost_usd`]: crate::store::journal::row_cost_usd
+pub fn sum_rows(rows: &[StepRow]) -> JsObject {
     rows.iter().fold(JsObject::new(), |acc, row| {
         let mut acc = match &row.progress {
             Some(p) => {

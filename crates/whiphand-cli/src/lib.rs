@@ -8,6 +8,7 @@ pub mod desktop;
 pub mod io;
 pub mod prompt;
 pub mod render;
+pub mod report;
 pub mod tty;
 
 use std::ffi::OsString;
@@ -118,6 +119,12 @@ async fn dispatch(matches: ArgMatches) -> CmdResult {
                 ),
             }
         }
+        "report" => report::report(report::ReportArgs {
+            since: string(m, "since"),
+            workflow: string(m, "workflow"),
+            csv: flag(m, "csv"),
+            dir: dir(m),
+        }),
         "check-stage" => {
             check_stage::check_stage(check_stage::CheckStageArgs {
                 collect: flag(m, "collect"),

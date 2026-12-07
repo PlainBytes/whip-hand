@@ -1496,6 +1496,76 @@ and emit nothing extra.
   before the first step, and records no cost on any row, so there is nothing to check it
   against.
 
+## Cost report (`whiphand report`)
+
+`whiphand report [--since <date>] [--workflow <name>] [--csv] [-C <dir>]` answers "which steps
+cost what, across runs" without spending anything: it reads the `run.json` of every run under
+the workspace's runs folder (`runs_dir`, the folder every run reader uses) and nothing else.
+No runner is called, nothing is written, and an abandoned run is not repaired (it reads the
+way `run_history` does, not `list_runs`). It is CLI-only by design: the app shows each run's
+own spend on its run page, and the report is for a terminal or, with `--csv`, a spreadsheet;
+`ui-actions.ts` marks it `exempt:cli-only-cross-run-report`.
+
+Each `run.json` is read with `parse_manifest`, the schema the run readers use. A run folder
+with no `run.json`, or one that cannot be read, is not JSON or is not a manifest, is skipped
+with a `⚠ skipped run <id>: <why>` line on stderr, and the report goes on. Dry runs are left
+out. `--since` keeps runs whose `startedAt` is at or after an ISO date or date-time (a bare
+date is midnight UTC, and so is a date-time without a zone: `date_parse` reads it as UTC, where
+JS's `Date.parse` would read it as local time) or within an age back from now (`12h`, `7d`, `2w`); `--workflow` keeps
+one workflow's runs. A `--since` that is neither is a usage error (exit 2).
+
+There is one line per workflow and step id, folding every run and every execution row of
+that id (each loop round, stage and attempt is its own row). Workflows are sorted by name,
+steps in the order they first appear, oldest run first. `stages` rows add no line of their
+own, since their attempts are counted on their body steps. The columns:
+
+- **runs**: the runs in which the step ran at least once.
+- **spawns**: the step's executions. A row that ran (status not `pending` or `disabled`)
+  counts one, and a row a resume reset after it had run (`attempted`) counts one more. A
+  gate's execution is its ask.
+- **retries**: the spawns that ran something again. That is every execution of a row in a
+  stage's second or later attempt (its own stage, or a stage among its `outerLoops`), plus a
+  row's run after a resume.
+- **rejected**: `manual` and `approval` rows answered *retry* (verdict `fail`) or *abort*
+  (failed with exit code 1). A gate answered *continue* whose `attest:` then failed also ends
+  with exit code 1, so it counts too: `run.json` does not tell the two apart.
+- **fix rounds**: on a `loop` line only, the rounds past the first (`iterations − 1`) summed
+  over the loop's rows. For factory's `ci-loop` these are the CI fix rounds. A loop line
+  leaves spawns, retries and rejected blank, and every other line leaves fix rounds blank.
+- **cost, turns, input, output, cache read, cache write**: `run_tree::sum_rows`, the totals the
+  run page and the TUI show. Cost is `row_cost_usd`, so every attempt counts
+  (`earlierCostUsd`); turns and tokens are the latest attempt's on a reused row, since earlier
+  attempts' tokens are not kept. A figure no execution reported shows `—` in the table and
+  is empty in the CSV, never `0`. That happens with copilot or opencode tokens, a command or
+  gate, or a run recorded before usage. Executions without usage still count in spawns,
+  retries and rejected, and they add nothing to the sums. A figure that only some of the
+  line's rows reported (say, a step run by claude in one run and copilot in another) is marked
+  `*` in the table, under a footnote saying so. The total line marks a figure where some line's
+  own figure is partial, or where a line that reported usage did not report that counter (one
+  step's claude tokens beside another's copilot cost). Gates and commands report nothing and
+  do not mark it.
+- **usage reported** (CSV only, after `spawns`): the executions whose row reported any usage
+  counter, so a consumer can tell a partial sum from a complete one.
+
+The table ends with a total line (matched runs, the column sums). Under it, `—` is explained,
+and two footnotes appear only when they apply: `*` for partial figures, and "turns and tokens:
+latest attempt of a resumed step; cost: every attempt" when a row ran more than once (it was
+resumed, or carries `earlierCostUsd`). `--csv` prints a header row, then one row per workflow
+and step, in the same order, with these columns: `workflow,step,kind,runs,spawns,usage_reported,
+retries,gate_rejections,fix_rounds,cost_usd,turns,input_tokens,output_tokens,cache_read_tokens,
+cache_write_tokens`. Numbers are plain, and costs are rounded to the micro-dollar. Step ids
+and workflow names are free text, so a text cell starting with `=`, `+`, `-`, `@`, a tab or a
+CR, after any leading spaces, which a spreadsheet would run as a formula, gets a leading `'`
+and is quoted. Numeric columns are never prefixed. `usage_reported` counts the executions of
+the rows that reported any usage: a resumed row's two executions both count, though its
+turns and tokens are its latest attempt's, so compare it with `spawns` as an upper bound.
+
+What `run.json` does not hold, the report cannot count. A top-level `on_findings: loop`
+retry and a resume reuse their row, so the report counts one retry for a resumed row however
+many resumes there were, and none for a findings retry (its cost still counts, through
+`earlierCostUsd`). A gate answered more than once on the same row keeps only its last answer,
+and a resume clears a declined gate's row before it is asked again.
+
 ## Disabling a step
 
 `enabled: false` parks a step without deleting it or its prompt. Absent means enabled —

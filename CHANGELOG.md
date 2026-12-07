@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### `whiphand report`
+
+- `whiphand report [--since <date|age>] [--workflow <name>] [--csv] [-C <dir>]` sums every
+  run's `run.json` under the workspace's runs folder, one line per workflow and step. The
+  columns are the runs the step ran in, spawns (executions, retries and a resume's re-run
+  included), retries (a stage's later attempts, a resume's re-run; a findings-loop retry under
+  `on_findings: loop` reuses its row and is not counted, though its cost is), gate rejections
+  (`manual` or `approval` answered retry or abort), fix rounds (a loop's rounds past the first, factory's
+  CI fix rounds), cost (every attempt, `earlierCostUsd` included, as the run totals count it),
+  turns, and input, output, cache read and cache write tokens. Figures nobody reported show
+  `—` (blank in the CSV), never `0`. A figure only some executions reported is marked `*`, and
+  the CSV's `usage_reported` column counts the executions that reported usage. CSV text cells
+  that a spreadsheet would run as a formula get a leading `'`. Dry runs are left out. A run folder whose `run.json` is
+  missing, unreadable or malformed is skipped with a warning on stderr. `--since` takes an ISO
+  date or an age (`12h`, `7d`, `2w`), and `--csv` prints a header row and stable columns. It
+  reads files only: no runner, no network, nothing written. It is CLI-only; the app shows each
+  run's own totals.
+
 ### New starter workflow: `factory`, from plan to a green pull request on GitHub
 
 - `factory` is `develop` taken to a pull request. It is GitHub only: it needs the `gh` CLI,

@@ -1700,3 +1700,90 @@ describe('NewRunForm: author-workflow goal', () => {
     expect(goal).toHaveAttribute('placeholder', 'What should change?');
   });
 });
+
+describe('NewRunForm MCP servers and plugins', () => {
+  beforeEach(() => {
+    useAppStore.setState({ workspacePath: '/ws', workflows: [], appState: null, drafts: {}, tabs: [], activeTabKey: null });
+  });
+
+  const NO_AGENT = {
+    name: 'only-commands',
+    path: '/ws/.whiphand/workflows/only-commands.yaml',
+    workflow: { name: 'only-commands', steps: [{ id: 'test', kind: 'command', run: 'true' }] },
+  };
+  const AGENT = {
+    name: 'agentic',
+    path: '/ws/.whiphand/workflows/agentic.yaml',
+    workflow: { name: 'agentic', steps: SCRIPTED_WORKFLOW.workflow.steps },
+  };
+
+  async function setup() {
+    const rendered = renderNewRunForm();
+    await respond(rendered.transport, 'listWorkflows', [AGENT, NO_AGENT]);
+    await respond(rendered.transport, 'listRuns', []);
+    return rendered;
+  }
+
+  function startParams(transport: MockTransport) {
+    return waitFor(() => {
+      const line = transport.sent.find(l => (JSON.parse(l) as { method: string }).method === 'startRun');
+      if (!line) throw new Error('startRun not sent yet');
+      return (JSON.parse(line) as { params: Record<string, unknown> }).params;
+    });
+  }
+
+  async function overridePlanMcp(): Promise<void> {
+    fireEvent.click(screen.getByRole('button', { name: 'MCP servers and plugins' }));
+    fireEvent.click(await screen.findByTestId('restriction-override-step-plan-mcp-switch'));
+    const picker = screen.getByTestId('restriction-override-step-plan-mcp-picker');
+    fireEvent.click(within(picker).getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Only these' }));
+    fireEvent.change(within(picker).getByRole('textbox', { name: 'Add MCP servers name' }), { target: { value: 'gh' } });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Add MCP servers entry' }));
+  }
+
+  it('is hidden without a workflow and for one with no agent step, and collapsed otherwise', async () => {
+    const { transport } = await setup();
+    expect(screen.queryByTestId('new-run-restrictions')).toBeNull();
+
+    await selectWorkflow(transport, 'only-commands');
+    expect(screen.queryByTestId('new-run-restrictions')).toBeNull();
+
+    await selectWorkflow(transport, 'agentic');
+    expect(screen.getByTestId('new-run-restrictions')).toBeInTheDocument();
+    expect(screen.queryByTestId('restriction-overrides')).toBeNull();
+  });
+
+  it("sends a step's override with startRun", async () => {
+    const { transport } = await setup();
+    await selectWorkflow(transport, 'agentic');
+    await overridePlanMcp();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    expect((await startParams(transport)).restrictions).toEqual({
+      steps: { plan: { mcp: { mode: 'allow', names: ['gh'] } } },
+    });
+  });
+
+  it('sends no restrictions key when nothing is overridden', async () => {
+    const { transport } = await setup();
+    await selectWorkflow(transport, 'agentic');
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    expect(await startParams(transport)).not.toHaveProperty('restrictions');
+  });
+
+  it('clears the overrides when the workflow changes', async () => {
+    const { transport, draftId } = await setup();
+    await selectWorkflow(transport, 'agentic');
+    await overridePlanMcp();
+    expect(useAppStore.getState().drafts[draftId]?.restrictions).toBeDefined();
+
+    await selectWorkflow(transport, 'only-commands');
+    expect(useAppStore.getState().drafts[draftId]?.restrictions).toBeUndefined();
+    await selectWorkflow(transport, 'agentic');
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    expect(await startParams(transport)).not.toHaveProperty('restrictions');
+  });
+});

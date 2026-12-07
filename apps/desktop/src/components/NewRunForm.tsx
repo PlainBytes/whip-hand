@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactElement } from 'react';
 import {
+  Accordion,
+  AccordionHeader,
+  AccordionItem,
+  AccordionPanel,
   Button,
   Dropdown,
   Field,
@@ -42,6 +46,9 @@ import { errorMessage } from '../lib/error-message.ts';
 import { authorInputPlaceholder } from '../lib/author-workflow.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { PbMessageBar } from './PbMessageBar.tsx';
+import { pruneOverrides, RestrictionOverridesEditor } from './RestrictionOverridesEditor.tsx';
+import { catalogNames } from '../workflow-editor/RestrictionPicker.tsx';
+import { useHarnessCatalog } from '../workflow-editor/use-harness-catalog.ts';
 
 type WorkflowEntry = ListWorkflowsResult[number];
 
@@ -270,6 +277,13 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
   const [dropHover, setDropHover] = useState(false);
   const { pickFiles, onFileDrop } = useCapabilities();
   const discard = useDiscardDraft();
+  // The store holds the current workspace's catalog, so a hidden draft of another
+  // one must not load its own into it. The match turning true (a tab activation
+  // switching the workspace) is also what refetches the cleared lists.
+  const currentWorkspace = useAppStore(state => state.workspacePath);
+  useHarnessCatalog(workdir === currentWorkspace ? workdir : undefined);
+  const mcpCatalog = useAppStore(state => state.mcpCatalog);
+  const pluginCatalog = useAppStore(state => state.pluginCatalog);
 
   // The store holds one workflow list, for the current workspace. A hidden
   // draft may belong to another, so each fetches on showing, which is also
@@ -357,9 +371,9 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
     if (!draft) return;
     const memory = findWorkspaceMemory(useAppStore.getState().appState, { path: draft.workdir, identityKey: draft.identityKey });
     setStartError(null);
-    // The worktree choice is for the workflow it was made on, so it resets.
+    // The worktree choice and the restriction overrides are for the workflow they were made on, so they reset.
     const values = initialValues(entry, memory);
-    updateDraft(draftId, { workflowRef: refFor(entry), values, baselineValues: values, worktreeChoice: null });
+    updateDraft(draftId, { workflowRef: refFor(entry), values, baselineValues: values, worktreeChoice: null, restrictions: undefined });
   }
 
   // Auto-select once workflows arrive: a run-again the draft was created with
@@ -395,6 +409,10 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
   const maxCostRaw = draft?.maxCostRaw ?? '';
   const maxCost = parsePositiveUsd(maxCostRaw);
   const maxCostInvalid = maxCostRaw.trim() !== '' && maxCost === undefined;
+
+  const agentRunners = [...new Set(flattenSteps(selectedWorkflow?.steps ?? [])
+    .flatMap(({ step }) => (step.kind === 'agent' ? [step.runner] : [])))];
+  const restrictions = selectedWorkflow ? pruneOverrides(draft?.restrictions, selectedWorkflow) : undefined;
 
   // The field only exists where a picker does — a browser has none, and a
   // path from its machine would mean nothing to the agent — and, like every
@@ -559,6 +577,7 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
         // Only when there are some, so a run without any is exactly the
         // request it always was.
         ...(attachmentSources.length === 0 ? {} : { attachments: attachmentSources }),
+        ...(restrictions === undefined ? {} : { restrictions }),
       });
       // Tag the job before any of its notifications can land, so the window
       // title and Activity badge attribute it from the first millisecond
@@ -831,6 +850,24 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
                 onChange={(_e, data) => updateDraft(draftId, { maxCostRaw: data.value })}
               />
             </Field>
+
+            {agentRunners.length > 0 && (
+              <Accordion collapsible style={fit} data-testid="new-run-restrictions">
+                <AccordionItem value="restrictions">
+                  <AccordionHeader>MCP servers and plugins</AccordionHeader>
+                  <AccordionPanel>
+                    <RestrictionOverridesEditor
+                      key={selectedKey}
+                      workflow={selectedWorkflow}
+                      value={restrictions}
+                      onChange={next => updateDraft(draftId, { restrictions: next })}
+                      mcp={catalogNames(mcpCatalog?.runners, agentRunners, 'servers')}
+                      plugins={catalogNames(pluginCatalog?.runners, agentRunners, 'plugins')}
+                    />
+                  </AccordionPanel>
+                </AccordionItem>
+              </Accordion>
+            )}
 
             {startError && (
               <PbMessageBar intent="error" style={fit}>{startError}</PbMessageBar>

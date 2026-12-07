@@ -29,7 +29,7 @@ import { addDegradation, type RunDegradation } from '../lib/run-degradations.ts'
 import {
   findWorkspaceKey, sameWorkspace, toNative, type WorkspaceRef,
 } from '../shared/path-form.ts';
-import type { AppState as AppStateData, WindowsPty } from '../shared/protocol.gen.ts';
+import type { AppState as AppStateData, RunRestrictionOverrides, WindowsPty } from '../shared/protocol.gen.ts';
 import type { LogRow } from '../shared/log-rows.ts';
 import {
   mergeUsage, nextSpawn, progressActionText, reportUsage, summarizeEvent, withoutUsage, type SpawnUsage,
@@ -892,6 +892,8 @@ export interface RunDraft {
   maxIterationsRaw: string;
   /** The `--max-cost` field as typed; absent or blank means the workflow's own `budget:`. */
   maxCostRaw?: string;
+  /** MCP and plugin overrides for this run; absent when nothing is overridden. */
+  restrictions?: RunRestrictionOverrides | undefined;
   attachments: PendingAttachment[];
   /**
    * The inputs the form filled in by itself (a workflow's remembered values and

@@ -337,7 +337,7 @@ fn run_detail_log() {
 #[test]
 fn run_detail_events_errors_only() {
     let mut model = live_detail();
-    key(&mut model, KeyCode::Char('2'));
+    key(&mut model, KeyCode::Char('3'));
     snapshot("detail_events", &model);
     key(&mut model, KeyCode::Char('1'));
     key(&mut model, KeyCode::Char('f'));
@@ -394,15 +394,30 @@ fn run_detail_shows_each_steps_spend_and_the_run_total() {
     let mut model = live_detail();
     reply(&mut model, Then::Run(RUN.into()), spend_manifest());
     snapshot("detail_spend", &model);
-    // Enter on the running execute: its log, under its breakdown.
+    // Enter on the running execute: its log alone.
     key(&mut model, KeyCode::Enter);
     snapshot("detail_spend_filtered", &model);
 }
 
 #[test]
+fn run_detail_costs() {
+    let mut model = live_detail();
+    reply(&mut model, Then::Run(RUN.into()), spend_manifest());
+    key(&mut model, KeyCode::Char('2'));
+    snapshot("detail_costs", &model);
+}
+
+#[test]
+fn run_detail_costs_without_spend() {
+    let mut model = live_detail();
+    key(&mut model, KeyCode::Char('2'));
+    assert!(render(&model, (80, 24)).contains("No spend reported for this run."));
+}
+
+#[test]
 fn run_detail_artifacts() {
     let mut model = live_detail();
-    key(&mut model, KeyCode::Char('3'));
+    key(&mut model, KeyCode::Char('4'));
     snapshot("detail_artifacts", &model);
     key(&mut model, KeyCode::Enter);
     let name = "plan.md".to_string();
@@ -431,7 +446,7 @@ fn run_detail_artifacts() {
 #[test]
 fn run_detail_diff() {
     let mut model = live_detail();
-    key(&mut model, KeyCode::Char('4'));
+    key(&mut model, KeyCode::Char('5'));
     reply(
         &mut model,
         Then::Diff(RUN.into()),

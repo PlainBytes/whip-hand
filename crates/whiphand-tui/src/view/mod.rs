@@ -2,6 +2,7 @@
 
 pub mod keymap;
 mod screens;
+pub(crate) use screens::detail::cost_lines;
 pub mod theme;
 pub mod widgets;
 

@@ -4,11 +4,9 @@
 use std::collections::HashSet;
 
 use serde_json::Value;
-use whiphand_core::log_rows::usage_breakdown;
 use whiphand_core::path_form::to_native;
 use whiphand_core::run_tree::{
-    LeafNode, StageGroup, StagesNode, StepNode, StepRow, build_run_tree, flatten_nodes,
-    focus_step_index, leaf_usage,
+    StageGroup, StagesNode, StepNode, StepRow, build_run_tree, focus_step_index,
 };
 use whiphand_protocol::WorkingDiff;
 
@@ -20,17 +18,19 @@ pub const DETAIL_LOG_CAP: usize = 10_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Log,
+    Costs,
     Events,
     Artifacts,
     Diff,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Log, Tab::Events, Tab::Artifacts, Tab::Diff];
+    pub const ALL: [Tab; 5] = [Tab::Log, Tab::Costs, Tab::Events, Tab::Artifacts, Tab::Diff];
 
     pub fn title(self) -> &'static str {
         match self {
             Tab::Log => "Log",
+            Tab::Costs => "Costs",
             Tab::Events => "Events",
             Tab::Artifacts => "Artifacts",
             Tab::Diff => "Diff",
@@ -132,6 +132,8 @@ pub struct RunDetail {
     pub log: LogBuf,
     /// Rows hidden below the log's viewport; 0 follows the tail.
     pub log_scroll: usize,
+    /// Lines of the Costs tab scrolled off its top.
+    pub costs_scroll: u16,
     /// Only this step's rows (Enter on a tree line); `a` clears it.
     pub filter_step: Option<String>,
     pub errors_only: bool,
@@ -168,6 +170,7 @@ impl RunDetail {
             pane: Pane::Tree,
             log: LogBuf::new(DETAIL_LOG_CAP),
             log_scroll: 0,
+            costs_scroll: 0,
             filter_step: None,
             errors_only: false,
             artifacts: Vec::new(),
@@ -293,35 +296,6 @@ impl RunDetail {
             Some(p) => to_native(p, &self.workdir),
             None => self.workdir.clone(),
         }
-    }
-
-    /// What the step the log is filtered to spent, broken down (see
-    /// `usage_breakdown`): the step under the cursor when it is that step,
-    /// else the first one by that id. Every execution folded into it, as its
-    /// line in the tree sums them; empty when unfiltered or when it reported
-    /// no tokens.
-    pub fn filtered_breakdown(&self) -> Vec<String> {
-        let Some(id) = self.filter_step.as_deref() else {
-            return Vec::new();
-        };
-        fn leaf_of<'a>(node: &'a StepNode, id: &str) -> Option<&'a LeafNode> {
-            match node {
-                StepNode::Step(leaf) if leaf.id == id => Some(leaf),
-                _ => None,
-            }
-        }
-        let at_cursor = match self.tree_lines().get(self.tree_cursor) {
-            Some(TreeLine::Node { node, .. }) => leaf_of(node, id),
-            _ => None,
-        };
-        at_cursor
-            .or_else(|| {
-                flatten_nodes(&self.tree)
-                    .into_iter()
-                    .find_map(|node| leaf_of(node, id))
-            })
-            .map(|leaf| usage_breakdown(&leaf_usage(leaf)))
-            .unwrap_or_default()
     }
 
     /// The log rows the current tab and filters show, oldest first.

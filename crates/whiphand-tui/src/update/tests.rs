@@ -502,9 +502,33 @@ fn enter_on_a_step_filters_the_log_and_shift_a_shows_all_again() {
 }
 
 #[test]
+fn the_costs_tab_scrolls_within_its_lines() {
+    let mut model = detail_on(json!({ "runId": "r1", "status": "succeeded" }));
+    update(
+        &mut model,
+        Msg::Reply(
+            Then::Run("r1".into()),
+            Ok(json!({ "runId": "r1", "status": "succeeded",
+                "steps": [{ "id": "plan", "status": "done", "progress": { "costUsd": 0.5 } }] })),
+        ),
+    );
+    assert!(update(&mut model, key('2')).is_empty());
+    assert_eq!(model.detail.as_ref().unwrap().tab, Tab::Costs);
+    update(&mut model, key('j'));
+    assert_eq!(model.detail.as_ref().unwrap().costs_scroll, 1);
+    update(&mut model, key('G'));
+    let last = model.detail.as_ref().unwrap().costs_scroll;
+    update(&mut model, key('j'));
+    assert_eq!(model.detail.as_ref().unwrap().costs_scroll, last);
+    update(&mut model, code(KeyCode::Home));
+    update(&mut model, key('k'));
+    assert_eq!(model.detail.as_ref().unwrap().costs_scroll, 0);
+}
+
+#[test]
 fn the_diff_loads_on_its_tab_and_d_hands_off_to_git() {
     let mut model = detail_on(json!({ "runId": "r1", "status": "succeeded" }));
-    let cmds = update(&mut model, key('4'));
+    let cmds = update(&mut model, key('5'));
     let [Cmd::Rpc(call)] = &cmds[..] else {
         panic!()
     };
@@ -515,7 +539,7 @@ fn the_diff_loads_on_its_tab_and_d_hands_off_to_git() {
     assert_eq!(model.detail.as_ref().unwrap().tab, Tab::Diff);
     // Switching back and forth does not reload; Ctrl-r does.
     update(&mut model, key('1'));
-    assert!(update(&mut model, key('4')).is_empty());
+    assert!(update(&mut model, key('5')).is_empty());
     assert_eq!(methods(&update(&mut model, ctrl('r'))), ["getWorkingDiff"]);
     assert_eq!(
         update(&mut model, key('D')),
@@ -534,7 +558,7 @@ fn an_artifact_is_statted_then_read_then_paged() {
                 "artifacts": [{ "name": "plan.md", "path": "/w/.whiphand/runs/r1/plan.md" }] })),
         ),
     );
-    update(&mut model, key('3'));
+    update(&mut model, key('4'));
     let cmds = update(&mut model, code(KeyCode::Enter));
     assert_eq!(methods(&cmds), ["statArtifact"]);
     let stat = Then::ArtifactStat {
@@ -633,7 +657,7 @@ fn only_an_absolute_path_goes_to_the_pager() {
                 "artifacts": [{ "name": "x", "path": "+!sh" }, { "name": "y", "path": "-o/tmp/z" }] })),
         ),
     );
-    update(&mut model, key('3'));
+    update(&mut model, key('4'));
     assert!(update(&mut model, key('o')).is_empty());
     update(&mut model, key('j'));
     assert!(update(&mut model, key('o')).is_empty());
@@ -2120,7 +2144,7 @@ fn an_artifact_edit_is_written_only_if_unchanged_on_disk_and_kept_if_refused() {
                 "artifacts": [{ "name": "plan.md", "path": "/w/.whiphand/runs/r1/plan.md" }] })),
         ),
     );
-    update(&mut model, key('3'));
+    update(&mut model, key('4'));
     update(&mut model, code(KeyCode::Enter));
     let read = Then::Artifact {
         owner: ArtifactOwner::Detail,

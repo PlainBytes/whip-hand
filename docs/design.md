@@ -182,8 +182,8 @@ A `usage` report is that spawn's running total. claude's comes from its closing 
 event: `turns` and `costUsd`, plus the token counts from its `usage` (`inputTokens`,
 `cacheReadTokens`, `cacheWriteTokens` for `cache_creation_input_tokens`, `outputTokens`) and
 the same per model from its `modelUsage`, under `modelUsage[<model>]` with `costUsd` beside
-them. They fold into the step's manifest `progress` like the cost does, a stage's rollup sums
-them as `N tokens` (all four counts together), and a count that is missing, negative,
+them. They fold into the step's manifest `progress` like the cost does, a stage's rollup and the
+run total sum them, and a count that is missing, negative,
 fractional or not a number is left out rather than failing anything. Copilot and opencode
 report no tokens, and older runs have none, so those summaries read as they always did.
 A claude `result` with `is_error` also hands its `result` text back as the failure reason.
@@ -228,26 +228,27 @@ clock and the feed's own last line, and read as a hang whenever the two disagree
 is per scope: a pill owns one step's facts, and a stage row owns the rollup over its stage
 (step count, elapsed time, spend), and neither restates the other.
 
-Spend reads the same on every surface: a cost to the cent (`$0.42`, `format_usd`) and a
-compact token total (`950`, `12.3k`, `1.2M`, `format_tokens`, all four counts together),
-spelled once in `format.rs` and copied in the desktop's `format.ts`; only `run.log` keeps the
-runner's unrounded cost. The run as a whole is a third scope: its page head carries the run
-total beside its elapsed time (`run_usage`/`run_spend` in `run_tree.rs`, `lib/spend.ts` in the
+Spend reads the same on every surface: a cost to the cent (`$0.42`, `format_usd`) and, where
+tokens are listed, a compact count (`950`, `12.3k`, `1.2M`, `format_tokens`), spelled once in
+`format.rs` and copied in the desktop's `format.ts`; only `run.log` keeps the runner's
+unrounded cost. The run as a whole is a third scope: its page head carries the run total
+beside its elapsed time (`run_usage`/`run_spend` in `run_tree.rs`, `lib/spend.ts` in the
 desktop), every row's spend added up, so every iteration of a loop counts, without turns,
 which do not add up across sessions. Every figure sums every execution it covers: each loop
 iteration is its own row holding only its own spend (`step:start` starts a row's usage over),
 so a folded step's pill or tree line adds up its iterations (`leaf_usage`, `leafUsage`), a
 stage's rollup adds up its steps' figures, and the run total is the sum of them all.
-What a token total is made of (input, cache read, cache write and output, then each model's
-cost and tokens, `usage_breakdown`) is never on the strip: a pill's popover lists it under its
-summary, and a stage row and the run total show it in a tooltip, which only exists when there
-is a breakdown. The TUI shows the same figures on its step tree's lines, its stage lines and
-its header, and the breakdown of the step its log is filtered to (Enter) above that log. A run,
-step or stage with no spend, or spend without tokens (copilot, opencode, runs recorded before
-tokens), shows no total, no `0 tokens` and no breakdown. A step whose session usage could not
-be read shows the figure it has (its harvest's), and the run's "Session usage unavailable"
-degradation says the figure is incomplete, in the run page's Degraded bar and as a
-`run:degraded` row in the log.
+
+The strip, the stage line and the header show only the price, `$x.xx`, or nothing without a USD
+cost (`spend_line`): a token total that adds cache reads to everything else reads as an alarming
+number, since cache reads re-count the conversation context on every turn. The breakdown
+(turns, the four token counts, premium requests, each model's cost and tokens, each step
+execution's figures) lives only in the Costs tab beside Log, built by `cost_report` in
+`run_tree.rs`; a figure nobody reported shows as `—`, never `0`, and a run without any spend
+says so in one line. The CLI's summary line and `run.log` keep the full parts (`usage_parts`).
+A step whose session usage could not be read shows the figure it has (its harvest's), and the
+run's "Session usage unavailable" degradation says the figure is incomplete, in the run page's
+Degraded bar and as a `run:degraded` row in the log.
 
 ## The interactive handoff
 

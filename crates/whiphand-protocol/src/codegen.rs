@@ -208,6 +208,7 @@ const ALIASES: &[(&str, &str)] = &[
     ("ResolveManualResult", "OkResult"),
     ("ListRunsParams", "WorkdirParams"),
     ("GetRunParams", "RunRefParams"),
+    ("GetRunWorkflowParams", "RunRefParams"),
     ("StatArtifactParams", "ArtifactRefParams"),
     ("PtyInputResult", "OkTrue"),
     ("PtyResizeResult", "OkTrue"),

@@ -585,7 +585,7 @@ pub fn params(method: &str) -> Option<S> {
         },
         "cancelRun" => Union(b(job()), b(run_ref())),
         "deleteRun" => object! { "workdir" => StrMin1, "runId" => StrMin1, "force" => o(Bool) },
-        "getRun" => run_ref(),
+        "getRun" | "getRunWorkflow" => run_ref(),
         "setRunLocked" => object! { "workdir" => StrMin1, "runId" => StrMin1, "locked" => Bool },
         "renameRun" => object! {
             "workdir" => StrMin1, "runId" => StrMin1, "name" => Nullable(b(Str)),

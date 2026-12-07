@@ -31,6 +31,7 @@ use whiphand_core::scaffold::{
 };
 use whiphand_core::schema::{parse_workflow, shape, validate_workflow_draft};
 use whiphand_core::storage::{Storage, resolve_layout};
+use whiphand_core::store::markers::WORKFLOW_SNAPSHOT_NAME;
 use whiphand_core::store::markers::set_run_locked;
 use whiphand_core::store::retention::{DeleteRun, delete_run, prune_runs};
 use whiphand_core::store::run_log::{ReadRunLogParams, read_run_log};
@@ -72,6 +73,7 @@ const METHODS: &[&str] = &[
     "pruneRuns",
     "listRuns",
     "getRun",
+    "getRunWorkflow",
     "readRunLog",
     "getWorkingDiff",
     "listWorkDirs",
@@ -316,6 +318,7 @@ pub async fn call(agent: &Rc<Agent>, ctx: RequestCtx, method: &str, p: Value) ->
                     .map_or(Value::Null, |r| summary_json(&r, &wd)),
             )
         }
+        "getRunWorkflow" => get_run_workflow(&p),
         "readRunLog" => {
             let (detail, _) = require_run(&p)?;
             let params = ReadRunLogParams {
@@ -510,6 +513,19 @@ fn get_workflow(p: &Value) -> R {
     let path = resolved.path.to_string_lossy().into_owned();
     let text = read_text(&path)?;
     let workflow = parse_workflow(&text).map_err(|e| e.to_string())?;
+    Ok(jsval::to_json(&workflow_to_js(&workflow)))
+}
+
+/// The run's own `workflow.yaml` snapshot: the definition a resume runs, with the
+/// restriction overrides given so far already applied.
+fn get_run_workflow(p: &Value) -> R {
+    let (detail, _) = require_run(p)?;
+    let run_id = s(p, "runId");
+    let path = Path::new(&run_dir(&detail)).join(WORKFLOW_SNAPSHOT_NAME);
+    let text = read_text(&path.to_string_lossy())
+        .map_err(|e| format!("run '{run_id}' has no readable workflow snapshot: {e}"))?;
+    let workflow = parse_workflow(&text)
+        .map_err(|e| format!("run '{run_id}' has a workflow snapshot that does not parse: {e}"))?;
     Ok(jsval::to_json(&workflow_to_js(&workflow)))
 }
 

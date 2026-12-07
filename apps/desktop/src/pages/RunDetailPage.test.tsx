@@ -2455,6 +2455,63 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect((req.params as { freshSession?: boolean }).freshSession).toBeUndefined();
   });
 
+  describe('resume with different MCP servers and plugins', () => {
+    const SNAPSHOT = {
+      name: 'cycle',
+      steps: [{ id: 'plan', kind: 'agent', runner: 'claude', mode: 'headless', writes: false, prompt: 'p', output: 'plan.md' }],
+    };
+
+    async function openDialog() {
+      const rendered = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-mcp');
+      await respondGetRun(rendered.transport, {
+        runId: 'r-mcp', runDir: '/ws/.whiphand/runs/r-mcp', status: 'failed',
+        workflow: 'cycle', inputs: {}, artifacts: [], steps: [{ id: 'plan', status: 'failed' }],
+      });
+      fireEvent.click(await screen.findByRole('button', { name: 'More resume options' }));
+      fireEvent.click(await screen.findByTestId('resume-restrictions-menu-item'));
+      const dialog = await screen.findByTestId('resume-restrictions-dialog');
+      const req = await waitFor(() => {
+        const i = rendered.transport.sent.findIndex(l => (JSON.parse(l) as { method?: string }).method === 'getRunWorkflow');
+        if (i === -1) throw new Error('getRunWorkflow not sent yet');
+        return rendered.transport.sentRequest(i);
+      });
+      expect(req.params).toEqual({ workdir: '/ws', runId: 'r-mcp' });
+      return { ...rendered, dialog, requestId: req.id };
+    }
+
+    // `hidden: true`: a dialog opened from a Menu, see the extra-iterations test.
+    const resumeButton = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Resume', hidden: true });
+
+    it("shows the snapshot workflow's agent steps, with Resume disabled until an override is set", async () => {
+      const { transport, dialog, requestId } = await openDialog();
+      expect(dialog).toHaveTextContent('Resume with different MCP servers and plugins');
+      expect(resumeButton(dialog)).toBeDisabled();
+      transport.emitLine({ id: requestId, result: SNAPSHOT });
+      expect(await within(dialog).findByRole('group', { name: 'plan', hidden: true })).toBeInTheDocument();
+      expect(resumeButton(dialog)).toBeDisabled();
+    });
+
+    it('sends resumeRun with the chosen restrictions and closes', async () => {
+      const { transport, dialog, requestId } = await openDialog();
+      transport.emitLine({ id: requestId, result: SNAPSHOT });
+      fireEvent.click(await within(dialog).findByTestId('restriction-override-workflow-mcp-switch'));
+      fireEvent.click(resumeButton(dialog));
+
+      const req = await respondResumeRun(transport, 'job-mcp');
+      expect(req.params).toEqual({
+        workdir: '/ws', runId: 'r-mcp', restrictions: { workflow: { mcp: { mode: 'all' } } },
+      });
+      expect(screen.queryByTestId('resume-restrictions-dialog')).toBeNull();
+    });
+
+    it('shows a getRunWorkflow failure in the dialog', async () => {
+      const { transport, dialog, requestId } = await openDialog();
+      transport.emitLine({ id: requestId, error: { code: -32000, message: "run 'r-mcp' has no readable workflow snapshot" } });
+      expect(await within(dialog).findByText(/no readable workflow snapshot/)).toBeInTheDocument();
+      expect(resumeButton(dialog)).toBeDisabled();
+    });
+  });
+
   it('offers to add budget when a budget stopped the run, and sends extraBudget', async () => {
     const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-budget');
     await respondGetRun(transport, {

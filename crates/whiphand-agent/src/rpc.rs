@@ -45,6 +45,7 @@ pub const REMOTE_METHODS: &[&str] = &[
     "resolveManual",
     "listRuns",
     "getRun",
+    "getRunWorkflow",
     "readRunLog",
     "getWorkingDiff",
     "listWorkDirs",

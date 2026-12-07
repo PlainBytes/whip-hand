@@ -506,6 +506,7 @@ export type EndSessionResult = OkResult;
 export type ResolveManualResult = OkResult;
 export type ListRunsParams = WorkdirParams;
 export type GetRunParams = RunRefParams;
+export type GetRunWorkflowParams = RunRefParams;
 export type StatArtifactParams = ArtifactRefParams;
 export type PtyInputResult = OkTrue;
 export type PtyResizeResult = OkTrue;
@@ -563,6 +564,7 @@ export interface MethodMap {
   resolveManual: { params: ResolveManualParams; result: ResolveManualResult };
   listRuns: { params: ListRunsParams; result: ListRunsResult };
   getRun: { params: GetRunParams; result: GetRunResult };
+  getRunWorkflow: { params: GetRunWorkflowParams; result: Workflow };
   readRunLog: { params: ReadRunLogParams; result: ReadRunLogResult };
   getWorkingDiff: { params: GetWorkingDiffParams; result: GetWorkingDiffResult };
   listWorkDirs: { params: ListWorkDirsParams; result: ListWorkDirsResult };

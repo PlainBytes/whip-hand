@@ -857,6 +857,7 @@ pub struct ResolveManualParams {
 pub type ResolveManualResult = OkResult;
 pub type ListRunsParams = WorkdirParams;
 pub type GetRunParams = RunRefParams;
+pub type GetRunWorkflowParams = RunRefParams;
 
 /// A run summary: core's object, passed through untouched.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1837,6 +1838,7 @@ pub const METHODS: &[(&str, &str, &str)] = &[
     ),
     ("listRuns", "ListRunsParams", "ListRunsResult"),
     ("getRun", "GetRunParams", "GetRunResult"),
+    ("getRunWorkflow", "GetRunWorkflowParams", "Workflow"),
     ("readRunLog", "ReadRunLogParams", "ReadRunLogResult"),
     (
         "getWorkingDiff",
@@ -2064,7 +2066,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), METHODS.len());
-        assert_eq!(METHODS.len(), 55);
+        assert_eq!(METHODS.len(), 56);
         assert_eq!(NOTIFICATIONS.len(), 12);
     }
 }

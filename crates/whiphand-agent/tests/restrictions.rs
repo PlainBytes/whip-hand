@@ -159,3 +159,49 @@ fn restrictions_reach_the_run_and_a_bad_resume_creates_no_job() {
         "{run}"
     );
 }
+
+#[test]
+fn get_run_workflow_serves_the_runs_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws_path = workspace(&dir);
+    let ws = ws_path.to_string_lossy().into_owned();
+    let mut h = Harness::new(dir);
+
+    let m = h.call(
+        "startRun",
+        json!({
+            "workdir": ws, "workflow": "failing",
+            "restrictions": { "workflow": { "mcp": { "mode": "allow", "names": ["gh"] } } },
+        }),
+    );
+    assert!(m["error"].is_null(), "{m}");
+    let run_id = h.settle(&m["result"]["jobId"].clone());
+    // The workspace's file changing does not change what the run serves.
+    std::fs::remove_file(ws_path.join(".whiphand/workflows/failing.yaml")).unwrap();
+    let params = json!({ "workdir": ws, "runId": run_id });
+
+    let m = h.call("getRunWorkflow", params.clone());
+    assert_eq!(m["result"]["name"], "failing", "{m}");
+    assert_eq!(m["result"]["steps"][0]["id"], "check", "{m}");
+    assert_eq!(m["result"]["mcp"], json!({ "allow": ["gh"] }), "{m}");
+
+    let run = h.call("getRun", params.clone());
+    let snapshot = PathBuf::from(run["result"]["runDir"].as_str().unwrap()).join("workflow.yaml");
+    let error = |m: &Value| {
+        m["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    std::fs::write(&snapshot, "name: [").unwrap();
+    let m = h.call("getRunWorkflow", params.clone());
+    assert!(error(&m).contains("snapshot that does not parse"), "{m}");
+
+    std::fs::remove_file(&snapshot).unwrap();
+    let m = h.call("getRunWorkflow", params);
+    assert!(error(&m).contains("no readable workflow snapshot"), "{m}");
+
+    let m = h.call("getRunWorkflow", json!({ "workdir": ws, "runId": "nope" }));
+    assert_eq!(error(&m), "unknown run 'nope'", "{m}");
+}

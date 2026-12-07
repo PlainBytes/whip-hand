@@ -584,7 +584,7 @@
             "source": "project",
             "workflow": {
               "name": "iterate",
-              "description": "On the current branch, plan, implement, gate on tests, and review in a cycle, then commit on sign-off.",
+              "description": "On the current branch, plan, implement, gate on checks, and review in a cycle, then commit on sign-off.",
               "inputs": {
                 "feature": {
                   "required": true,
@@ -596,7 +596,19 @@
                   "default": "npm test",
                   "remember": true,
                   "multiline": false
+                },
+                "lint_command": {
+                  "required": false,
+                  "prompt": "Lint command (leave blank to skip linting)",
+                  "remember": true,
+                  "multiline": false
                 }
+              },
+              "mcp": {
+                "allow": []
+              },
+              "plugins": {
+                "allow": []
               },
               "steps": [
                 {
@@ -616,7 +628,13 @@
                   "mode": "interactive",
                   "writes": false,
                   "prompt": "We are planning: {{ inputs.feature }}.\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me on a plan. Do not modify files.\nThe artifact you write is the agreed plan as it now stands, not a transcript of our\nconversation. End it with a `## Verify` section: the exact command(s) that exercise\nthis change, because the workflow's test command may not cover it.\n",
-                  "output": "plan.md"
+                  "output": "plan.md",
+                  "mcp": {
+                    "deny": []
+                  },
+                  "plugins": {
+                    "deny": []
+                  }
                 },
                 {
                   "kind": "loop",
@@ -628,13 +646,13 @@
                       "steps": [
                         {
                           "kind": "loop",
-                          "id": "test-fix",
+                          "id": "check-fix",
                           "steps": [
                             {
                               "id": "execute",
                               "inputs": [
                                 "plan",
-                                "tests",
+                                "checks",
                                 "review",
                                 "sign-off"
                               ],
@@ -643,19 +661,33 @@
                               "model": "sonnet",
                               "mode": "headless",
                               "writes": true,
-                              "prompt": "Implement the attached plan. If a tests log marked VERDICT: FAIL\nis attached, fix every failure it shows before anything else.\nIf review findings or sign-off feedback are attached, address\nevery point. Leave your work uncommitted: a human reads the\nworking tree at the gate below, and the workflow commits it\nonce they have approved.\nImplement everything the plan asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nThe files you changed or added, one line each.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, not only the workflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the plan, with the reason.\n## Findings addressed\nOnly when a tests log, review findings or sign-off feedback were\nattached: one line per point, and how you addressed it.\n",
-                              "output": "execute-report.md"
+                              "prompt": "Implement the plan. If a checks log marked VERDICT: FAIL is\nincluded, fix every failure it shows before anything else.\nIf review findings or sign-off feedback are included, address\nevery point. Leave your work uncommitted: a human reads the\nworking tree at the gate below, and the workflow commits it\nonce they have approved.\nImplement everything the plan asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nEvery path outside `.whiphand` that `git -c core.quotePath=false status\n--porcelain --untracked-files=all` shows when you are done, one path per\nline and nothing else on the line (a `- ` prefix is allowed; put a path\nholding spaces in backticks, not quotes): your changes, and any that\nwere already uncommitted before this run. A rename lists both the old\nand the new path. A check compares this list with the working tree.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, including the plan's `## Verify` commands, not only the\nworkflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the plan, with the reason.\n## Findings addressed\nOnly when a checks log, review findings or sign-off feedback were\nincluded: one line per point, and how you addressed it.\n",
+                              "output": "execute-report.md",
+                              "effort": "medium",
+                              "context": {
+                                "inputs": "inline",
+                                "tests": "tail"
+                              },
+                              "tools": [
+                                "read",
+                                "search",
+                                "edit",
+                                "shell"
+                              ]
                             },
                             {
-                              "id": "tests",
+                              "id": "checks",
+                              "inputs": [
+                                "execute"
+                              ],
                               "verdict": true,
                               "kind": "command",
-                              "run": "eval \"{{ inputs.test_command }}\"",
+                              "run": "failed=\nreport=$(\"{{ run.whiphand }}\" check-stage --report \"$WHIPHAND_ARTIFACT_EXECUTE\" 2>&1) || failed=\" check-stage\"\nif [ -n \"{{ inputs.test_command }}\" ]; then\n  printf '== tests: %s\\n' \"{{ inputs.test_command }}\"\n  ( eval \"{{ inputs.test_command }}\" ) || failed=\"$failed tests\"\nelse\n  printf '== tests: [skipped] no test command\\n'\nfi\necho\nif [ -n \"{{ inputs.lint_command }}\" ]; then\n  printf '== lint: %s\\n' \"{{ inputs.lint_command }}\"\n  ( eval \"{{ inputs.lint_command }}\" ) || failed=\"$failed lint\"\nelse\n  printf '== lint: [skipped] no lint command\\n'\nfi\necho\nprintf '== diff and report (checked before the tests and lint ran)\\n'\nprintf '%s\\n\\n' \"$report\" | sed '/^VERDICT:/d'\nif [ -n \"$failed\" ]; then\n  printf 'Failed:%s\\nVERDICT: FAIL\\n' \"$failed\"\n  exit 1\nfi\nprintf 'VERDICT: PASS\\n'\n",
                               "timeout_ms": 1800000,
-                              "output": "tests.log"
+                              "output": "checks.log"
                             }
                           ],
-                          "until": "tests",
+                          "until": "checks",
                           "max_iterations": 3
                         },
                         {
@@ -663,7 +695,7 @@
                           "inputs": [
                             "plan",
                             "execute",
-                            "tests",
+                            "checks",
                             "sign-off",
                             "baseline"
                           ],
@@ -673,8 +705,19 @@
                           "model": "opus",
                           "mode": "headless",
                           "writes": false,
-                          "prompt": "Review the uncommitted working-tree diff (`git diff` plus untracked\nfiles) against the attached plan. Walk the plan requirement by\nrequirement and state for each whether it is met. If sign-off\nfeedback is attached, FAIL unless every requested change is addressed.\nCheck every claim in the execute report against the diff. A false claim\nis blocking. Also blocking:\n- HEAD moved, or the executor committed (check `git log`)\n- changes outside the plan's scope\n- an empty diff when the plan requires changes\n- a review or sign-off point that was not addressed\nIf the attached tests log does not exercise the changed code, say so and\nrun the relevant tests yourself, with read-only commands only.\nAn improvement outside the plan is non-blocking at most.\nThe attached baseline lists what was already uncommitted before this run\nstarted. Those changes are not the executor's: they are not out of scope\nand not a finding. In a file the baseline lists, judge only what the plan\nasked for.\n",
-                          "output": "review.md"
+                          "prompt": "Review the uncommitted change in this prompt against the plan. The checks\nlog shows the tests, the lint command and the mechanical checks (non-empty\ndiff, the report's ## Changed matches it) already passed; do not redo them.\nWalk the plan requirement by requirement and state for each whether it is\nmet and the code is correct. If sign-off feedback is included, FAIL unless\nevery requested change is addressed.\nCheck every claim in the execute report about what the code does against\nthe diff. A false claim is blocking. Also blocking:\n- changes outside the plan's scope\n- a review or sign-off point that was not addressed\nIf neither the checks log nor the report's ## Verified shows the changed\ncode exercised, say so; you may run the plan's `## Verify` commands, or\nother read-only commands, to check a claim.\nAn improvement outside the plan is non-blocking at most.\nThe baseline lists what was already uncommitted before this run started.\nThose changes are not the executor's: they are not out of scope and not a\nfinding. In a file the baseline lists, judge only what the plan asked for.\n",
+                          "output": "review.md",
+                          "effort": "high",
+                          "context": {
+                            "inputs": "inline",
+                            "diff": true,
+                            "tests": "tail"
+                          },
+                          "tools": [
+                            "read",
+                            "search",
+                            "shell"
+                          ]
                         }
                       ],
                       "until": "review",
@@ -715,8 +758,18 @@
                   "model": "haiku",
                   "mode": "headless",
                   "writes": false,
-                  "prompt": "Write the commit message for the change staged on this branch.\nIts source of truth is `git diff --cached`, plus the attached plan or stage\nfile, review and feedback for why the change was made. Do not copy or\nparaphrase an existing commit message, such as one from `git log`.\nThe subject is the first line: imperative mood, at most 72 characters, no\ntrailing period. Then one blank line, then a body of one to three lines, each\nwrapped at 72 characters, in plain sentences with no bullets. The body says\nwhat changed and why.\nTrailers such as `Co-Authored-By` are allowed. If you add any, put them after\nthe body, separated from it by one blank line.\nThe file holds the message and nothing else: no preamble, no code fences, no\nreview.\nIf the index is empty, write a one-line subject saying so instead of asking.\n",
-                  "output": "commit-message.md"
+                  "prompt": "Write the commit message for the change staged on this branch.\nIts source of truth is the diff in this prompt (everything staged), plus the\nplan, review and feedback for why the change was made. Do not copy or\nparaphrase an existing commit message, such as one from `git log`.\nThe subject is the first line: imperative mood, at most 72 characters, no\ntrailing period. Then one blank line, then a body of one to three lines, each\nwrapped at 72 characters, in plain sentences with no bullets. The body says\nwhat changed and why.\nTrailers such as `Co-Authored-By` are allowed. If you add any, put them after\nthe body, separated from it by one blank line.\nThe file holds the message and nothing else: no preamble, no code fences, no\nreview.\nIf the diff is empty, write a one-line subject saying so instead of asking.\n",
+                  "output": "commit-message.md",
+                  "effort": "low",
+                  "context": {
+                    "inputs": "inline",
+                    "diff": true
+                  },
+                  "tools": [
+                    "read",
+                    "search",
+                    "shell"
+                  ]
                 },
                 {
                   "id": "commit",
@@ -736,7 +789,7 @@
             "source": "project",
             "workflow": {
               "name": "made",
-              "description": "On the current branch, plan, implement, gate on tests, and review in a cycle, then commit on sign-off.",
+              "description": "On the current branch, plan, implement, gate on checks, and review in a cycle, then commit on sign-off.",
               "inputs": {
                 "feature": {
                   "required": true,
@@ -748,7 +801,19 @@
                   "default": "npm test",
                   "remember": true,
                   "multiline": false
+                },
+                "lint_command": {
+                  "required": false,
+                  "prompt": "Lint command (leave blank to skip linting)",
+                  "remember": true,
+                  "multiline": false
                 }
+              },
+              "mcp": {
+                "allow": []
+              },
+              "plugins": {
+                "allow": []
               },
               "steps": [
                 {
@@ -768,7 +833,13 @@
                   "mode": "interactive",
                   "writes": false,
                   "prompt": "We are planning: {{ inputs.feature }}.\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me on a plan. Do not modify files.\nThe artifact you write is the agreed plan as it now stands, not a transcript of our\nconversation. End it with a `## Verify` section: the exact command(s) that exercise\nthis change, because the workflow's test command may not cover it.\n",
-                  "output": "plan.md"
+                  "output": "plan.md",
+                  "mcp": {
+                    "deny": []
+                  },
+                  "plugins": {
+                    "deny": []
+                  }
                 },
                 {
                   "kind": "loop",
@@ -780,13 +851,13 @@
                       "steps": [
                         {
                           "kind": "loop",
-                          "id": "test-fix",
+                          "id": "check-fix",
                           "steps": [
                             {
                               "id": "execute",
                               "inputs": [
                                 "plan",
-                                "tests",
+                                "checks",
                                 "review",
                                 "sign-off"
                               ],
@@ -795,19 +866,33 @@
                               "model": "sonnet",
                               "mode": "headless",
                               "writes": true,
-                              "prompt": "Implement the attached plan. If a tests log marked VERDICT: FAIL\nis attached, fix every failure it shows before anything else.\nIf review findings or sign-off feedback are attached, address\nevery point. Leave your work uncommitted: a human reads the\nworking tree at the gate below, and the workflow commits it\nonce they have approved.\nImplement everything the plan asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nThe files you changed or added, one line each.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, not only the workflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the plan, with the reason.\n## Findings addressed\nOnly when a tests log, review findings or sign-off feedback were\nattached: one line per point, and how you addressed it.\n",
-                              "output": "execute-report.md"
+                              "prompt": "Implement the plan. If a checks log marked VERDICT: FAIL is\nincluded, fix every failure it shows before anything else.\nIf review findings or sign-off feedback are included, address\nevery point. Leave your work uncommitted: a human reads the\nworking tree at the gate below, and the workflow commits it\nonce they have approved.\nImplement everything the plan asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nEvery path outside `.whiphand` that `git -c core.quotePath=false status\n--porcelain --untracked-files=all` shows when you are done, one path per\nline and nothing else on the line (a `- ` prefix is allowed; put a path\nholding spaces in backticks, not quotes): your changes, and any that\nwere already uncommitted before this run. A rename lists both the old\nand the new path. A check compares this list with the working tree.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, including the plan's `## Verify` commands, not only the\nworkflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the plan, with the reason.\n## Findings addressed\nOnly when a checks log, review findings or sign-off feedback were\nincluded: one line per point, and how you addressed it.\n",
+                              "output": "execute-report.md",
+                              "effort": "medium",
+                              "context": {
+                                "inputs": "inline",
+                                "tests": "tail"
+                              },
+                              "tools": [
+                                "read",
+                                "search",
+                                "edit",
+                                "shell"
+                              ]
                             },
                             {
-                              "id": "tests",
+                              "id": "checks",
+                              "inputs": [
+                                "execute"
+                              ],
                               "verdict": true,
                               "kind": "command",
-                              "run": "eval \"{{ inputs.test_command }}\"",
+                              "run": "failed=\nreport=$(\"{{ run.whiphand }}\" check-stage --report \"$WHIPHAND_ARTIFACT_EXECUTE\" 2>&1) || failed=\" check-stage\"\nif [ -n \"{{ inputs.test_command }}\" ]; then\n  printf '== tests: %s\\n' \"{{ inputs.test_command }}\"\n  ( eval \"{{ inputs.test_command }}\" ) || failed=\"$failed tests\"\nelse\n  printf '== tests: [skipped] no test command\\n'\nfi\necho\nif [ -n \"{{ inputs.lint_command }}\" ]; then\n  printf '== lint: %s\\n' \"{{ inputs.lint_command }}\"\n  ( eval \"{{ inputs.lint_command }}\" ) || failed=\"$failed lint\"\nelse\n  printf '== lint: [skipped] no lint command\\n'\nfi\necho\nprintf '== diff and report (checked before the tests and lint ran)\\n'\nprintf '%s\\n\\n' \"$report\" | sed '/^VERDICT:/d'\nif [ -n \"$failed\" ]; then\n  printf 'Failed:%s\\nVERDICT: FAIL\\n' \"$failed\"\n  exit 1\nfi\nprintf 'VERDICT: PASS\\n'\n",
                               "timeout_ms": 1800000,
-                              "output": "tests.log"
+                              "output": "checks.log"
                             }
                           ],
-                          "until": "tests",
+                          "until": "checks",
                           "max_iterations": 3
                         },
                         {
@@ -815,7 +900,7 @@
                           "inputs": [
                             "plan",
                             "execute",
-                            "tests",
+                            "checks",
                             "sign-off",
                             "baseline"
                           ],
@@ -825,8 +910,19 @@
                           "model": "opus",
                           "mode": "headless",
                           "writes": false,
-                          "prompt": "Review the uncommitted working-tree diff (`git diff` plus untracked\nfiles) against the attached plan. Walk the plan requirement by\nrequirement and state for each whether it is met. If sign-off\nfeedback is attached, FAIL unless every requested change is addressed.\nCheck every claim in the execute report against the diff. A false claim\nis blocking. Also blocking:\n- HEAD moved, or the executor committed (check `git log`)\n- changes outside the plan's scope\n- an empty diff when the plan requires changes\n- a review or sign-off point that was not addressed\nIf the attached tests log does not exercise the changed code, say so and\nrun the relevant tests yourself, with read-only commands only.\nAn improvement outside the plan is non-blocking at most.\nThe attached baseline lists what was already uncommitted before this run\nstarted. Those changes are not the executor's: they are not out of scope\nand not a finding. In a file the baseline lists, judge only what the plan\nasked for.\n",
-                          "output": "review.md"
+                          "prompt": "Review the uncommitted change in this prompt against the plan. The checks\nlog shows the tests, the lint command and the mechanical checks (non-empty\ndiff, the report's ## Changed matches it) already passed; do not redo them.\nWalk the plan requirement by requirement and state for each whether it is\nmet and the code is correct. If sign-off feedback is included, FAIL unless\nevery requested change is addressed.\nCheck every claim in the execute report about what the code does against\nthe diff. A false claim is blocking. Also blocking:\n- changes outside the plan's scope\n- a review or sign-off point that was not addressed\nIf neither the checks log nor the report's ## Verified shows the changed\ncode exercised, say so; you may run the plan's `## Verify` commands, or\nother read-only commands, to check a claim.\nAn improvement outside the plan is non-blocking at most.\nThe baseline lists what was already uncommitted before this run started.\nThose changes are not the executor's: they are not out of scope and not a\nfinding. In a file the baseline lists, judge only what the plan asked for.\n",
+                          "output": "review.md",
+                          "effort": "high",
+                          "context": {
+                            "inputs": "inline",
+                            "diff": true,
+                            "tests": "tail"
+                          },
+                          "tools": [
+                            "read",
+                            "search",
+                            "shell"
+                          ]
                         }
                       ],
                       "until": "review",
@@ -867,8 +963,18 @@
                   "model": "haiku",
                   "mode": "headless",
                   "writes": false,
-                  "prompt": "Write the commit message for the change staged on this branch.\nIts source of truth is `git diff --cached`, plus the attached plan or stage\nfile, review and feedback for why the change was made. Do not copy or\nparaphrase an existing commit message, such as one from `git log`.\nThe subject is the first line: imperative mood, at most 72 characters, no\ntrailing period. Then one blank line, then a body of one to three lines, each\nwrapped at 72 characters, in plain sentences with no bullets. The body says\nwhat changed and why.\nTrailers such as `Co-Authored-By` are allowed. If you add any, put them after\nthe body, separated from it by one blank line.\nThe file holds the message and nothing else: no preamble, no code fences, no\nreview.\nIf the index is empty, write a one-line subject saying so instead of asking.\n",
-                  "output": "commit-message.md"
+                  "prompt": "Write the commit message for the change staged on this branch.\nIts source of truth is the diff in this prompt (everything staged), plus the\nplan, review and feedback for why the change was made. Do not copy or\nparaphrase an existing commit message, such as one from `git log`.\nThe subject is the first line: imperative mood, at most 72 characters, no\ntrailing period. Then one blank line, then a body of one to three lines, each\nwrapped at 72 characters, in plain sentences with no bullets. The body says\nwhat changed and why.\nTrailers such as `Co-Authored-By` are allowed. If you add any, put them after\nthe body, separated from it by one blank line.\nThe file holds the message and nothing else: no preamble, no code fences, no\nreview.\nIf the diff is empty, write a one-line subject saying so instead of asking.\n",
+                  "output": "commit-message.md",
+                  "effort": "low",
+                  "context": {
+                    "inputs": "inline",
+                    "diff": true
+                  },
+                  "tools": [
+                    "read",
+                    "search",
+                    "shell"
+                  ]
                 },
                 {
                   "id": "commit",

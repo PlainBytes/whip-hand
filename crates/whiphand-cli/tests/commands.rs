@@ -176,6 +176,20 @@ fn budget_workflow(e: &Env) {
 }
 
 #[test]
+fn an_optional_input_left_out_without_a_default_is_blank() {
+    let e = Env::new();
+    e.write(
+        ".whiphand/workflows/opt.yaml",
+        "name: opt\ninputs:\n  lint:\n    required: false\nsteps:\n  - id: c\n    kind: command\n    \
+         run: '[ -n \"{{ inputs.lint }}\" ] && echo set || echo blank'\n    output: c.log\n",
+    );
+    let out = e.run(&["run", "opt"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    let log = std::fs::read_to_string(e.only_run().join("c.log")).unwrap();
+    assert!(log.contains("blank"), "{log}");
+}
+
+#[test]
 fn max_cost_overrides_the_workflow_budget_and_is_recorded() {
     let e = Env::new();
     budget_workflow(&e);

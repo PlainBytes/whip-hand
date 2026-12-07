@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Leaner `iterate` with deterministic checks
+
+- The `iterate` starter workflow loads no plugins or MCP servers in its headless steps
+  (`plugins:`/`mcp:` `{ allow: [] }` at the workflow level); the interactive `plan` step keeps
+  your own (`{ deny: [] }`). Each headless step gets a `tools:` list and an `effort:` for its
+  role: `execute` read, search, edit, shell at `medium`; `review` read, search, shell at
+  `high`; `commit-message` (still Haiku) read, search, shell at `low`.
+- Its `tests` step is now `checks`, in a loop renamed `check-fix` from `test-fix`: one command
+  that runs the test command, a new optional `lint_command` input, and `whiphand check-stage`
+  (an empty diff, or a report whose `## Changed` differs from the changed files, fails), reports
+  every failure and ends with a `VERDICT:` line. The log is `checks.log`. `execute` must now
+  list under `## Changed` exactly the changed paths outside `.whiphand`, including any that were
+  uncommitted before the run.
+- `execute` gets its inputs inline, `review` its inputs, the diff and the tail of the checks
+  log, and `commit-message` its inputs and the staged diff, in their prompts (`context:`). The
+  review prompt drops the checks now done before it (HEAD moved, empty diff, re-running tests)
+  and keeps the judgement: each requirement met, the code correct, the report's claims true,
+  scope.
+- A copy of the old `iterate` reads as *modified* in `restore-workflows --list` and the
+  desktop's restore dialog; `whiphand restore-workflows iterate --replace` takes the new one.
+- An optional workflow input that a run is not given and that has no `default` is now the
+  empty string. Naming it in a step used to fail the step with "unknown input".
+
 ### `attest:` for gates
 
 - A `manual` or `approval` step accepts `attest:`, a list of templated file paths. When the gate

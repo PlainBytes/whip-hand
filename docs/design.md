@@ -519,7 +519,9 @@ A workflow's own `inputs:` map (as opposed to a step's) takes `required`, `promp
 `remember`, and `multiline`. `remember` is a desktop New-run prefill hint — the CLI never reads
 it — and without it a new run starts that field blank every time, even if a previous run filled
 it in. `multiline` is also a desktop New-run display hint the CLI ignores: `multiline: false`
-shows the field as a one-line box instead of the default growing text area.
+shows the field as a one-line box instead of the default growing text area. An optional input
+the run is not given and that has no `default` is the empty string, so a step can name it and
+skip on blank (`[ -n "{{ inputs.lint_command }}" ]`).
 
 ```yaml
 name: cycle
@@ -897,7 +899,7 @@ recurs once per round of the outer loop, so identity needs a second axis:
   run resumes exactly as it always did: nothing about its identity changed.
 - **A forward reference into a nested loop still means that loop's own previous iteration**,
   not whatever the outer loop's previous round left behind. `test-fix` inside `fix-cycle`
-  (the shape every shipped workflow uses to gate `review` on a passing test run) is the case
+  (the shape the shipped workflows use to gate `review` on passing tests or checks) is the case
   this matters for: on round 2 of `fix-cycle`, `test-fix` starts over at iteration 1, and
   `execute`'s reference to `tests` must resolve to nothing there, even though `ctx.artifacts`
   still holds round 1's *passing* `tests.log`. `scopeInputs` resolves this by finding the
@@ -1606,21 +1608,21 @@ same `⚠` prefix a resumed run's own warnings use.
       kind: loop
       until: review
       steps:
-        - id: test-fix          # repeats until the tests pass, before 'review' ever runs
+        - id: check-fix         # repeats until the checks pass, before 'review' ever runs
           kind: loop
-          until: tests
+          until: checks
           steps:
             - id: execute
-              inputs: [plan, tests, review, sign-off]  # sign-off: the previous ROUND's feedback
+              inputs: [plan, checks, review, sign-off]  # sign-off: the previous ROUND's feedback
               # ...
-            - id: tests
+            - id: checks
               kind: command
               verdict: true
-              output: tests.log
+              output: checks.log
               # ...
         - id: review
           verdict: true
-          inputs: [plan, execute, tests, sign-off]  # FAIL unless every request was addressed
+          inputs: [plan, execute, checks, sign-off]  # FAIL unless every request was addressed
           # ...
     - id: sign-off
       kind: approval
@@ -1631,8 +1633,8 @@ same `⚠` prefix a resumed run's own warnings use.
       output: feedback.md
 ```
 
-`execute` sits one loop deeper than `review` — inside `test-fix`, which `fix-cycle` wraps — so
-it reads three forward references, one per enclosing loop: `tests` (its own loop, `test-fix`),
+`execute` sits one loop deeper than `review` — inside `check-fix`, which `fix-cycle` wraps — so
+it reads three forward references, one per enclosing loop: `checks` (its own loop, `check-fix`),
 `review` (one loop out, `fix-cycle`) and `sign-off` (two loops out, `human-review`). Each is
 dropped exactly when *that* reference's own loop is on its first iteration, whether or not an
 outer loop has gone round before — see "Nested loops" above. `review` reads `sign-off` the same
@@ -1644,6 +1646,35 @@ Only the newest round's feedback carries forward: round 3 sees round 2's, not ro
 though round 1's stays on disk under its own round directory (see "Nested loops" above).
 `human-review` can itself run out of rounds after enough `retry`s, the same as any other
 loop — it stays resumable, and a resume grants one more round by default.
+
+**What each `iterate` step gets** (the shipped template; `whiphand new-workflow` scaffolds from it).
+The workflow sets `plugins: { allow: [] }` and `mcp: { allow: [] }`, so no headless step loads
+a plugin or an MCP server; the interactive `plan` sets both to `{ deny: [] }`, which restricts
+nothing, and leaves `tools:` and `effort:` unset, so the human plans with their own setup.
+
+| Step | Model, effort | `tools:` | `context:` |
+|---|---|---|---|
+| `plan` (interactive) | opus, unset | runner default | none |
+| `execute` | sonnet, `medium` | `read, search, edit, shell` | `{ inputs: inline, tests: tail }` |
+| `checks` (command) | — | — | — |
+| `review` | opus, `high` | `read, search, shell` | `{ inputs: inline, diff: true, tests: tail }` |
+| `commit-message` | haiku, `low` | `read, search, shell` | `{ inputs: inline, diff: true }` |
+
+`checks` replaces the plain test step and runs, for no tokens, `"{{ run.whiphand }}" check-stage
+--report "$WHIPHAND_ARTIFACT_EXECUTE"`, which has no stage file here, so it checks only that the
+diff is not empty and that the report's `## Changed` matches it (scope and Verify need a stage
+file), then the `test_command` and the optional `lint_command` (each skipped when blank).
+check-stage runs first, so files the tests or lint write (coverage, `--fix`) are not held against
+the report, and its output is printed last, so its summary is in the log's tail. Every part
+runs, the failed ones are listed, and the log ends `VERDICT: PASS|FAIL`. `execute` and `review`
+both take the log as `tests: tail`: a noisy suite cannot push the verdict out of a 32 KB cap. The executor therefore lists in
+`## Changed` every changed path outside `.whiphand` (as `git -c core.quotePath=false status
+--porcelain --untracked-files=all` shows them, a path with spaces in backticks), those the
+`baseline` step recorded included.
+The reviewer stays an independent session: it gets the plan, the report, the checks log, the
+baseline and the diff in its prompt, not the executor's reasoning, and its prompt keeps only the
+judgement (each requirement met, the code correct, the report's claims true, scope); it may still
+run read-only commands such as the plan's `## Verify`.
 
 ### The research workflow
 

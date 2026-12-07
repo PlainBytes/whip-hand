@@ -222,8 +222,14 @@ fn resolve_inputs(
         {
             resolved.insert(key.to_string(), d.clone());
         }
-        if resolved.get(key).is_none() && def.required {
-            problems.push(format!("missing required input '{key}'"));
+        if resolved.get(key).is_none() {
+            if def.required {
+                problems.push(format!("missing required input '{key}'"));
+            } else {
+                // An optional input left out, with no default, is blank: a
+                // step can still name it (`[ -n "{{ inputs.x }}" ]`) and skip.
+                resolved.insert(key.to_string(), String::new());
+            }
         }
     }
     if problems.is_empty() {

@@ -735,7 +735,89 @@ mod tests {
         }
         assert!(text.contains("\n  - id: commit\n"));
         assert!(text.contains("run: git status --porcelain"));
-        assert!(text.contains("inputs: [plan, execute, tests, sign-off, baseline]"));
+        assert!(text.contains("inputs: [plan, execute, checks, sign-off, baseline]"));
+    }
+
+    /// Lean defaults (docs/design.md "Starter workflows"): headless steps load no
+    /// plugins or MCP servers and get a tool list and an effort per role; the
+    /// human's planning session keeps their setup; checks run before review.
+    #[test]
+    fn iterate_ships_lean_defaults() {
+        use crate::types::{
+            BuiltinTool as T, ContextDiff, ContextInputs, ContextTests, EffortLevel, Restriction,
+            Step, StepMode, effective_context,
+        };
+        fn find<'a>(steps: &'a [Step], id: &str) -> Option<&'a Step> {
+            steps.iter().find_map(|s| match s {
+                _ if s.id() == id => Some(s),
+                Step::Loop(l) => find(&l.steps, id),
+                _ => None,
+            })
+        }
+        let text = read_template("iterate");
+        let wf = parse_workflow(text).unwrap();
+        let none = Some(Restriction::Allow(vec![]));
+        let open = Some(Restriction::Deny(vec![]));
+        assert_eq!(wf.mcp.as_ref().unwrap().restriction, none);
+        assert_eq!(wf.plugins.as_ref().unwrap().restriction, none);
+        assert!(wf.inputs.as_ref().unwrap().get("lint_command").is_some());
+        let agent = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Agent(a)) => a.clone(),
+            _ => panic!("{id} is not an agent step"),
+        };
+        let plan = agent("plan");
+        assert_eq!(plan.mode, StepMode::Interactive);
+        assert_eq!(plan.mcp.as_ref().unwrap().restriction, open);
+        assert_eq!(plan.plugins.as_ref().unwrap().restriction, open);
+        assert_eq!((plan.tools.as_ref(), plan.effort), (None, None));
+        for (id, tools, effort) in [
+            (
+                "execute",
+                &[T::Read, T::Search, T::Edit, T::Shell][..],
+                EffortLevel::Medium,
+            ),
+            (
+                "review",
+                &[T::Read, T::Search, T::Shell][..],
+                EffortLevel::High,
+            ),
+            (
+                "commit-message",
+                &[T::Read, T::Search, T::Shell][..],
+                EffortLevel::Low,
+            ),
+        ] {
+            let a = agent(id);
+            assert_eq!(a.mode, StepMode::Headless, "{id}");
+            assert_eq!(a.tools.as_deref(), Some(tools), "{id}");
+            assert_eq!(a.effort, Some(effort), "{id}");
+            let c = effective_context(&wf, &a).unwrap();
+            assert_eq!(c.inputs, ContextInputs::Inline, "{id}");
+            let packs_diff = id != "execute";
+            assert_eq!(c.diff != ContextDiff::Off, packs_diff, "{id}");
+            let tail = if id == "commit-message" {
+                ContextTests::None
+            } else {
+                ContextTests::Tail
+            };
+            assert_eq!(c.tests, tail, "{id}");
+        }
+        assert_eq!(agent("commit-message").model.as_deref(), Some("haiku"));
+        let Some(Step::Loop(fix)) = find(&wf.steps, "check-fix") else {
+            panic!("check-fix is not a loop")
+        };
+        assert_eq!(fix.until, "checks");
+        let Some(Step::Command(checks)) = find(&wf.steps, "checks") else {
+            panic!("checks is not a command step")
+        };
+        assert_eq!(checks.verdict, Some(true));
+        assert!(checks.run.contains(
+            "\"{{ run.whiphand }}\" check-stage --report \"$WHIPHAND_ARTIFACT_EXECUTE\""
+        ));
+        assert!(checks.run.contains("eval \"{{ inputs.lint_command }}\""));
+        // check-stage sees the tree before the tests or lint can write to it.
+        let at = |needle: &str| checks.run.find(needle).unwrap();
+        assert!(at("check-stage") < at("eval \"{{ inputs.test_command }}\""));
     }
 
     #[test]
@@ -744,7 +826,7 @@ mod tests {
             let text = read_template(name);
             assert!(text.contains("uncommitted"), "{name}");
             assert!(
-                text.contains("run: eval \"{{ inputs.test_command }}\""),
+                text.contains("eval \"{{ inputs.test_command }}\""),
                 "{name}"
             );
         }

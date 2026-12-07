@@ -134,7 +134,12 @@ SSH session, beside the desktop app. See [Terminal UI](#terminal-ui).
 human gate that can send the work back with comments for another cycle, not just ship it or kill
 it. `iterate` works on the branch you are on, in your own checkout: it plans once, interactively,
 then implements and reviews in a cycle until the sign-off approves it, and commits the signed-off
-work with a message it writes from the diff. It never switches or creates a branch, so run it again
+work with a message it writes from the diff. Before any AI review, a `checks` command runs your
+test command, an optional lint command and `whiphand check-stage` (the diff is not empty, the
+executor's report lists exactly the changed files), and sends any failure straight back to the
+executor. Headless steps load no plugins or MCP servers and get only the tools and effort their
+role needs, with their inputs, the diff and the checks log already in the prompt; the
+interactive plan keeps your usual setup. It never switches or creates a branch, so run it again
 for the next small step on the same branch. Anything already uncommitted when it starts ends up in
 its commit; a first step records it, so the review does not count it against the run. `develop` is for a larger feature: on `feature/<run slug>` in its own git worktree,
 brought up to your trunk's remote state, it cuts the plan into stages and builds, reviews, accepts
@@ -369,8 +374,8 @@ steps:
 `execute` reads `tests`, `review` and `sign-off` as forward references, each resolving to its
 own loop's previous pass and dropped when that loop has none yet — so a round that requests
 changes, or a run that just failed its tests, sends fresh feedback back into the next attempt.
-That's the shape every starter workflow ships with — see `docs/design.md`'s "Sending work
-back" section for the nested-loop details.
+That's the shape the starter workflows ship with (`iterate` names the step `checks`) — see
+`docs/design.md`'s "Sending work back" section for the nested-loop details.
 
 **Step kinds.** `agent` (the default), `command`, `manual`, `approval`, and `loop` — a cycle
 over its own `steps` that repeats until its `until` step passes, bounded by

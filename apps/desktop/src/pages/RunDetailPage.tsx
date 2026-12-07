@@ -39,6 +39,7 @@ import { StatusMark } from '../components/StatusMark.tsx';
 import { DangerButton } from '../components/DangerButton.tsx';
 import { OpenInEditorButton } from '../components/OpenInEditorButton.tsx';
 import { WorktreeInfoButton } from '../components/WorktreeInfoButton.tsx';
+import { RestrictionOverridesInfoButton } from '../components/RestrictionOverridesInfoButton.tsx';
 import { Page } from '../components/Page.tsx';
 import { DismissibleWarning } from '../components/DismissibleWarning.tsx';
 import { AWAIT_LABEL } from '../lib/await-copy.ts';
@@ -1290,6 +1291,7 @@ export function RunDetailPage({
           {/* Narrow: the info and the actions take a second line. */}
           {narrow && <div aria-hidden style={{ flexBasis: '100%', height: 0 }} />}
           {manifest?.worktree && <WorktreeInfoButton worktree={manifest.worktree} />}
+          {manifest?.restrictionOverrides && <RestrictionOverridesInfoButton overrides={manifest.restrictionOverrides} />}
           {manifest?.subdir && (
             <Tooltip content="Work directory" relationship="description">
               <Text data-testid="run-detail-subdir" font="monospace" style={{ color: 'var(--colorNeutralForeground3)', flexShrink: 0 }}>

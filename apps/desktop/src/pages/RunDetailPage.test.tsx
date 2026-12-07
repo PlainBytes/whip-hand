@@ -139,6 +139,20 @@ describe('RunDetailPage', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('run-1');
   });
 
+  it('shows the restriction overrides button only for a run that has overrides', async () => {
+    const base = { runId: 'run-1', runDir: '/ws/.whiphand/runs/run-1', status: 'succeeded', artifacts: [] };
+    const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'run-1');
+    await respondGetRun(transport, { ...base, restrictionOverrides: { workflow: { mcp: { mode: 'all' } } } });
+    fireEvent.click(await screen.findByTestId('run-restriction-overrides'));
+    expect(await screen.findByText('Workflow · MCP servers: All')).toBeInTheDocument();
+    cleanup();
+
+    const plain = renderRunDetail(undefined, vi.fn(), vi.fn(), 'run-1');
+    await respondGetRun(plain.transport, base);
+    await screen.findByText('Run run-1');
+    expect(screen.queryByTestId('run-restriction-overrides')).not.toBeInTheDocument();
+  });
+
   describe('worktree', () => {
     const WORKTREE = { path: '.whiphand/worktrees/run-1', branch: 'whiphand/run-1' };
     const base = { runId: 'run-1', runDir: '/ws/.whiphand/runs/run-1', status: 'succeeded', artifacts: [] };

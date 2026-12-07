@@ -48,10 +48,11 @@ impl std::error::Error for WorkflowError {}
 /// Which kind owns each step field, for naming a field that sits on the wrong kind.
 fn field_owner(key: &str) -> Option<&'static str> {
     Some(match key {
-        "runner" | "model" | "mode" | "writes" | "prompt" | "allow_paths" | "allow_commits"
-        | "effort" | "mcp" | "plugins" => "agent",
+        "runner" | "model" | "fallback_model" | "mode" | "writes" | "prompt" | "allow_paths"
+        | "allow_commits" | "effort" | "mcp" | "plugins" | "context" | "tools"
+        | "max_budget_usd" => "agent",
         "run" | "shell" | "expect_exit" | "timeout_ms" => "command",
-        "title" | "instructions" | "capture" | "show_diff" => "manual",
+        "title" | "instructions" | "capture" | "show_diff" | "attest" => "manual",
         "steps" | "until" | "max_iterations" | "on_exhausted" => "loop",
         "items" | "max_retries" => "stages",
         _ => return None,
@@ -59,8 +60,11 @@ fn field_owner(key: &str) -> Option<&'static str> {
 }
 
 fn owner_matches(owner: &str, kind: &str, key: &str) -> bool {
-    // `steps:` is the one field `loop` and `stages` share.
+    // `steps:` is shared by `loop` and `stages`, `timeout_ms` by `command` and `agent`.
     if key == "steps" && (kind == "loop" || kind == "stages") {
+        return true;
+    }
+    if key == "timeout_ms" && kind == "agent" {
         return true;
     }
     owner == kind || (owner == "manual" && kind == "approval")
@@ -94,7 +98,7 @@ fn check_misplaced_fields(raw: &Raw, problems: &mut Vec<String>) {
     }
 }
 
-const ROOT_KEYS: [&str; 8] = [
+const ROOT_KEYS: [&str; 10] = [
     "name",
     "description",
     "inputs",
@@ -102,6 +106,8 @@ const ROOT_KEYS: [&str; 8] = [
     "worktree",
     "mcp",
     "plugins",
+    "context",
+    "budget",
     "steps",
 ];
 
@@ -647,5 +653,685 @@ mod check_tests {
             "{:?}",
             check.warnings
         );
+    }
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+    use crate::types::{
+        AgentStep, ContextDiff, ContextInputs, ContextSetting, ContextTests, EffectiveContext,
+        Step, effective_context,
+    };
+
+    fn doc(head: &str, mode: &str, step_extra: &str) -> String {
+        format!(
+            "name: w\n{head}steps:\n  - id: a\n    runner: claude\n    mode: {mode}\n    writes: false\n    prompt: p\n    output: o\n{step_extra}"
+        )
+    }
+
+    fn headless(head: &str, step_extra: &str) -> String {
+        doc(head, "headless", step_extra)
+    }
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    fn agent(w: &Workflow) -> &AgentStep {
+        let Step::Agent(a) = &w.steps[0] else {
+            panic!("not an agent step")
+        };
+        a
+    }
+
+    fn pack(
+        inputs: Option<ContextInputs>,
+        diff: Option<ContextDiff>,
+        tests: Option<ContextTests>,
+    ) -> Option<ContextSetting> {
+        Some(ContextSetting::Pack {
+            inputs,
+            diff,
+            tests,
+        })
+    }
+
+    #[test]
+    fn every_accepted_shape_parses() {
+        let workflow_level = |c: &str| {
+            parse_workflow(&headless(&format!("context: {c}\n"), ""))
+                .unwrap()
+                .context
+        };
+        let step_level = |c: &str| {
+            agent(&parse_workflow(&headless("", &format!("    context: {c}\n"))).unwrap())
+                .context
+                .clone()
+        };
+        for parse in [&workflow_level as &dyn Fn(&str) -> _, &step_level] {
+            assert_eq!(parse("none"), Some(ContextSetting::None));
+            assert_eq!(parse("{}"), pack(None, None, None));
+            assert_eq!(
+                parse("{ inputs: inline, diff: true, tests: tail }"),
+                pack(
+                    Some(ContextInputs::Inline),
+                    Some(ContextDiff::On { max_kb: None }),
+                    Some(ContextTests::Tail)
+                )
+            );
+            assert_eq!(
+                parse("{ inputs: paths, diff: false, tests: none }"),
+                pack(
+                    Some(ContextInputs::Paths),
+                    Some(ContextDiff::Off),
+                    Some(ContextTests::None)
+                )
+            );
+            assert_eq!(
+                parse("{ diff: { max_kb: 64 }, tests: full }"),
+                pack(
+                    None,
+                    Some(ContextDiff::On { max_kb: Some(64) }),
+                    Some(ContextTests::Full)
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn absent_stays_absent() {
+        let w = parse_workflow(&headless("", "")).unwrap();
+        assert_eq!(w.context, None);
+        assert_eq!(agent(&w).context, None);
+        assert_eq!(effective_context(&w, agent(&w)), None);
+    }
+
+    #[test]
+    fn bad_values_are_refused_at_their_key() {
+        assert_eq!(
+            problems(&headless("context: { inputs: inline, nope: 1 }\n", "")),
+            vec!["workflow: context has unknown key 'nope' (allowed: inputs, diff, tests)"]
+        );
+        assert_eq!(
+            problems(&headless("", "    context: { diff: { max_kb: 0 } }\n")),
+            vec!["step 'a': context.diff.max_kb must be greater than 0"]
+        );
+        assert_eq!(
+            problems(&headless("context: { diff: { max_kb: -4 } }\n", "")),
+            vec!["workflow: context.diff.max_kb must be greater than 0"]
+        );
+        assert_eq!(
+            problems(&headless(
+                "",
+                "    context: { diff: { max_kb: 8, x: 1 } }\n"
+            )),
+            vec!["step 'a': context.diff has unknown key 'x' (allowed: max_kb)"]
+        );
+        assert_eq!(
+            problems(&headless("", "    context: { diff: {} }\n")),
+            vec!["step 'a': context.diff.max_kb is required"]
+        );
+        for bad in [
+            "{ inputs: all }",
+            "{ tests: head }",
+            "{ diff: 'yes' }",
+            "{ diff: { max_kb: 1.5 } }",
+            "all",
+            "true",
+            "[inline]",
+        ] {
+            let found = problems(&headless("", &format!("    context: {bad}\n")));
+            assert_eq!(found.len(), 1, "{bad}: {found:?}");
+            assert!(
+                found[0].starts_with("step 'a': context"),
+                "{bad}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn diff_and_tests_are_refused_on_an_interactive_step() {
+        let interactive =
+            |c: &str| problems(&doc("", "interactive", &format!("    context: {c}\n")));
+        let message = |key: &str| {
+            format!(
+                "step 'a': context.{key} can't be set on an interactive step (only inputs applies there)"
+            )
+        };
+        assert_eq!(interactive("{ diff: true }"), vec![message("diff")]);
+        assert_eq!(interactive("{ tests: none }"), vec![message("tests")]);
+        assert_eq!(
+            interactive("{ inputs: inline, diff: false, tests: tail }"),
+            vec![message("diff"), message("tests")]
+        );
+        for ok in ["none", "{ inputs: inline }", "{}"] {
+            let text = doc("", "interactive", &format!("    context: {ok}\n"));
+            assert!(parse_workflow(&text).is_ok(), "{ok}");
+        }
+        // A workflow default naming them is fine: an interactive step drops them.
+        let text = doc("context: { diff: true, tests: tail }\n", "interactive", "");
+        assert!(parse_workflow(&text).is_ok());
+    }
+
+    #[test]
+    fn only_agent_steps_take_context() {
+        let found = problems(
+            "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    context: none\n",
+        );
+        assert_eq!(
+            found,
+            vec!["step 'c': kind 'command' has no 'context' field (it belongs to kind 'agent')"]
+        );
+        let found = problems(
+            "name: w\nsteps:\n  - id: g\n    kind: approval\n    title: t\n    instructions: i\n    context: none\n",
+        );
+        assert_eq!(
+            found,
+            vec!["step 'g': kind 'approval' has no 'context' field (it belongs to kind 'agent')"]
+        );
+        let found = problems(
+            "name: w\nsteps:\n  - id: l\n    kind: loop\n    until: c\n    context: none\n    steps:\n      - id: c\n        kind: command\n        run: x\n        verdict: true\n",
+        );
+        assert_eq!(
+            found,
+            vec!["step 'l': kind 'loop' has no 'context' field (it belongs to kind 'agent')"]
+        );
+        let found = problems(
+            "name: w\nsteps:\n  - id: s\n    kind: stages\n    items: '*.md'\n    context: none\n    steps:\n      - id: c\n        kind: command\n        run: x\n",
+        );
+        assert_eq!(
+            found,
+            vec!["step 's': kind 'stages' has no 'context' field (it belongs to kind 'agent')"]
+        );
+    }
+
+    #[test]
+    fn effective_context_honours_replace_semantics() {
+        let effective = |head: &str, mode: &str, step_extra: &str| {
+            let w = parse_workflow(&doc(head, mode, step_extra)).unwrap();
+            effective_context(&w, agent(&w))
+        };
+        let full = Some(EffectiveContext {
+            inputs: ContextInputs::Inline,
+            diff: ContextDiff::On { max_kb: None },
+            tests: ContextTests::Tail,
+        });
+        let default = "context: { inputs: inline, diff: true, tests: tail }\n";
+        // The workflow default applies to a step without its own.
+        assert_eq!(effective(default, "headless", ""), full);
+        // A step's mapping replaces it wholesale: unnamed keys fall back to their defaults.
+        assert_eq!(
+            effective(
+                default,
+                "headless",
+                "    context: { diff: { max_kb: 64 } }\n"
+            ),
+            Some(EffectiveContext {
+                inputs: ContextInputs::Paths,
+                diff: ContextDiff::On { max_kb: Some(64) },
+                tests: ContextTests::None,
+            })
+        );
+        // `none` turns the default off.
+        assert_eq!(effective(default, "headless", "    context: none\n"), None);
+        // A step can turn a pack on with no workflow default.
+        assert_eq!(
+            effective("", "headless", "    context: { inputs: inline }\n"),
+            Some(EffectiveContext {
+                inputs: ContextInputs::Inline,
+                diff: ContextDiff::Off,
+                tests: ContextTests::None,
+            })
+        );
+        // Every key at its default packs nothing: today's prompt.
+        assert_eq!(effective("context: {}\n", "headless", ""), None);
+        assert_eq!(
+            effective(
+                "context: { inputs: paths, diff: false, tests: none }\n",
+                "headless",
+                ""
+            ),
+            None
+        );
+        // An interactive step takes only `inputs` from the workflow default.
+        assert_eq!(
+            effective(default, "interactive", ""),
+            Some(EffectiveContext {
+                inputs: ContextInputs::Inline,
+                diff: ContextDiff::Off,
+                tests: ContextTests::None,
+            })
+        );
+        assert_eq!(
+            effective("context: { diff: true }\n", "interactive", ""),
+            None
+        );
+    }
+
+    #[test]
+    fn context_round_trips_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        let text = headless(
+            "context:\n  inputs: inline\n  diff:\n    max_kb: 64\n  tests: tail\n",
+            "    context: none\n",
+        );
+        let w = parse_workflow(&text).unwrap();
+        let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+        assert_eq!(again, w);
+        let text = headless("", "    context: { diff: true, inputs: paths }\n");
+        let w = parse_workflow(&text).unwrap();
+        let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+        assert_eq!(again, w);
+    }
+}
+
+#[cfg(test)]
+mod tools_tests {
+    use super::*;
+    use crate::types::{AgentStep, BuiltinTool, Step};
+
+    fn doc(step_extra: &str) -> String {
+        format!(
+            "name: w\nsteps:\n  - id: a\n    runner: claude\n    mode: headless\n    writes: false\n    prompt: p\n    output: o\n{step_extra}"
+        )
+    }
+
+    fn agent(w: &Workflow) -> &AgentStep {
+        let Step::Agent(a) = &w.steps[0] else {
+            panic!("not an agent step")
+        };
+        a
+    }
+
+    fn tools(extra: &str) -> Option<Vec<BuiltinTool>> {
+        agent(&parse_workflow(&doc(extra)).unwrap()).tools.clone()
+    }
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    #[test]
+    fn every_name_parses_in_the_order_written() {
+        assert_eq!(tools(""), None);
+        assert_eq!(tools("    tools: []\n"), Some(vec![]));
+        assert_eq!(
+            tools("    tools: [shell, read, search, edit, web, task]\n"),
+            Some(vec![
+                BuiltinTool::Shell,
+                BuiltinTool::Read,
+                BuiltinTool::Search,
+                BuiltinTool::Edit,
+                BuiltinTool::Web,
+                BuiltinTool::Task,
+            ])
+        );
+    }
+
+    #[test]
+    fn an_unknown_name_is_refused_at_its_index() {
+        assert_eq!(
+            problems(&doc("    tools: [read, Bash]\n")),
+            vec![
+                r#"step 'a': tools Invalid option: expected one of "read"|"search"|"edit"|"shell"|"web"|"task""#
+            ]
+        );
+        for bad in ["read", "{ read: true }", "[1]"] {
+            let found = problems(&doc(&format!("    tools: {bad}\n")));
+            assert_eq!(found.len(), 1, "{bad}: {found:?}");
+            assert!(found[0].starts_with("step 'a': tools"), "{bad}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn only_agent_steps_take_tools_and_the_workflow_does_not() {
+        assert_eq!(
+            problems(
+                "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    tools: [read]\n"
+            ),
+            vec!["step 'c': kind 'command' has no 'tools' field (it belongs to kind 'agent')"]
+        );
+        assert_eq!(
+            problems(&format!("tools: [read]\n{}", doc(""))),
+            vec!["workflow: 'tools' belongs on a step, not on the workflow"]
+        );
+    }
+
+    #[test]
+    fn tools_round_trip_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for extra in ["    tools: [search, read, shell]\n", "    tools: []\n", ""] {
+            let w = parse_workflow(&doc(extra)).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod limits_tests {
+    use super::*;
+    use crate::types::{AgentStep, Step};
+
+    fn doc(mode: &str, step_extra: &str) -> String {
+        format!(
+            "name: w\nsteps:\n  - id: a\n    runner: claude\n    mode: {mode}\n    writes: false\n    prompt: p\n    output: o\n{step_extra}"
+        )
+    }
+
+    fn agent(text: &str) -> AgentStep {
+        let w = parse_workflow(text).unwrap();
+        let Step::Agent(a) = &w.steps[0] else {
+            panic!("not an agent step")
+        };
+        a.clone()
+    }
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    #[test]
+    fn both_limits_parse_and_are_absent_by_default() {
+        let a = agent(&doc("headless", ""));
+        assert_eq!((a.timeout_ms, a.max_budget_usd), (None, None));
+        let a = agent(&doc(
+            "headless",
+            "    timeout_ms: 600000\n    max_budget_usd: 1.5\n",
+        ));
+        assert_eq!((a.timeout_ms, a.max_budget_usd), (Some(600_000), Some(1.5)));
+        // A budget is allowed on an interactive step: its harvest gets what is left.
+        let a = agent(&doc("interactive", "    max_budget_usd: 2\n"));
+        assert_eq!(a.max_budget_usd, Some(2.0));
+    }
+
+    #[test]
+    fn bad_values_are_refused() {
+        for (extra, want) in [
+            (
+                "    timeout_ms: 0\n",
+                "step 'a': Timeout (ms) must be greater than 0",
+            ),
+            (
+                "    timeout_ms: 1.5\n",
+                "step 'a': Timeout (ms) Invalid input: expected int, received number",
+            ),
+            (
+                "    max_budget_usd: 0\n",
+                "step 'a': Max budget (USD) must be greater than 0",
+            ),
+            (
+                "    max_budget_usd: -1\n",
+                "step 'a': Max budget (USD) must be greater than 0",
+            ),
+        ] {
+            assert_eq!(problems(&doc("headless", extra)), vec![want], "{extra}");
+        }
+        let found = problems(&doc("headless", "    max_budget_usd: lots\n"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with("step 'a': Max budget (USD)"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn an_interactive_step_refuses_a_timeout() {
+        assert_eq!(
+            problems(&doc("interactive", "    timeout_ms: 1000\n")),
+            vec![
+                "step 'a': Timeout (ms) can't be set on an interactive step (harvest_timeout_ms bounds its harvest)"
+            ]
+        );
+    }
+
+    #[test]
+    fn timeout_ms_is_shared_with_command_steps_but_the_budget_is_not() {
+        let w = parse_workflow(
+            "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    timeout_ms: 5\n",
+        )
+        .unwrap();
+        assert_eq!(w.steps.len(), 1);
+        assert_eq!(
+            problems(
+                "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    max_budget_usd: 1\n"
+            ),
+            vec![
+                "step 'c': kind 'command' has no 'max_budget_usd' field (it belongs to kind 'agent')"
+            ]
+        );
+        assert_eq!(
+            problems(
+                "name: w\nsteps:\n  - id: m\n    kind: manual\n    title: t\n    instructions: i\n    timeout_ms: 5\n"
+            ),
+            vec![
+                "step 'm': kind 'manual' has no 'timeout_ms' field (it belongs to kind 'command')"
+            ]
+        );
+    }
+
+    #[test]
+    fn limits_round_trip_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for (mode, extra) in [
+            (
+                "headless",
+                "    timeout_ms: 90000\n    max_budget_usd: 0.25\n",
+            ),
+            ("interactive", "    max_budget_usd: 3\n"),
+            ("headless", ""),
+        ] {
+            let w = parse_workflow(&doc(mode, extra)).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    use crate::types::RunBudget;
+
+    const STEP: &str = "steps:\n  - { id: a, runner: claude, mode: headless, writes: false, prompt: p, output: o }\n";
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    #[test]
+    fn a_run_budget_parses_and_is_absent_by_default() {
+        let w = parse_workflow(&format!("name: w\n{STEP}")).unwrap();
+        assert_eq!(w.budget, None);
+        let w = parse_workflow(&format!("name: w\nbudget: {{ usd: 2.5 }}\n{STEP}")).unwrap();
+        assert_eq!(w.budget, Some(RunBudget { usd: 2.5 }));
+    }
+
+    #[test]
+    fn a_bad_run_budget_is_refused() {
+        for (budget, want) in [
+            ("{ usd: 0 }", "workflow: budget.usd must be greater than 0"),
+            ("{ usd: -1 }", "workflow: budget.usd must be greater than 0"),
+            (
+                "{ usd: 1, cap: 2 }",
+                "workflow: budget has unknown key 'cap' (allowed: usd)",
+            ),
+        ] {
+            assert_eq!(
+                problems(&format!("name: w\nbudget: {budget}\n{STEP}")),
+                vec![want],
+                "{budget}"
+            );
+        }
+        for budget in ["{}", "3", "{ usd: lots }"] {
+            let found = problems(&format!("name: w\nbudget: {budget}\n{STEP}"));
+            assert_eq!(found.len(), 1, "{budget}: {found:?}");
+            assert!(found[0].starts_with("workflow: budget"), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_run_budget_round_trips_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for extra in ["budget: { usd: 0.75 }\n", ""] {
+            let w = parse_workflow(&format!("name: w\n{extra}{STEP}")).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod fallback_model_tests {
+    use super::*;
+    use crate::types::{AgentStep, Step};
+
+    fn doc(step_extra: &str) -> String {
+        format!(
+            "name: w\nsteps:\n  - id: a\n    runner: claude\n    mode: headless\n    writes: false\n    prompt: p\n    output: o\n{step_extra}"
+        )
+    }
+
+    fn agent(w: &Workflow) -> &AgentStep {
+        let Step::Agent(a) = &w.steps[0] else {
+            panic!("not an agent step")
+        };
+        a
+    }
+
+    fn fallback(extra: &str) -> Option<String> {
+        agent(&parse_workflow(&doc(extra)).unwrap())
+            .fallback_model
+            .clone()
+    }
+
+    fn problems(text: &str) -> Vec<String> {
+        parse_workflow(text).unwrap_err().problems
+    }
+
+    #[test]
+    fn a_model_name_parses_and_blank_means_absent_like_model() {
+        assert_eq!(fallback(""), None);
+        assert_eq!(fallback("    fallback_model: \"  \"\n"), None);
+        assert_eq!(
+            fallback("    model: opus\n    fallback_model: sonnet\n"),
+            Some("sonnet".into())
+        );
+    }
+
+    #[test]
+    fn a_fallback_model_that_is_not_text_is_refused_like_model() {
+        for bad in ["[sonnet]", "{ name: sonnet }", "3"] {
+            let model = problems(&doc(&format!("    model: {bad}\n")));
+            let found = problems(&doc(&format!("    fallback_model: {bad}\n")));
+            assert_eq!(found.len(), 1, "{bad}: {found:?}");
+            assert_eq!(
+                found[0],
+                model[0].replacen("model", "fallback_model", 1),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_agent_steps_take_a_fallback_model_and_the_workflow_does_not() {
+        assert_eq!(
+            problems(
+                "name: w\nsteps:\n  - id: c\n    kind: command\n    run: x\n    fallback_model: sonnet\n"
+            ),
+            vec![
+                "step 'c': kind 'command' has no 'fallback_model' field (it belongs to kind 'agent')"
+            ]
+        );
+        assert_eq!(
+            problems(&format!("fallback_model: sonnet\n{}", doc(""))),
+            vec!["workflow: 'fallback_model' belongs on a step, not on the workflow"]
+        );
+    }
+
+    #[test]
+    fn a_fallback_model_round_trips_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for extra in ["    model: opus\n    fallback_model: sonnet\n", ""] {
+            let w = parse_workflow(&doc(extra)).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod gate_default_tests {
+    use super::*;
+    use crate::types::{ManualDefault, Step};
+
+    fn doc(kind: &str, extra: &str) -> String {
+        format!(
+            "name: w\nsteps:\n  - id: g\n    kind: {kind}\n    title: t\n    instructions: i\n{extra}"
+        )
+    }
+
+    fn default_of(text: &str) -> Option<ManualDefault> {
+        match &parse_workflow(text).unwrap().steps[0] {
+            Step::Manual(m) | Step::Approval(m) => m.default,
+            _ => panic!("not a gate"),
+        }
+    }
+
+    #[test]
+    fn every_default_parses_on_both_gate_kinds() {
+        for kind in ["manual", "approval"] {
+            assert_eq!(default_of(&doc(kind, "")), None);
+            for (word, want) in [
+                ("continue", ManualDefault::Continue),
+                ("abort", ManualDefault::Abort),
+                ("ask", ManualDefault::Ask),
+            ] {
+                assert_eq!(
+                    default_of(&doc(kind, &format!("    default: {word}\n"))),
+                    Some(want),
+                    "{kind} {word}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_unknown_default_is_refused_naming_every_value() {
+        assert_eq!(
+            parse_workflow(&doc("approval", "    default: maybe\n"))
+                .unwrap_err()
+                .problems,
+            vec![r#"step 'g': default Invalid option: expected one of "continue"|"abort"|"ask""#]
+        );
+    }
+
+    #[test]
+    fn an_ask_default_round_trips_through_the_snapshot_object() {
+        use crate::engine::workflow_js::workflow_to_js;
+        use crate::yaml_emit::stringify_yaml;
+        for extra in ["    default: ask\n", "    default: abort\n", ""] {
+            let w = parse_workflow(&doc("approval", extra)).unwrap();
+            let again = parse_workflow(&stringify_yaml(&workflow_to_js(&w))).unwrap();
+            assert_eq!(again, w, "{extra}");
+        }
+    }
+
+    #[test]
+    fn ask_is_an_explicit_default_for_a_stage_gate_under_yes() {
+        let staged = |extra: &str| {
+            parse_workflow(&format!(
+                "name: w\nsteps:\n  - id: build\n    kind: stages\n    items: \"plans/*.md\"\n    steps:\n      - id: run\n        kind: command\n        run: \"true\"\n      - id: accept\n        kind: approval\n        title: t\n        instructions: i\n{extra}"
+            ))
+            .unwrap()
+        };
+        assert_eq!(unattended_problems(&staged("")).len(), 1);
+        assert!(unattended_problems(&staged("        default: ask\n")).is_empty());
     }
 }

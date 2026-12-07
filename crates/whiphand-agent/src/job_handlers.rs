@@ -261,6 +261,7 @@ fn start_run(agent: &Rc<Agent>, p: &Value) -> R {
         inputs: inputs.clone(),
         dry_run: p["dryRun"] == true,
         max_iterations: p["maxIterations"].as_f64().map(|n| n as u64),
+        max_cost: p["maxCost"].as_f64(),
         name: p["name"].as_str().map(str::to_string),
         attachments,
         worktree: p["worktree"].as_bool(),
@@ -339,6 +340,7 @@ async fn resume_run(agent: &Rc<Agent>, p: &Value) -> R {
         run_id,
         fresh_session: p["freshSession"] == true,
         extra_iterations: extra,
+        extra_budget: p["extraBudget"].as_f64(),
     };
     tokio::task::spawn_local(resume_job(agent.clone(), job.clone(), params, opened));
     Ok(json!({ "jobId": job.job_id }))

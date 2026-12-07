@@ -2,6 +2,269 @@
 
 ## Unreleased
 
+### `whiphand report`
+
+- `whiphand report [--since <date|age>] [--workflow <name>] [--csv] [-C <dir>]` sums every
+  run's `run.json` under the workspace's runs folder, one line per workflow and step. The
+  columns are the runs the step ran in, spawns (executions, retries and a resume's re-run
+  included), retries (a stage's later attempts, a resume's re-run; a findings-loop retry under
+  `on_findings: loop` reuses its row and is not counted, though its cost is), gate rejections
+  (`manual` or `approval` answered retry or abort), fix rounds (a loop's rounds past the first, factory's
+  CI fix rounds), cost (every attempt, `earlierCostUsd` included, as the run totals count it),
+  turns, and input, output, cache read and cache write tokens. Figures nobody reported show
+  `—` (blank in the CSV), never `0`. A figure only some executions reported is marked `*`, and
+  the CSV's `usage_reported` column counts the executions that reported usage. CSV text cells
+  that a spreadsheet would run as a formula get a leading `'`. Dry runs are left out. A run folder whose `run.json` is
+  missing, unreadable or malformed is skipped with a warning on stderr. `--since` takes an ISO
+  date or an age (`12h`, `7d`, `2w`), and `--csv` prints a header row and stable columns. It
+  reads files only: no runner, no network, nothing written. It is CLI-only; the app shows each
+  run's own totals.
+
+### New starter workflow: `factory`, from plan to a green pull request on GitHub
+
+- `factory` is `develop` taken to a pull request. It is GitHub only: it needs the `gh` CLI,
+  logged in, and an `origin` remote on GitHub. Planning and the `default: ask` Verify gate are
+  `develop`'s. Then an `issue` step opens one GitHub issue from the approved plan and its stage
+  list (or links the one the new `issue` input names; a resumed run reuses it), and each stage
+  is built, checked and reviewed as in `develop`. A `guard` step stops the run (resumable) when
+  a stage's review never passed, so the stage gate, `default: continue`, only ever accepts a
+  stage an AI review passed; with `--yes` the run goes on unattended from the Verify gate.
+  Each commit message is `develop`'s with a `Refs: #<issue>` trailer.
+- After the stages it pushes, writes the pull request body with a command (no model): the
+  plan's summary, every stage's title and `## Goal`, the commits, and `Closes #<issue>`, then
+  opens the pull request against `base`, or updates the body of the branch's open one.
+- A `ci-loop` of up to four rounds waits for the pull request's checks (`gh pr checks --json`,
+  polled while any is pending, for up to the `ci_timeout_minutes` input, capped at four hours).
+  Only `pass` and `skipping` pass: a failed or cancelled check fails, and its GitHub Actions
+  job's last 30 log lines go, with the checks, to a `ci-fix` agent in its prompt
+  (`context: { inputs: inline, tests: tail }`), which fixes it; the fix is committed and pushed,
+  and the wait runs again. The first round's `ci-fix` has no log yet and changes nothing.
+- No checks after five minutes fails the wait, and `ci-fix` is told to change nothing for it, so
+  the run stops for a human, unless the new `allow_no_checks` input is `yes` (a repository
+  without CI). It fails regardless when the branch changed `.github/workflows`.
+- `factory` stops the run, without pushing, when `ci-fix` changes anything under `.github`.
+- `whiphand init` writes it with the others; an existing workspace gets it with
+  `whiphand restore-workflows factory`.
+
+### `develop` approves its Verify commands and writes commit messages without a model
+
+- Planning in the `develop` starter workflow is now a loop: the interactive `plan` writes the
+  stage files, a new `collect-verify` command runs `whiphand check-stage --collect`, and a stage
+  file whose `## Files` or `## Verify` it cannot parse sends the planner back with the log. Then
+  a new `approve-verify` gate shows you every stage's Verify commands. It is `default: ask`, so
+  `--yes` and the desktop's auto-approve never answer it; approving records the SHA-256 of
+  `verify.md` and `verify.lock` (`attest:`), and requesting changes reopens the planner with your
+  comments. The planner's prompt gives the strict section formats: `## Files` one path or glob
+  per line (both sides of a rename), `## Verify` one fenced `sh` block, one command per line, no
+  heredocs, and no command that runs a script the same stage adds.
+- Each stage's `tests` step is now `checks`, in a loop renamed `check-fix`, the same script as
+  `iterate`'s with a new optional `lint_command` input, and `check-stage --approved-by
+  approve-verify --require-stage`: besides an empty diff and `## Changed`, it fails a change
+  outside the stage's `## Files` that the report does not explain under `## Deviations from the
+  plan`, a `verify.lock` that is not what you approved or a stage file changed since, and runs
+  the stage's approved Verify commands. A stage that changes nothing now fails its checks and
+  reaches `accept` with that log.
+- `commit-message` is a command step, not a Haiku session: the subject is the stage's `# title`,
+  cut at 72 bytes on a character boundary, and the body its `## Goal`, wrapped at 72, fenced
+  blocks kept as they are. The message is written to
+  `commit-messages/<stage id>.txt` in the run folder, which `commit` passes to
+  `git commit --cleanup=whitespace -F`.
+- The same lean defaults as `iterate`: no plugins or MCP servers in headless steps, the
+  interactive `plan` keeps yours; `execute` read, search, edit, shell at `medium` with its inputs
+  and the checks log's tail in its prompt; `review` read, search, shell at `high` with its
+  inputs, the diff and the checks log's tail, and a prompt trimmed to the judgement.
+- A copy of the old `develop` reads as *modified*; `whiphand restore-workflows develop --replace`
+  takes the new one.
+- The terminal's gate prompt prints, under the list of input paths, every input that is a command
+  log (`.log`, up to 32 KB) in full, so `approve-verify` shows the commands themselves.
+- `whiphand check-stage` no longer runs a stage's Verify commands when the `approval` check
+  failed: they come from a lock no human approved, and are reported as `[skipped]`.
+- `check-stage` (and so `--collect`) refuses a `## Verify` line holding a control character
+  other than tab (ESC, a lone CR, DEL, C1 controls), a Unicode bidi override, isolate or mark, or
+  a zero-width or line-separator character, naming
+  the line: such a line can show the human one command while running another. The terminal's
+  gate prompt prints any such character in what it shows visibly (`^[`, `\u{202e}`).
+
+### Leaner `iterate` with deterministic checks
+
+- The `iterate` starter workflow loads no plugins or MCP servers in its headless steps
+  (`plugins:`/`mcp:` `{ allow: [] }` at the workflow level); the interactive `plan` step keeps
+  your own (`{ deny: [] }`). Each headless step gets a `tools:` list and an `effort:` for its
+  role: `execute` read, search, edit, shell at `medium`; `review` read, search, shell at
+  `high`; `commit-message` (still Haiku) read, search, shell at `low`.
+- Its `tests` step is now `checks`, in a loop renamed `check-fix` from `test-fix`: one command
+  that runs the test command, a new optional `lint_command` input, and `whiphand check-stage`
+  (an empty diff, or a report whose `## Changed` differs from the changed files, fails), reports
+  every failure and ends with a `VERDICT:` line. The log is `checks.log`. `execute` must now
+  list under `## Changed` exactly the changed paths outside `.whiphand`, including any that were
+  uncommitted before the run.
+- `execute` gets its inputs inline, `review` its inputs, the diff and the tail of the checks
+  log, and `commit-message` its inputs and the staged diff, in their prompts (`context:`). The
+  review prompt drops the checks now done before it (HEAD moved, empty diff, re-running tests)
+  and keeps the judgement: each requirement met, the code correct, the report's claims true,
+  scope.
+- A copy of the old `iterate` reads as *modified* in `restore-workflows --list` and the
+  desktop's restore dialog; `whiphand restore-workflows iterate --replace` takes the new one.
+- An optional workflow input that a run is not given and that has no `default` is now the
+  empty string. Naming it in a step used to fail the step with "unknown input".
+
+### `attest:` for gates
+
+- A `manual` or `approval` step accepts `attest:`, a list of templated file paths. When the gate
+  is answered *continue*, the engine records each file's path and SHA-256 on the step's row in
+  `run.json` (`attested`) and on its `step:manual-resolved` event, so a later step can check the
+  file is still what the human approved. A file that cannot be read then fails the step, and the
+  event carries an `error` saying why the answer was not recorded.
+
+### `whiphand check-stage`
+
+- A hidden subcommand for a staged workflow's `command` steps: the mechanical checks an AI
+  reviewer used to spend turns on, for no tokens. `whiphand check-stage [<stage file>]
+  [--report <file>]` checks a built stage and reports every failure: an empty diff, a changed
+  path outside the stage's `## Files` (unless the report names it under `## Deviations from the
+  plan`, which the log lists as explained), the report's `## Changed` against the real changes,
+  a stage file edited after its Verify commands were approved, and each approved Verify command
+  run with its exit code. With `--approved-by <gate>` it also fails when `verify.lock` is no
+  longer the file that gate's latest answer attested (`attest:`), so re-collecting or editing
+  the lock after approval is caught; an attested `verify.md` is held to its hash too. The log ends with `VERDICT: PASS` or `VERDICT: FAIL`; exit 1 on any
+  failure, 2 when the step is miswired (no run folder, lock or `run.json`, an unreadable stage
+  file, or none at all under `--require-stage`). Inputs default to the step's `WHIPHAND_STAGE_PATH`, `WHIPHAND_ARTIFACT_EXECUTE` and
+  `WHIPHAND_RUN_DIR`.
+- `whiphand check-stage --collect` reads every stage file in `<run dir>/plans/` at the end of
+  planning and writes `verify.md` (the Verify commands by stage, for a human to approve) and
+  `verify.lock` (each stage's commands and the SHA-256 of its file) to the run folder. It fails
+  when there are no stage files or any `## Files` or `## Verify` section cannot be parsed,
+  naming every one.
+- Strict formats: `## Files` one path or glob per line, `## Verify` one fenced `sh` block
+  with one command per line (no heredocs), `## Changed` one path per line (a `- ` bullet allowed; `\r\n` line endings read the same).
+  No shipped workflow calls it yet.
+
+### `default: ask` for gates
+
+- A `manual` or `approval` step accepts `default: ask`: a gate only a human answers.
+  `whiphand run --yes` on a terminal asks it as if `--yes` were not given; without a terminal
+  the run fails at it, naming the step, and stays resumable. The desktop's "Approve gates
+  automatically" switch does not answer it either: desktop and remote runs wait there like at
+  any gate. It counts as an explicit default for a gate inside a `stages` step, so `--yes`
+  accepts such a workflow. The editor's "Default without a human" offers it.
+- Gates with `default: continue`, `default: abort` or no default behave as before.
+
+### `context:` for agent steps
+
+- Workflows accept a `context:` key, at the root as the default for every agent step and on
+  an agent step, naming what to pack into the agent's prompt up front: `inputs: inline |
+  paths`, `diff: true | false | { max_kb: n }` and `tests: tail | full | none`, or `context:
+  none` for no pack. A step's `context` replaces the workflow's wholesale, and a key left out
+  takes its default (`paths`, `false`, `none`), so a mapping turns on only what it names.
+  `whiphand validate` and the editor refuse unknown keys, bad values, `context` on any step
+  that is not an agent step, and `diff` or `tests` on an interactive step.
+- The pack follows the step's task in its prompt. `inputs: inline` puts each input
+  artifact's text there under its id and verdict, up to 32 KB each; an image or other
+  non-text file stays a path. `diff` adds the working diff against HEAD, untracked files
+  included and `.whiphand/` left out, up to 60 KB or `max_kb`; past it, each remaining file
+  is listed with its line counts and the git command that shows it. `tests` adds a command
+  step's captured log among the inputs, with its verdict and exit code: the last 200 lines
+  (`tail`) or the whole log (`full`), up to 32 KB. Every cut says what was left out and where
+  it is, and the pack ends by naming what it holds so the agent does not fetch it again.
+- The pack sits between the task and the verdict and artifact instructions, so the prompt
+  still ends with what to produce. When git cannot produce the diff, the pack says so and the
+  run records a "Context pack without the diff" degradation; the step still runs. A dry run
+  does not gather the diff. Without `context:` every prompt is exactly as before.
+- `step:start` records the pack's size in bytes and each part that was cut, with its
+  original and kept size.
+
+### `tools:` for agent steps
+
+- An agent step accepts `tools:`, a list of the built-in tools its runner offers the model:
+  `read`, `search`, `edit`, `shell`, `web` and `task`. A reviewer with `tools: [read, search,
+  shell]` loads far fewer tool definitions on every spawn. Each runner gets its own names:
+  claude `--tools` (headless steps also get `--exclude-dynamic-system-prompt-sections`, which
+  keeps the system prompt cacheable), copilot `--available-tools`, and opencode a `deny` per
+  tool permission left out. `whiphand validate` and the editor refuse an unknown name and
+  `tools` anywhere but an agent step.
+- The step's file-writing tool always stays so it can write its artifact, and `writes:` still
+  decides where it may write; leaving out `edit` only trims claude's edit tools. Runner tools
+  outside the six names (claude's Skill and TodoWrite, copilot's skill and memory tools) are
+  left out too. An interactive step and its harvest keep the shell, which ends the session,
+  and the tool that asks the human. On copilot the list also names the MCP servers the step
+  may use; when copilot's servers can't be listed in full, the list is left off and the run
+  shows a "Built-in tool allowlist not enforced for this runner" notice; the step still runs.
+- A step without `tools:` spawns exactly as before.
+
+### `fallback_model:` for agent steps
+
+- An agent step accepts `fallback_model: <model>`, the model its runner switches to when
+  `model` is busy or unavailable, so a step pinned to one model no longer fails outright
+  when that model is overloaded. Claude gets it as `--fallback-model` on headless steps,
+  interactive sessions and harvests; a turn served by the fallback shows as a second model
+  in the step's per-model usage. Copilot and opencode have no such flag: their steps run
+  without it and the run records a "Fallback model not supported by this runner"
+  degradation. `whiphand validate` and the editor refuse it anywhere but an agent step.
+  Steps without it start exactly as before.
+
+### A run budget
+
+- A workflow accepts `budget: { usd: <n> }`, and `whiphand run --max-cost <usd>` (or the
+  desktop's new "Max cost (USD)" field) sets or replaces it for one run. Before every agent
+  spawn, a run whose recorded cost, every step and attempt included, has reached it stops as
+  failed with the reason "run budget exhausted", and stays resumable. Claude spawns get what is
+  left as `--max-budget-usd` (the smaller of the run's and the step's remainder).
+- `whiphand run --resume <id> --extra-budget <usd>` raises, by that amount, whichever budgets
+  ran out at the stop: the run's, the stopped step's own `max_budget_usd`, or both at once; the raised values are kept
+  in `run.json` (`budgetUsd`, a row's `extraBudgetUsd`). In the desktop, Resume on a run a
+  budget stopped asks how much to add.
+- Copilot spawns and interactive sessions, whose cost is not recorded in USD, count $0; the
+  first one in a run with a budget shows a "Run budget counts some spawns as $0" notice.
+- The TUI has no extra-budget resume yet: resume a run a budget stopped with
+  `whiphand run --resume <id> --extra-budget <usd>` or from the desktop.
+- A run without a budget runs exactly as before.
+
+### `timeout_ms` and `max_budget_usd` for agent steps
+
+- A headless agent step accepts `timeout_ms`, as a command step does: past it the runner's
+  whole process tree is killed and the step fails with "timed out", resumable like any
+  failure. `whiphand validate` and the editor refuse it on an interactive step, whose harvest
+  already has `harvest_timeout_ms`.
+- An agent step accepts `max_budget_usd`, a cap on what it spends across every attempt in
+  the run: a retry or a resume gets only what earlier attempts left. Claude headless steps
+  and harvests get that remainder as `--max-budget-usd`; when Claude stops there, or any
+  runner's recorded cost ends up over the budget, the step fails saying so, and the run stays
+  resumable. opencode is checked after the step; copilot reports premium requests rather
+  than dollars, so its budget is not checked. Either way, and for every interactive session
+  (whose cost is not recorded), the run shows a "Step budget not enforced by this runner"
+  notice.
+- `run.json` keeps what a step's earlier attempts cost in the row's `earlierCostUsd`, since
+  a retry starts the row's `progress` over. Step pills, stage rollups and the run total in
+  the desktop and the TUI now include that cost, so a retried step no longer shows only its
+  last attempt's spend; earlier attempts' tokens are still not kept.
+- A command-like step without `kind:` (so read as an agent step) is no longer told that
+  `timeout_ms` belongs to command steps; its other command fields still say so.
+- A step without either field spawns exactly as before.
+
+### Token usage for Claude steps
+
+- A headless Claude step now records its input, cache-read, cache-write and output tokens, and
+  the same per model, beside its turns and cost in `run.json`. Step pills, stage rollups, the
+  CLI and `run.log` show them as one `N tokens` figure. An interactive Claude step's artifact
+  harvest now reports its cost and tokens too, so those steps no longer show no spend at all.
+- An interactive Claude step also records the tokens its session spent, read from Claude
+  Code's own transcript of the session once it ends, per model and each message once; the
+  harvest's spend is added to it rather than replacing it. An interactive Copilot step
+  records its session's tokens and premium requests the same way, from the session's own
+  usage summary (Copilot 1.0.83 and later). When the session's usage cannot be read (an
+  opencode step, or a transcript that is missing or unreadable), the step keeps the harvest's
+  spend and the run shows a "Session usage unavailable" notice; the step still succeeds. The
+  CLI now prints the spend line for interactive steps too.
+- The desktop run page shows the run's total cost and tokens beside its elapsed time, every
+  step and loop iteration added up. Hovering it, or a stage row, and opening a step's pill
+  break the tokens down into input, cache read, cache write and output, and by model. The TUI
+  shows each agent step's cost and tokens on its line in the step tree and the run total in the
+  header; Enter on a step shows its breakdown above its log. Token counts are now compact
+  everywhere (`12.3k tokens`, `1.2M tokens`), in the CLI and `run.log` too.
+- A loop step's pill and a stage's rollup now add up the spend of every iteration, not only the
+  newest one, so step, stage and run figures agree.
+- Copilot and opencode headless steps, and runs recorded before this, look as they did.
+
 ### Security policy
 
 - A new `SECURITY.md` says which versions get security fixes (the latest release only, while

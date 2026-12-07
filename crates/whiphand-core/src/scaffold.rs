@@ -21,9 +21,10 @@ use crate::workflow_write::merge_workflow;
 use crate::yaml_emit::stringify_yaml;
 
 /// Every shipped template, in the order `init_workspace` writes them.
-pub const SHIPPED_TEMPLATES: [(&str, &str); 4] = [
+pub const SHIPPED_TEMPLATES: [(&str, &str); 5] = [
     ("iterate", include_str!("../templates/iterate.yaml")),
     ("develop", include_str!("../templates/develop.yaml")),
+    ("factory", include_str!("../templates/factory.yaml")),
     ("research", include_str!("../templates/research.yaml")),
     (
         "author-workflow",
@@ -735,16 +736,1110 @@ mod tests {
         }
         assert!(text.contains("\n  - id: commit\n"));
         assert!(text.contains("run: git status --porcelain"));
-        assert!(text.contains("inputs: [plan, execute, tests, sign-off, baseline]"));
+        assert!(text.contains("inputs: [plan, execute, checks, sign-off, baseline]"));
+    }
+
+    /// Lean defaults (docs/design.md "Starter workflows"): headless steps load no
+    /// plugins or MCP servers and get a tool list and an effort per role; the
+    /// human's planning session keeps their setup; checks run before review.
+    #[test]
+    fn iterate_ships_lean_defaults() {
+        use crate::types::{
+            BuiltinTool as T, ContextDiff, ContextInputs, ContextTests, EffortLevel, Restriction,
+            Step, StepMode, effective_context,
+        };
+        fn find<'a>(steps: &'a [Step], id: &str) -> Option<&'a Step> {
+            steps.iter().find_map(|s| match s {
+                _ if s.id() == id => Some(s),
+                Step::Loop(l) => find(&l.steps, id),
+                _ => None,
+            })
+        }
+        let text = read_template("iterate");
+        let wf = parse_workflow(text).unwrap();
+        let none = Some(Restriction::Allow(vec![]));
+        let open = Some(Restriction::Deny(vec![]));
+        assert_eq!(wf.mcp.as_ref().unwrap().restriction, none);
+        assert_eq!(wf.plugins.as_ref().unwrap().restriction, none);
+        assert!(wf.inputs.as_ref().unwrap().get("lint_command").is_some());
+        let agent = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Agent(a)) => a.clone(),
+            _ => panic!("{id} is not an agent step"),
+        };
+        let plan = agent("plan");
+        assert_eq!(plan.mode, StepMode::Interactive);
+        assert_eq!(plan.mcp.as_ref().unwrap().restriction, open);
+        assert_eq!(plan.plugins.as_ref().unwrap().restriction, open);
+        assert_eq!((plan.tools.as_ref(), plan.effort), (None, None));
+        for (id, tools, effort) in [
+            (
+                "execute",
+                &[T::Read, T::Search, T::Edit, T::Shell][..],
+                EffortLevel::Medium,
+            ),
+            (
+                "review",
+                &[T::Read, T::Search, T::Shell][..],
+                EffortLevel::High,
+            ),
+            (
+                "commit-message",
+                &[T::Read, T::Search, T::Shell][..],
+                EffortLevel::Low,
+            ),
+        ] {
+            let a = agent(id);
+            assert_eq!(a.mode, StepMode::Headless, "{id}");
+            assert_eq!(a.tools.as_deref(), Some(tools), "{id}");
+            assert_eq!(a.effort, Some(effort), "{id}");
+            let c = effective_context(&wf, &a).unwrap();
+            assert_eq!(c.inputs, ContextInputs::Inline, "{id}");
+            let packs_diff = id != "execute";
+            assert_eq!(c.diff != ContextDiff::Off, packs_diff, "{id}");
+            let tail = if id == "commit-message" {
+                ContextTests::None
+            } else {
+                ContextTests::Tail
+            };
+            assert_eq!(c.tests, tail, "{id}");
+        }
+        assert_eq!(agent("commit-message").model.as_deref(), Some("haiku"));
+        let Some(Step::Loop(fix)) = find(&wf.steps, "check-fix") else {
+            panic!("check-fix is not a loop")
+        };
+        assert_eq!(fix.until, "checks");
+        let Some(Step::Command(checks)) = find(&wf.steps, "checks") else {
+            panic!("checks is not a command step")
+        };
+        assert_eq!(checks.verdict, Some(true));
+        assert!(checks.run.contains(
+            "\"{{ run.whiphand }}\" check-stage --report \"$WHIPHAND_ARTIFACT_EXECUTE\""
+        ));
+        assert!(checks.run.contains("eval \"{{ inputs.lint_command }}\""));
+        // check-stage sees the tree before the tests or lint can write to it.
+        let at = |needle: &str| checks.run.find(needle).unwrap();
+        assert!(at("check-stage") < at("eval \"{{ inputs.test_command }}\""));
+    }
+
+    /// `develop` gets iterate's lean defaults, plus what stage files allow: a
+    /// human approves every stage's Verify commands when planning ends (the
+    /// checks hold the frozen list to that approval), and each stage's commit
+    /// message is written by a command from the stage file, not by a model.
+    #[test]
+    fn develop_ships_lean_defaults() {
+        use crate::types::{
+            BuiltinTool as T, Capture, ContextDiff, ContextInputs, ContextTests, EffortLevel,
+            ManualDefault, Restriction, Step, StepMode, effective_context,
+        };
+        fn find<'a>(steps: &'a [Step], id: &str) -> Option<&'a Step> {
+            steps.iter().find_map(|s| {
+                if s.id() == id {
+                    Some(s)
+                } else if s.is_container() {
+                    find(s.child_steps(), id)
+                } else {
+                    None
+                }
+            })
+        }
+        let text = read_template("develop");
+        let wf = parse_workflow(text).unwrap();
+        let none = Some(Restriction::Allow(vec![]));
+        let open = Some(Restriction::Deny(vec![]));
+        assert_eq!(wf.mcp.as_ref().unwrap().restriction, none);
+        assert_eq!(wf.plugins.as_ref().unwrap().restriction, none);
+        assert!(wf.inputs.as_ref().unwrap().get("lint_command").is_some());
+        let agent = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Agent(a)) => a.clone(),
+            _ => panic!("{id} is not an agent step"),
+        };
+        let command = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Command(c)) => c.clone(),
+            _ => panic!("{id} is not a command step"),
+        };
+        let until = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Loop(l)) => l.until.clone(),
+            _ => panic!("{id} is not a loop"),
+        };
+
+        // Planning: plan → collect-verify until it parses, then the human
+        // approves the commands; a rejection reopens the plan.
+        let plan = agent("plan");
+        assert_eq!(plan.mode, StepMode::Interactive);
+        assert_eq!(plan.mcp.as_ref().unwrap().restriction, open);
+        assert_eq!(plan.plugins.as_ref().unwrap().restriction, open);
+        assert_eq!((plan.tools.as_ref(), plan.effort), (None, None));
+        for needed in ["collect-verify", "approve-verify"] {
+            assert!(plan.inputs.as_ref().unwrap().iter().any(|i| i == needed));
+        }
+        for format in [
+            "## Files",
+            "## Verify",
+            "```sh",
+            "<<",
+            "both the old and the new path",
+        ] {
+            assert!(plan.prompt.contains(format), "plan prompt: {format}");
+        }
+        assert_eq!(until("plan-check"), "collect-verify");
+        assert_eq!(until("planning"), "approve-verify");
+        let collect = command("collect-verify");
+        assert_eq!(collect.verdict, Some(true));
+        assert_eq!(collect.run, "\"{{ run.whiphand }}\" check-stage --collect");
+        let Some(Step::Approval(gate)) = find(&wf.steps, "approve-verify") else {
+            panic!("approve-verify is not an approval step")
+        };
+        assert_eq!(gate.default, Some(ManualDefault::Ask));
+        assert_eq!(gate.capture, Some(Capture::Review));
+        assert_eq!(gate.verdict, Some(true));
+        assert!(
+            gate.inputs
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|i| i == "collect-verify")
+        );
+        assert_eq!(
+            gate.attest.as_deref(),
+            Some(
+                &[
+                    "{{ run.dir }}/verify.md".to_string(),
+                    "{{ run.dir }}/verify.lock".to_string()
+                ][..]
+            )
+        );
+
+        // Each stage: execute → checks until they pass, then review.
+        for (id, tools, effort) in [
+            (
+                "execute",
+                &[T::Read, T::Search, T::Edit, T::Shell][..],
+                EffortLevel::Medium,
+            ),
+            (
+                "review",
+                &[T::Read, T::Search, T::Shell][..],
+                EffortLevel::High,
+            ),
+        ] {
+            let a = agent(id);
+            assert_eq!(a.mode, StepMode::Headless, "{id}");
+            assert_eq!(a.tools.as_deref(), Some(tools), "{id}");
+            assert_eq!(a.effort, Some(effort), "{id}");
+            let c = effective_context(&wf, &a).unwrap();
+            assert_eq!(c.inputs, ContextInputs::Inline, "{id}");
+            assert_eq!(c.diff != ContextDiff::Off, id == "review", "{id}");
+            assert_eq!(c.tests, ContextTests::Tail, "{id}");
+        }
+        assert!(agent("execute").prompt.contains("both the old and"));
+        assert_eq!(until("check-fix"), "checks");
+        let checks = command("checks");
+        assert_eq!(checks.verdict, Some(true));
+        assert!(checks.run.contains(
+            "\"{{ run.whiphand }}\" check-stage --approved-by approve-verify --require-stage \
+             --report \"$WHIPHAND_ARTIFACT_EXECUTE\""
+        ));
+        assert!(checks.run.contains("eval \"{{ inputs.lint_command }}\""));
+        let at = |needle: &str| checks.run.find(needle).unwrap();
+        assert!(at("check-stage") < at("eval \"{{ inputs.test_command }}\""));
+
+        // The commit message is a command: no step but plan, execute and
+        // review spawns a model.
+        let message = command("commit-message");
+        let file = "\"{{ run.dir }}/commit-messages/{{ stage.id }}.txt\"";
+        assert!(message.run.contains(&format!("msg={file}")));
+        assert!(message.run.contains("\"{{ stage.title }}\""));
+        assert!(message.run.contains("goal"));
+        assert!(
+            command("commit")
+                .run
+                .contains(&format!("git commit --cleanup=whitespace -F {file}"))
+        );
+        let mut agents = Vec::new();
+        fn agents_in(steps: &[Step], out: &mut Vec<String>) {
+            for s in steps {
+                match s {
+                    Step::Agent(a) => out.push(a.id.clone()),
+                    _ if s.is_container() => agents_in(s.child_steps(), out),
+                    _ => {}
+                }
+            }
+        }
+        agents_in(&wf.steps, &mut agents);
+        assert_eq!(agents, ["plan", "execute", "review"]);
+    }
+
+    /// The shell command steps use, with Git for Windows' tools first on
+    /// `PATH` on Windows, as they get it.
+    struct ShellRig {
+        shell: String,
+        path: Option<String>,
+    }
+
+    impl ShellRig {
+        /// `None` when there is no POSIX shell.
+        fn new() -> Option<Self> {
+            use crate::process::shell::{ShellResult, resolve_shell};
+            let ShellResult::Ok(shell) = resolve_shell() else {
+                return None;
+            };
+            let path = cfg!(windows).then(|| {
+                crate::engine::command::path_with_shell_dir(
+                    &shell,
+                    std::env::var("PATH").ok().as_deref(),
+                )
+            });
+            Some(ShellRig { shell, path })
+        }
+
+        fn sh(&self, script: &str, cwd: &std::path::Path) -> std::process::Command {
+            let mut cmd = std::process::Command::new(&self.shell);
+            cmd.arg("-c").arg(script).current_dir(cwd);
+            if let Some(p) = &self.path {
+                cmd.env("PATH", p);
+            }
+            cmd
+        }
+
+        fn has(&self, tool: &str) -> bool {
+            self.sh(&format!("command -v {tool}"), std::path::Path::new("."))
+                .output()
+                .is_ok_and(|o| o.status.success())
+        }
+    }
+
+    /// A command step's `run:` as the shell sees it: each placeholder it
+    /// uses is a shell variable.
+    fn as_shell(run: &str) -> String {
+        let mut script = run
+            .replace("{{ run.dir }}", "${WHIPHAND_RUN_DIR}")
+            .replace("{{ stage.id }}", "${WHIPHAND_STAGE_ID}")
+            .replace("{{ stage.title }}", "${WHIPHAND_STAGE_TITLE}");
+        while let Some(at) = script.find("{{ inputs.") {
+            let end = at + script[at..].find(" }}").expect("a closed placeholder");
+            let key = script[at + "{{ inputs.".len()..end].to_uppercase();
+            script.replace_range(at..end + 3, &format!("${{WHIPHAND_INPUT_{key}}}"));
+        }
+        assert!(!script.contains("{{"), "{script}");
+        script
+    }
+
+    /// develop's commit-message script, run through the shell and awk command
+    /// steps use: a CRLF stage file whose ## Goal holds paragraphs, bullets
+    /// and a fenced block (with a `# comment` that is not a heading), and
+    /// titles that are cut at a space, or on a UTF-8 character boundary.
+    #[test]
+    fn develop_writes_the_commit_message_from_the_stage_file() {
+        commit_message_from_the_stage_file("develop", "");
+    }
+
+    /// factory's is develop's, plus the run's issue as a trailer.
+    #[test]
+    fn factory_writes_the_commit_message_from_the_stage_file() {
+        commit_message_from_the_stage_file("factory", "\nRefs: #42\n");
+    }
+
+    fn commit_message_from_the_stage_file(name: &str, trailer: &str) {
+        use crate::types::Step;
+        let Some(rig) = ShellRig::new() else {
+            eprintln!("skipped: no POSIX shell");
+            return;
+        };
+        let sh = |script: &str, cwd: &std::path::Path| rig.sh(script, cwd);
+        let has = |tool: &str| rig.has(tool);
+        if !has("awk") {
+            eprintln!("skipped: no awk");
+            return;
+        }
+        let wf = parse_workflow(read_template(name)).unwrap();
+        let Some(Step::Stages(build)) = wf.steps.iter().find(|s| s.id() == "build") else {
+            panic!("no build stages step")
+        };
+        let Some(Step::Command(step)) = build.steps.iter().find(|s| s.id() == "commit-message")
+        else {
+            panic!("commit-message is not a command step")
+        };
+        let script = as_shell(&step.run);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("issue-number"), "42\n").unwrap();
+        let stage = dir.path().join("01-api.md");
+        let text = "# ignored: the title comes from the engine\n\
+            ## Out of scope\n```sh\n## Goal\n```\n\
+            ## Goal\n\
+            Parse the stage sections strictly, so a check can fail precisely instead of\n\
+            guessing at what the planner meant.\n\
+            \n\
+            - a bullet that runs on long enough to need wrapping at seventy-two columns\n\
+            - second\n\
+            \n\
+            ```sh\n# a comment, not a heading\ncargo test   --all\n\n```\n\
+            After the fence.\n\
+            ## Scope\nNot this.\n";
+        std::fs::write(&stage, text.replace('\n', "\r\n")).unwrap();
+        let body = "\n\
+            Parse the stage sections strictly, so a check can fail precisely instead\n\
+            of guessing at what the planner meant.\n\
+            \n\
+            - a bullet that runs on long enough to need wrapping at seventy-two\n\
+            \x20 columns\n\
+            - second\n\
+            \n\
+            ```sh\n# a comment, not a heading\ncargo test   --all\n\n```\n\
+            After the fence.\n";
+        let long =
+            "Add the stage parser and wire it into check-stage for every staged workflow run";
+        let accents = format!("a{}", "é".repeat(40));
+        let euros = format!("x{}", "€".repeat(30));
+        for (title, subject) in [
+            (
+                long,
+                "Add the stage parser and wire it into check-stage for every staged",
+            ),
+            // 72 bytes would end inside an é (2 bytes) or a € (3 bytes).
+            (accents.as_str(), &format!("a{}", "é".repeat(35))[..]),
+            (euros.as_str(), &format!("x{}", "€".repeat(23))[..]),
+            ("Short title", "Short title"),
+        ] {
+            let out = sh(&script, dir.path())
+                .env("WHIPHAND_RUN_DIR", dir.path())
+                .env("WHIPHAND_STAGE_ID", "01-api")
+                .env("WHIPHAND_STAGE_TITLE", title)
+                .env("WHIPHAND_STAGE_PATH", &stage)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let message = std::fs::read(dir.path().join("commit-messages/01-api.txt")).unwrap();
+            let message = String::from_utf8(message).expect("the message is valid UTF-8");
+            assert_eq!(message, format!("{subject}\n{body}{trailer}"), "{title}");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), message);
+        }
+
+        // The commit step keeps the last message as written, the `#` line
+        // in its fence included (git's default cleanup strips it).
+        if !has("git") {
+            eprintln!("skipped the commit: no git");
+            return;
+        }
+        let Some(Step::Command(commit)) = build.steps.iter().find(|s| s.id() == "commit") else {
+            panic!("commit is not a command step")
+        };
+        let commit = as_shell(&commit.run).replace(
+            "git commit",
+            "git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit",
+        );
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let mut setup = sh("git init -q && echo x > a.txt && git add a.txt", &repo);
+        assert!(setup.output().unwrap().status.success());
+        let out = sh(&commit, &repo)
+            .env("WHIPHAND_RUN_DIR", dir.path())
+            .env("WHIPHAND_STAGE_ID", "01-api")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let logged = sh("git log -1 --format=%B", &repo).output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&logged.stdout).trim_end(),
+            format!("Short title\n{body}{trailer}").trim_end()
+        );
+    }
+
+    #[test]
+    fn factory_runs_in_a_worktree_and_unattended() {
+        use crate::types::WorktreeSetting;
+        let wf = parse_workflow(read_template("factory")).unwrap();
+        assert_eq!(
+            wf.worktree,
+            Some(WorktreeSetting::Enabled {
+                base: Some("{{ inputs.base }}".into()),
+                branch: Some("feature/{{ run.slug }}".into()),
+                sync: None,
+            })
+        );
+        let problems = crate::schema::unattended_problems(&wf);
+        assert!(problems.is_empty(), "{problems:?}");
+        let description = wf.description.as_deref().unwrap();
+        assert!(description.starts_with("GitHub only"), "{description}");
+        assert!(description.contains("gh CLI"), "{description}");
+    }
+
+    /// `factory` is `develop` taken to a pull request: the same planning
+    /// with its `default: ask` Verify gate and the same stage body, plus an
+    /// issue, a guard that stops a stage no review passed before `--yes`
+    /// accepts it, a pull request whose body is written by a command, and a
+    /// CI loop whose fixer gets the failing log in its prompt.
+    #[test]
+    fn factory_ships_lean_defaults() {
+        use crate::types::{
+            BuiltinTool as T, Capture, ContextDiff, ContextInputs, ContextTests, EffortLevel,
+            ManualDefault, Restriction, Step, StepMode, effective_context,
+        };
+        fn find<'a>(steps: &'a [Step], id: &str) -> Option<&'a Step> {
+            steps.iter().find_map(|s| {
+                if s.id() == id {
+                    Some(s)
+                } else if s.is_container() {
+                    find(s.child_steps(), id)
+                } else {
+                    None
+                }
+            })
+        }
+        fn ids(steps: &[Step]) -> Vec<&str> {
+            steps.iter().map(Step::id).collect()
+        }
+        let wf = parse_workflow(read_template("factory")).unwrap();
+        let none = Some(Restriction::Allow(vec![]));
+        let open = Some(Restriction::Deny(vec![]));
+        assert_eq!(wf.mcp.as_ref().unwrap().restriction, none);
+        assert_eq!(wf.plugins.as_ref().unwrap().restriction, none);
+        let inputs = wf.inputs.as_ref().unwrap();
+        for name in [
+            "lint_command",
+            "issue",
+            "ci_timeout_minutes",
+            "allow_no_checks",
+        ] {
+            assert!(inputs.get(name).is_some(), "{name}");
+        }
+        assert!(inputs.get("push_command").is_none());
+        let agent = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Agent(a)) => a.clone(),
+            _ => panic!("{id} is not an agent step"),
+        };
+        let command = |id: &str| match find(&wf.steps, id) {
+            Some(Step::Command(c)) => c.clone(),
+            _ => panic!("{id} is not a command step"),
+        };
+        let body = |id: &str| match find(&wf.steps, id) {
+            Some(s) if s.is_container() => ids(s.child_steps()),
+            _ => panic!("{id} is not a container"),
+        };
+        assert_eq!(
+            ids(&wf.steps),
+            [
+                "planning", "issue", "build", "push", "pr-body", "pr", "ci-loop"
+            ]
+        );
+        assert_eq!(
+            body("build"),
+            [
+                "do-review",
+                "guard",
+                "accept",
+                "stage-changes",
+                "commit-message",
+                "commit"
+            ]
+        );
+        assert_eq!(body("ci-loop"), ["ci-fix", "ci-push", "ci"]);
+
+        // Planning is develop's: the human approves the Verify commands at a
+        // gate --yes never answers.
+        let plan = agent("plan");
+        assert_eq!(plan.mode, StepMode::Interactive);
+        assert_eq!(plan.mcp.as_ref().unwrap().restriction, open);
+        assert_eq!(plan.plugins.as_ref().unwrap().restriction, open);
+        assert_eq!((plan.tools.as_ref(), plan.effort), (None, None));
+        let develop = parse_workflow(read_template("develop")).unwrap();
+        let Some(Step::Agent(develop_plan)) = find(&develop.steps, "plan") else {
+            panic!("develop has no plan step")
+        };
+        for line in develop_plan.prompt.lines().filter(|l| l.contains("## ")) {
+            assert!(plan.prompt.contains(line), "plan prompt lacks: {line}");
+        }
+        let Some(Step::Approval(gate)) = find(&wf.steps, "approve-verify") else {
+            panic!("approve-verify is not an approval step")
+        };
+        assert_eq!(gate.default, Some(ManualDefault::Ask));
+        assert_eq!(gate.capture, Some(Capture::Review));
+        assert_eq!(
+            gate.attest.as_deref(),
+            Some(
+                &[
+                    "{{ run.dir }}/verify.md".to_string(),
+                    "{{ run.dir }}/verify.lock".to_string()
+                ][..]
+            )
+        );
+        assert_eq!(
+            command("collect-verify").run,
+            "\"{{ run.whiphand }}\" check-stage --collect"
+        );
+
+        // Each stage: develop's checks and roles; the gate takes --yes.
+        for (id, tools, effort, diff) in [
+            (
+                "execute",
+                &[T::Read, T::Search, T::Edit, T::Shell][..],
+                EffortLevel::Medium,
+                false,
+            ),
+            (
+                "review",
+                &[T::Read, T::Search, T::Shell][..],
+                EffortLevel::High,
+                true,
+            ),
+            (
+                "ci-fix",
+                &[T::Read, T::Search, T::Edit, T::Shell][..],
+                EffortLevel::Medium,
+                false,
+            ),
+        ] {
+            let a = agent(id);
+            assert_eq!(a.mode, StepMode::Headless, "{id}");
+            assert_eq!(a.tools.as_deref(), Some(tools), "{id}");
+            assert_eq!(a.effort, Some(effort), "{id}");
+            let c = effective_context(&wf, &a).unwrap();
+            assert_eq!(c.inputs, ContextInputs::Inline, "{id}");
+            assert_eq!(c.diff != ContextDiff::Off, diff, "{id}");
+            assert_eq!(c.tests, ContextTests::Tail, "{id}");
+        }
+        assert!(command("checks").run.contains(
+            "\"{{ run.whiphand }}\" check-stage --approved-by approve-verify --require-stage \
+             --report \"$WHIPHAND_ARTIFACT_EXECUTE\""
+        ));
+        let guard = command("guard");
+        assert_eq!(guard.verdict, None);
+        // The engine's parse_verdict: case-insensitive, any blank after the
+        // colon, a word boundary after PASS.
+        assert!(
+            guard
+                .run
+                .contains("grep -Eiq '^verdict:[[:space:]]*pass([^[:alnum:]_]|$)'")
+        );
+        let Some(Step::Approval(accept)) = find(&wf.steps, "accept") else {
+            panic!("accept is not an approval step")
+        };
+        assert_eq!(accept.default, Some(ManualDefault::Continue));
+        assert_eq!(
+            command("commit").run,
+            match find(&develop.steps, "commit") {
+                Some(Step::Command(c)) => c.run.clone(),
+                _ => panic!("develop has no commit step"),
+            }
+        );
+
+        // The pull request and CI: no model but ci-fix, bounded rounds.
+        let Some(Step::Loop(ci)) = find(&wf.steps, "ci-loop") else {
+            panic!("ci-loop is not a loop")
+        };
+        assert_eq!((ci.until.as_str(), ci.max_iterations), ("ci", Some(4)));
+        assert_eq!(command("ci").verdict, Some(true));
+        assert_eq!(agent("ci-fix").inputs.as_deref(), Some(&["ci".into()][..]));
+        assert!(command("pr").run.contains("gh pr edit"));
+        assert!(command("pr").run.contains("gh pr create"));
+        let mut agents = Vec::new();
+        fn agents_in(steps: &[Step], out: &mut Vec<String>) {
+            for s in steps {
+                match s {
+                    Step::Agent(a) => out.push(a.id.clone()),
+                    _ if s.is_container() => agents_in(s.child_steps(), out),
+                    _ => {}
+                }
+            }
+        }
+        agents_in(&wf.steps, &mut agents);
+        assert_eq!(agents, ["plan", "execute", "review", "ci-fix"]);
+
+        // Inputs reach the shell only as quoted variables, and only the two
+        // whole-command inputs are eval'd.
+        fn commands_in(steps: &[Step], out: &mut Vec<String>) {
+            for s in steps {
+                match s {
+                    Step::Command(c) => out.push(c.run.clone()),
+                    _ if s.is_container() => commands_in(s.child_steps(), out),
+                    _ => {}
+                }
+            }
+        }
+        let mut runs = Vec::new();
+        commands_in(&wf.steps, &mut runs);
+        for run in &runs {
+            assert_eq!(
+                run.matches("{{ inputs.").count(),
+                run.matches("\"{{ inputs.").count(),
+                "{run}"
+            );
+            for line in run.lines().filter(|l| l.contains("eval ")) {
+                assert!(
+                    line.contains("eval \"{{ inputs.test_command }}\"")
+                        || line.contains("eval \"{{ inputs.lint_command }}\""),
+                    "{line}"
+                );
+            }
+            assert!(!run.contains("echo \"{{"), "{run}");
+        }
+    }
+
+    /// Every command step of `factory` parses under the shell command steps
+    /// use (`sh -n`): dash on Linux, Git for Windows' sh on Windows.
+    #[test]
+    fn factory_commands_parse_under_sh() {
+        use crate::types::Step;
+        let Some(rig) = ShellRig::new() else {
+            eprintln!("skipped: no POSIX shell");
+            return;
+        };
+        fn commands_in(steps: &[Step], out: &mut Vec<(String, String)>) {
+            for s in steps {
+                match s {
+                    Step::Command(c) => out.push((c.id.clone(), c.run.clone())),
+                    _ if s.is_container() => commands_in(s.child_steps(), out),
+                    _ => {}
+                }
+            }
+        }
+        let wf = parse_workflow(read_template("factory")).unwrap();
+        let mut runs = Vec::new();
+        commands_in(&wf.steps, &mut runs);
+        for (id, run) in runs {
+            let out = rig
+                .sh(&format!("set -n\n{run}"), std::path::Path::new("."))
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{id}: {out:?}");
+        }
+    }
+
+    fn factory_command(id: &str) -> String {
+        use crate::types::Step;
+        fn find(steps: &[Step], id: &str) -> Option<String> {
+            steps.iter().find_map(|s| match s {
+                Step::Command(c) if c.id == id => Some(c.run.clone()),
+                _ if s.is_container() => find(s.child_steps(), id),
+                _ => None,
+            })
+        }
+        let wf = parse_workflow(read_template("factory")).unwrap();
+        as_shell(&find(&wf.steps, id).expect("a factory command step"))
+    }
+
+    /// factory's pr-body script, run through the shell, awk and git command
+    /// steps use: the plan's summary (its title and first ## section left
+    /// out), each stage's title and ## Goal (a CRLF file, a fenced block
+    /// with a `#` line, a stage with no title, one with no goal), the
+    /// commits since the start commit, and the issue it closes.
+    #[test]
+    fn factory_writes_the_pr_body_from_the_run() {
+        let Some(rig) = ShellRig::new() else {
+            eprintln!("skipped: no POSIX shell");
+            return;
+        };
+        for tool in ["awk", "git"] {
+            if !rig.has(tool) {
+                eprintln!("skipped: no {tool}");
+                return;
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        std::fs::create_dir_all(run.join("plans")).unwrap();
+        std::fs::write(
+            run.join("plan.md"),
+            "# Plan: OAuth support\n\n\
+             Sign in with GitHub instead\nof a password.\n\n\
+             ```sh\n## not a heading\n```\n\n\
+             ## Stages\n\n1. not in the summary\n",
+        )
+        .unwrap();
+        std::fs::write(
+            run.join("plans/01-store.md"),
+            "# Add the token store\n\n## Goal\nKeep tokens encrypted.\n\n- one\n\
+             ```sh\n# not a heading\n```\n## Scope\nnot this\n"
+                .replace('\n', "\r\n"),
+        )
+        .unwrap();
+        std::fs::write(run.join("plans/02-untitled.md"), "## Goal\nNo title.\n").unwrap();
+        std::fs::write(
+            run.join("plans/03-button.md"),
+            "# Wire the button #\n## Files\na\n",
+        )
+        .unwrap();
+        std::fs::write(run.join("issue-number"), "42\n").unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let git = "git -c user.name=t -c user.email=t@t -c commit.gpgsign=false";
+        let setup = format!(
+            "git init -q && {git} commit -q --allow-empty -m base && \
+             git rev-parse HEAD > ../run/start-commit && \
+             {git} commit -q --allow-empty -m 'Add the token store' -m 'Refs: #42' && \
+             {git} commit -q --allow-empty -m 'Wire the button'"
+        );
+        let out = rig.sh(&setup, &repo).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let out = rig
+            .sh(&factory_command("pr-body"), &repo)
+            .env("WHIPHAND_RUN_DIR", &run)
+            .env("WHIPHAND_ARTIFACT_PLAN", run.join("plan.md"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let expected = "Sign in with GitHub instead\nof a password.\n\n\
+            ```sh\n## not a heading\n```\n\n\
+            ## Stages\n\n\
+            - [x] Add the token store\n\n  Keep tokens encrypted.\n\n  - one\n\
+            \x20 ```sh\n  # not a heading\n  ```\n\n\
+            - [x] 02-untitled\n\n  No title.\n\n\
+            - [x] Wire the button\n\n\
+            ## Commits\n\n- Add the token store\n- Wire the button\n\n\
+            Closes #42\n";
+        let body = std::fs::read_to_string(run.join("pr-body.md")).unwrap();
+        assert_eq!(body, expected);
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+    }
+
+    /// factory's issue script with a stand-in `gh`: the title is the
+    /// feature's first line cut at 120 bytes on a character boundary, the
+    /// body the plan and the stage list, and a second run (a resume) or an
+    /// `issue` input opens nothing.
+    #[cfg(unix)]
+    #[test]
+    fn factory_opens_one_issue() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(rig) = ShellRig::new() else {
+            eprintln!("skipped: no POSIX shell");
+            return;
+        };
+        for tool in ["awk", "git"] {
+            if !rig.has(tool) {
+                eprintln!("skipped: no {tool}");
+                return;
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(run.join("plans")).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(run.join("plan.md"), "Summary.\n").unwrap();
+        std::fs::write(run.join("plans/01-a.md"), "# First\n").unwrap();
+        std::fs::write(run.join("plans/02-b.md"), "## Goal\nx\n").unwrap();
+        let gh = bin.join("gh");
+        std::fs::write(
+            &gh,
+            "#!/bin/sh\nprintf '%s|' \"$@\" >> \"$GH_CALLS\"; echo >> \"$GH_CALLS\"\n\
+             echo https://github.com/o/r/issues/42\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let init = "git init -q && git -c user.name=t -c user.email=t@t \
+                    -c commit.gpgsign=false commit -q --allow-empty -m base";
+        assert!(rig.sh(init, &repo).output().unwrap().status.success());
+        let calls = dir.path().join("calls");
+        let long = format!("Fix {}\nsecond line", "é".repeat(80));
+        let feature = std::cell::RefCell::new(long);
+        let issue = |given: &str| {
+            let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+            rig.sh(&factory_command("issue"), &repo)
+                .env("PATH", path)
+                .env("GH_CALLS", &calls)
+                .env("WHIPHAND_RUN_DIR", &run)
+                .env("WHIPHAND_ARTIFACT_PLAN", run.join("plan.md"))
+                .env("WHIPHAND_INPUT_FEATURE", &*feature.borrow())
+                .env("WHIPHAND_INPUT_ISSUE", given)
+                .env("WHIPHAND_INPUT_CI_TIMEOUT_MINUTES", "60")
+                .env("WHIPHAND_INPUT_ALLOW_NO_CHECKS", "no")
+                .output()
+                .unwrap()
+        };
+        let out = issue("");
+        assert!(out.status.success(), "{out:?}");
+        // "Fix " is 4 bytes; 58 é are 116 more, and a 59th would end at 122.
+        let title = format!("Fix {}", "é".repeat(58));
+        assert_eq!(
+            std::fs::read_to_string(run.join("title.txt")).unwrap(),
+            format!("{title}\n")
+        );
+        assert_eq!(
+            std::fs::read_to_string(run.join("issue-body.md")).unwrap(),
+            "Summary.\n\n## Stages\n\n- [ ] First\n- [ ] 02-b\n"
+        );
+        let body = run.join("issue-body.md");
+        let called = format!(
+            "issue|create|--title|{title}|--body-file|{}|\n",
+            body.display()
+        );
+        assert_eq!(std::fs::read_to_string(&calls).unwrap(), called);
+        assert_eq!(
+            std::fs::read_to_string(run.join("issue-number")).unwrap(),
+            "42\n"
+        );
+        let out = issue("");
+        assert!(out.status.success(), "{out:?}");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("reusing issue #42"));
+        std::fs::remove_file(run.join("issue-number")).unwrap();
+        assert!(issue("#7").status.success());
+        assert_eq!(
+            std::fs::read_to_string(run.join("issue-number")).unwrap(),
+            "7\n"
+        );
+        std::fs::remove_file(run.join("issue-number")).unwrap();
+        assert!(!issue("7a").status.success());
+        // A blank first line is refused even with an issue given or reused:
+        // the pull request needs the title after every stage is built.
+        *feature.borrow_mut() = " \nsecond line".into();
+        assert!(!issue("7").status.success());
+        std::fs::write(run.join("issue-number"), "42\n").unwrap();
+        assert!(!issue("").status.success());
+        assert_eq!(std::fs::read_to_string(&calls).unwrap(), called);
+    }
+
+    /// factory's ci-push refuses a ci-fix change under .github, which could
+    /// make a failing check pass by dropping it, and commits nothing.
+    #[cfg(unix)]
+    #[test]
+    fn factory_ci_push_stops_when_ci_fix_edits_the_ci_configuration() {
+        let Some(rig) = ShellRig::new() else {
+            eprintln!("skipped: no POSIX shell");
+            return;
+        };
+        for tool in ["awk", "git"] {
+            if !rig.has(tool) {
+                eprintln!("skipped: no {tool}");
+                return;
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let run = dir.path().join("run");
+        std::fs::create_dir_all(repo.join(".github/workflows")).unwrap();
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("issue-number"), "42\n").unwrap();
+        std::fs::write(run.join("ci-fix.md"), "Drop the failing job\n").unwrap();
+        std::fs::write(
+            repo.join(".github/workflows/ci.yml"),
+            "jobs: {a: {}, b: {}}\n",
+        )
+        .unwrap();
+        let git = "git -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=";
+        let init = format!("git init -q && git add -A && {git} commit -q -m base");
+        assert!(rig.sh(&init, &repo).output().unwrap().status.success());
+        std::fs::write(repo.join(".github/workflows/ci.yml"), "jobs: {a: {}}\n").unwrap();
+        std::fs::write(repo.join("fix.txt"), "fixed\n").unwrap();
+        let out = rig
+            .sh(&factory_command("ci-push"), &repo)
+            .env("WHIPHAND_RUN_DIR", &run)
+            .env("WHIPHAND_ARTIFACT_CI_FIX", run.join("ci-fix.md"))
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
+            .env("GIT_CONFIG_VALUE_0", "false")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stdout);
+        assert!(!out.status.success(), "{log}");
+        assert!(
+            log.contains("ci-fix changed the CI configuration; a human must review it:\n.github/workflows/ci.yml\n"),
+            "{log}"
+        );
+        // Nothing was committed, and the index is left as it was.
+        let head = rig
+            .sh(
+                "git rev-list --count HEAD && git diff --cached --name-only",
+                &repo,
+            )
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&head.stdout), "1\n");
+    }
+
+    /// factory's CI wait with a stand-in `gh` (and `sleep` and `date`, so a
+    /// five-minute wait takes no time): pending then green passes; a failed
+    /// or cancelled check fails with its job's log; no checks fails unless
+    /// allow_no_checks is yes, and always when the branch changed a workflow.
+    #[cfg(unix)]
+    #[test]
+    fn factory_waits_for_ci() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(rig) = ShellRig::new() else {
+            eprintln!("skipped: no POSIX shell");
+            return;
+        };
+        for tool in ["awk", "git", "sed"] {
+            if !rig.has(tool) {
+                eprintln!("skipped: no {tool}");
+                return;
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let tool = |name: &str, text: &str| {
+            let path = bin.join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        // Call n of `gh pr checks` answers with checks-<n>.*, else checks.*.
+        tool(
+            "gh",
+            "#!/bin/sh\ncase \"$1 $2\" in\n\
+             'pr checks') n=$(cat \"$GH_DIR/n\" 2>/dev/null || echo 0); n=$((n + 1))\n\
+             echo \"$n\" > \"$GH_DIR/n\"; f=\"$GH_DIR/checks-$n\"\n\
+             [ -f \"$f.code\" ] || f=\"$GH_DIR/checks\"\n\
+             [ -f \"$f.out\" ] && cat \"$f.out\"; [ -f \"$f.err\" ] && cat \"$f.err\" >&2\n\
+             exit \"$(cat \"$f.code\")\" ;;\n\
+             'run view') echo \"log of job $4\" ;;\nesac\n",
+        );
+        tool("sleep", "#!/bin/sh\n:\n");
+        tool(
+            "date",
+            "#!/bin/sh\nt=$(cat \"$GH_DIR/t\" 2>/dev/null || echo 1000)\n\
+             echo $((t + 31)) > \"$GH_DIR/t\"; echo \"$t\"\n",
+        );
+        let repo = dir.path().join("repo");
+        let run = dir.path().join("run");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(&run).unwrap();
+        let git = "git -c user.name=t -c user.email=t@t -c commit.gpgsign=false";
+        let init = format!(
+            "git init -q && {git} commit -q --allow-empty -m base && \
+             git rev-parse HEAD > ../run/start-commit"
+        );
+        assert!(rig.sh(&init, &repo).output().unwrap().status.success());
+        let job = |n: u32| format!("https://github.com/o/r/actions/runs/1/job/{n}");
+        // (answers as [(call, code, stdout, stderr)], allow_no_checks)
+        let ci = |answers: &[(&str, i32, String, &str)], allow: &str| {
+            let gh = dir.path().join(format!("gh-{}", rand_suffix()));
+            std::fs::create_dir_all(&gh).unwrap();
+            for (call, code, out, err) in answers {
+                let f = gh.join(format!("checks{call}"));
+                std::fs::write(f.with_extension("code"), code.to_string()).unwrap();
+                std::fs::write(f.with_extension("out"), out).unwrap();
+                std::fs::write(f.with_extension("err"), err).unwrap();
+            }
+            let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+            let out = rig
+                .sh(&factory_command("ci"), &repo)
+                .env("PATH", path)
+                .env("GH_DIR", &gh)
+                .env("WHIPHAND_RUN_DIR", &run)
+                .env("WHIPHAND_INPUT_CI_TIMEOUT_MINUTES", "60")
+                .env("WHIPHAND_INPUT_ALLOW_NO_CHECKS", allow)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            (out.status.success(), text)
+        };
+        let none = "no checks reported on the 'feature/x' branch\n";
+
+        let (ok, log) = ci(
+            &[
+                ("-1", 8, format!("pending\tbuild\t{}\n", job(11)), ""),
+                (
+                    "",
+                    0,
+                    format!("pass\tbuild\t{}\nskipping\tdocs\t\n", job(11)),
+                    "",
+                ),
+            ],
+            "no",
+        );
+        assert!(ok, "{log}");
+        assert!(log.ends_with("CI passed\nVERDICT: PASS\n"), "{log}");
+
+        let (ok, log) = ci(
+            &[(
+                "",
+                1,
+                format!("fail\tbuild\t{}\npass\ttest\t{}\n", job(11), job(12)),
+                "",
+            )],
+            "no",
+        );
+        assert!(!ok, "{log}");
+        assert!(
+            log.contains("== failed job 11 (last 30 lines)\nlog of job 11\n"),
+            "{log}"
+        );
+        assert!(!log.contains("failed job 12"), "{log}");
+        assert!(log.ends_with("VERDICT: FAIL\n"), "{log}");
+
+        // A cancelled check (a job past its timeout) fails even on exit 0.
+        let (ok, log) = ci(
+            &[("", 0, format!("cancel\tbuild\t{}\n", job(13)), "")],
+            "no",
+        );
+        assert!(!ok, "{log}");
+        assert!(log.contains("log of job 13"), "{log}");
+
+        let (ok, log) = ci(&[("", 1, String::new(), none)], "no");
+        assert!(!ok, "{log}");
+        assert!(log.contains("No checks were reported"), "{log}");
+        assert!(log.ends_with("VERDICT: FAIL\n"), "{log}");
+        let (ok, log) = ci(&[("", 1, String::new(), none)], "yes");
+        assert!(ok, "{log}");
+        assert!(log.ends_with("VERDICT: PASS\n"), "{log}");
+
+        // Checks that appear within the five minutes are waited for.
+        let (ok, log) = ci(
+            &[
+                ("-1", 1, String::new(), none),
+                ("", 0, format!("pass\tbuild\t{}\n", job(11)), ""),
+            ],
+            "no",
+        );
+        assert!(ok, "{log}");
+
+        // No checks after a workflow change never passes.
+        let change = format!(
+            "mkdir -p .github/workflows && echo x > .github/workflows/ci.yml && \
+             git add . && {git} commit -q -m 'Change CI'"
+        );
+        assert!(rig.sh(&change, &repo).output().unwrap().status.success());
+        let (ok, log) = ci(&[("", 1, String::new(), none)], "yes");
+        assert!(!ok, "{log}");
+        assert!(log.contains(".github/workflows/ci.yml"), "{log}");
+    }
+
+    /// factory's guard reads the review's first line as the engine does.
+    #[test]
+    fn factory_guard_reads_the_verdict_as_the_engine_does() {
+        let Some(rig) = ShellRig::new() else {
+            eprintln!("skipped: no POSIX shell");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let review = dir.path().join("review.md");
+        for first in [
+            "VERDICT: PASS",
+            "verdict:pass",
+            "Verdict:   Pass.",
+            "VERDICT: PASS\r",
+            "VERDICT: FAIL",
+            "VERDICT: PASSED",
+            " VERDICT: PASS",
+            "",
+        ] {
+            std::fs::write(&review, format!("{first}\n## Blocking\n")).unwrap();
+            let out = rig
+                .sh(&factory_command("guard"), dir.path())
+                .env("WHIPHAND_ARTIFACT_REVIEW", &review)
+                .env("WHIPHAND_STAGE_ID", "01-a")
+                .output()
+                .unwrap();
+            let engine = crate::engine::verdict::parse_verdict(first) == Some("pass");
+            assert_eq!(out.status.success(), engine, "{first:?}");
+        }
+    }
+
+    #[cfg(unix)] // only the Unix-only CI wait test uses it
+    fn rand_suffix() -> u32 {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        NEXT.fetch_add(1, Ordering::Relaxed)
     }
 
     #[test]
     fn executing_templates_keep_their_pins() {
-        for name in ["iterate", "develop"] {
+        for name in ["iterate", "develop", "factory"] {
             let text = read_template(name);
             assert!(text.contains("uncommitted"), "{name}");
             assert!(
-                text.contains("run: eval \"{{ inputs.test_command }}\""),
+                text.contains("eval \"{{ inputs.test_command }}\""),
                 "{name}"
             );
         }
@@ -860,9 +1955,10 @@ mod tests {
         v
     }
 
-    const TEMPLATE_FILES: [&str; 4] = [
+    const TEMPLATE_FILES: [&str; 5] = [
         "author-workflow.yaml",
         "develop.yaml",
+        "factory.yaml",
         "iterate.yaml",
         "research.yaml",
     ];
@@ -974,6 +2070,7 @@ mod tests {
             [
                 ("iterate", "missing"),
                 ("develop", "missing"),
+                ("factory", "missing"),
                 ("research", "missing"),
                 ("author-workflow", "missing")
             ]
@@ -990,6 +2087,7 @@ mod tests {
             [
                 ("iterate", "modified"),
                 ("develop", "missing"),
+                ("factory", "stock"),
                 ("research", "stock"),
                 ("author-workflow", "stock")
             ]
@@ -1017,6 +2115,7 @@ mod tests {
             [
                 ("iterate", "kept"),
                 ("develop", "added"),
+                ("factory", "kept"),
                 ("research", "kept"),
                 ("author-workflow", "kept")
             ]
@@ -1058,11 +2157,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("research.yml"), "old").unwrap();
         let names = owned(&["research"]);
-        assert_eq!(statuses(&r, Scope::Project)[2], ("research", "modified"));
+        assert_eq!(statuses(&r, Scope::Project)[3], ("research", "modified"));
         let out = restore_workflows(&r.ws, &r.home, Scope::Project, Some(&names), &names).unwrap();
         assert_eq!(outcomes(out), [("research", "replaced")]);
         assert_eq!(names_in(&dir), ["research.yml"]);
-        assert_eq!(statuses(&r, Scope::Project)[2], ("research", "stock"));
+        assert_eq!(statuses(&r, Scope::Project)[3], ("research", "stock"));
     }
 
     #[test]
@@ -1091,7 +2190,7 @@ mod tests {
                 .to_string();
             assert!(
                 err.contains(
-                    "the shipped workflows are: iterate, develop, research, author-workflow"
+                    "the shipped workflows are: iterate, develop, factory, research, author-workflow"
                 ),
                 "{err}"
             );

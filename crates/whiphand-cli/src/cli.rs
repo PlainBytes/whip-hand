@@ -32,6 +32,14 @@ fn positive_int(value: &str) -> Result<u64, String> {
     }
 }
 
+/// A dollar amount for `--max-cost` / `--extra-budget`: a finite number above 0.
+fn positive_usd(value: &str) -> Result<f64, String> {
+    match value.trim().parse::<f64>() {
+        Ok(n) if n.is_finite() && n > 0.0 => Ok(n),
+        _ => Err("must be a positive number of US dollars".into()),
+    }
+}
+
 /// `-C <dir>`, short-only as commander declared it. `.` resolves to the
 /// current directory, which is what commander's `process.cwd()` default was.
 fn dir_option(help: &'static str) -> Arg {
@@ -177,6 +185,24 @@ pub fn build_cli() -> Command {
                         "on resume, grant each loop that ran out this many more iterations (default 1)",
                     )
                     .value_parser(positive_int),
+                )
+                .arg(
+                    value(
+                        "max-cost",
+                        "usd",
+                        "stop the run before an agent spawn once its recorded cost reaches this many US dollars; \
+                         overrides the workflow's budget for this run",
+                    )
+                    .value_parser(positive_usd),
+                )
+                .arg(
+                    value(
+                        "extra-budget",
+                        "usd",
+                        "on resume, raise the run's budget, and the budget of a step that stopped at its own \
+                         max_budget_usd, by this many US dollars",
+                    )
+                    .value_parser(positive_usd),
                 )
                 .arg(extra()),
         )
@@ -371,6 +397,25 @@ pub fn build_cli() -> Command {
         )
         .subcommand(
             sub(
+                "report",
+                "what each workflow's steps cost across this workspace's runs, read from their run.json files: \
+                 runs, spawns, retries, gate rejections, loop fix rounds, cost, turns and tokens by kind",
+            )
+            .arg(value(
+                "since",
+                "date",
+                "only runs started since a date (2026-12-01, UTC) or within an age (12h, 7d, 2w)",
+            ))
+            .arg(value("workflow", "name", "only runs of this workflow"))
+            .arg(flag(
+                "csv",
+                "print CSV, one row per workflow and step, header first, instead of the table",
+            ))
+            .arg(dir_option("working folder"))
+            .arg(extra()),
+        )
+        .subcommand(
+            sub(
                 "tui",
                 "open the terminal UI: follow and drive the working folder's runs",
             )
@@ -378,6 +423,48 @@ pub fn build_cli() -> Command {
             .arg(extra()),
         )
         .subcommand(sub("desktop", "start the desktop app").arg(extra()))
+        .subcommand(
+            sub(
+                "check-stage",
+                "the deterministic checks a staged workflow runs before review (empty diff, scope, \
+                 ## Changed, the stage file and its frozen Verify commands); --collect gathers every \
+                 stage's Verify commands into verify.md and verify.lock at the end of planning",
+            )
+            .hide(true)
+            .arg(Arg::new("stage").help(
+                "the stage file to check (default: $WHIPHAND_STAGE_PATH, set inside a stages step)",
+            ))
+            .arg(
+                flag(
+                    "collect",
+                    "read every stage file in <run-dir>/plans/ and write verify.md and verify.lock to <run-dir>",
+                )
+                .conflicts_with_all(["stage", "report", "require-stage", "approved-by"]),
+            )
+            .arg(flag(
+                "require-stage",
+                "fail as miswired (exit 2) when there is no stage file, instead of skipping the stage checks",
+            ))
+            .arg(value(
+                "approved-by",
+                "step",
+                "the gate whose `attest:` recorded verify.lock; fail unless verify.lock is what it approved",
+            ))
+            .arg(value(
+                "report",
+                "file",
+                "the executor's report, for ## Changed and ## Deviations from the plan (default: $WHIPHAND_ARTIFACT_EXECUTE)",
+            ))
+            .arg(value(
+                "run-dir",
+                "dir",
+                "the run folder holding plans/ and verify.lock (default: $WHIPHAND_RUN_DIR)",
+            ))
+            .arg(dir_option(
+                "work tree to check and run the Verify commands in",
+            ))
+            .arg(extra()),
+        )
 }
 
 /// The flags string commander prints for an option: `-C <dir>`, `--input <pair...>`.

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildRunTree, type StageGroup, type StagesNode } from './run-tree.ts';
+import { buildRunTree, flattenNodes, type StageGroup, type StagesNode } from './run-tree.ts';
+import { leafUsage, runUsage, spendLine } from './spend.ts';
+import { sumUsage } from '../shared/log-rows.ts';
 import { stageRollup } from './stage-rollup.ts';
 import type { StepState } from '../state/store.ts';
 import { step } from '../test/step-fixture.ts';
@@ -195,6 +197,19 @@ describe('stageRollup: spend', () => {
     expect(stageRollup(groups, T0).spend).toBe('3 turns · 7 premium requests');
   });
 
+  it('adds up tokens, and a step without them adds nothing', () => {
+    const groups = attemptsOf(
+      row({ id: 'execute', status: 'done', progress: { turns: 1, costUsd: 0.5, inputTokens: 2, cacheReadTokens: 90, cacheWriteTokens: 8, outputTokens: 4 } }),
+      row({ id: 'review', status: 'done', progress: { turns: 2, costUsd: 0.25, inputTokens: 10, outputTokens: 6 } }),
+      row({ id: 'check', status: 'done', progress: { turns: 3, premiumRequests: 1 } }),
+    );
+    expect(stageRollup(groups, T0).spend).toBe('6 turns · $0.75 · 120 tokens · 1 premium requests');
+    // The counters behind it, for the header's breakdown.
+    expect(stageRollup(groups, T0).usage).toEqual({
+      turns: 6, costUsd: 0.75, premiumRequests: 1, inputTokens: 12, cacheReadTokens: 90, cacheWriteTokens: 8, outputTokens: 10,
+    });
+  });
+
   it('leaves a counter absent when no step reported it', () => {
     const groups = attemptsOf(
       row({ id: 'execute', status: 'done', progress: { costUsd: 1 } }),
@@ -212,14 +227,32 @@ describe('stageRollup: spend', () => {
     expect(stageRollup([], T0).spend).toBeNull();
   });
 
-  it('counts a folded loop body step once, from its newest execution', () => {
+  it('adds up every execution of a folded loop body step, each holding only its own spend', () => {
     const groups = attemptsOf(
       row({ id: 'cycle', kind: 'loop', status: 'running' }),
       inCycle({ id: 'execute', status: 'done', progress: { turns: 2, costUsd: 0.1 } }, 1),
-      inCycle({ id: 'execute', status: 'done', progress: { turns: 3, costUsd: 0.2 } }, 2),
-      inCycle({ id: 'execute', status: 'running', progress: { turns: 5, costUsd: 0.4 } }, 3),
+      inCycle({ id: 'execute', status: 'done', progress: { turns: 1, costUsd: 0.1 } }, 2),
+      inCycle({ id: 'execute', status: 'running', progress: { turns: 2, costUsd: 0.2 } }, 3),
     );
     expect(stageRollup(groups, T0).spend).toBe('5 turns · $0.40');
+  });
+
+  it('equals the sum of its pills, and the run total is the same sum', () => {
+    const rows = [
+      row({ id: 'plan', status: 'done', progress: { turns: 1, costUsd: 0.5, outputTokens: 1_000 } }),
+      row({ id: 'cycle', kind: 'loop', status: 'done' }),
+      inCycle({ id: 'execute', status: 'done', progress: { turns: 2, costUsd: 0.25, cacheReadTokens: 4_000 } }, 1),
+      inCycle({ id: 'execute', status: 'done', progress: { turns: 3, costUsd: 0.125, inputTokens: 500 } }, 2),
+    ];
+    const groups = attemptsOf(...rows);
+    const leaves = flattenNodes(groups.flatMap(g => g.children)).filter(n => n.kind === 'step');
+    // The folded execute pill sums both of its iterations.
+    const execute = leaves.find(n => n.id === 'execute');
+    expect(execute && spendLine(leafUsage(execute))).toBe('5 turns · $0.38 · 4.5k tokens');
+    const pills = leaves.reduce((acc, leaf) => sumUsage(acc, leafUsage(leaf)), {});
+    expect(stageRollup(groups, T0).spend).toBe(spendLine(pills));
+    expect(stageRollup(groups, T0).spend).toBe('6 turns · $0.88 · 5.5k tokens');
+    expect(spendLine(runUsage(rows))).toBe('$0.88 · 5.5k tokens');
   });
 
   it('reads like the pill spelling: cents, turns first, joined by a middle dot', () => {

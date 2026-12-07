@@ -430,6 +430,25 @@ describe('WorkflowEditor: the capture three-way control', () => {
   });
 });
 
+describe('WorkflowEditor: a gate\'s default', () => {
+  it('offers ask, and saves it as default: ask', async () => {
+    const bare: Workflow = {
+      name: 'w',
+      steps: [{ id: 'verify', kind: 'approval', title: 't', instructions: 'i' }],
+    };
+    const { transport } = renderEditor(bare);
+    fireEvent.click(screen.getByTestId('step-collapse-verify'));
+    expect(screen.getByText(/ask: always wait for a human/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: /^Default without a human/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'ask' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    const req = await lastRequest(transport, 'updateWorkflow');
+    const wf = (req.params as { workflow: Workflow }).workflow;
+    expect((wf.steps[0] as { default?: string }).default).toBe('ask');
+  });
+});
+
 describe('WorkflowEditor: save', () => {
   it('Save sends updateWorkflow with the current draft; Cancel discards without saving', async () => {
     const { transport, onCancel } = renderEditor(NESTED_WORKFLOW);

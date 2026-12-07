@@ -23,7 +23,7 @@ import type {
   JobScrollback,
   JobSummary,
 } from '../shared/protocol.gen.ts';
-import type { LoopRef, ManualRequest, StepKind, StepMode, StepProgress } from '../shared/types.ts';
+import type { LoopRef, ManualRequest, StepKind, StepMode, StepProgress, UsageReport } from '../shared/types.ts';
 import { executionKey } from '../shared/execution-key.ts';
 import { addDegradation, type RunDegradation } from '../lib/run-degradations.ts';
 import {
@@ -31,7 +31,9 @@ import {
 } from '../shared/path-form.ts';
 import type { AppState as AppStateData, WindowsPty } from '../shared/protocol.gen.ts';
 import type { LogRow } from '../shared/log-rows.ts';
-import { mergeUsage, progressActionText, summarizeEvent } from '../shared/log-rows.ts';
+import {
+  mergeUsage, nextSpawn, progressActionText, reportUsage, summarizeEvent, withoutUsage, type SpawnUsage,
+} from '../shared/log-rows.ts';
 import { preselect, type PendingAttachment, type RunAgain } from '../lib/new-run-draft.ts';
 import { releaseThumbnail } from '../lib/draft-thumbnails.ts';
 import { randomId } from '../lib/random-id.ts';
@@ -121,7 +123,20 @@ export interface StepState {
    * Mirrors the manifest's own progress field, so a step card reads the same
    * whether the run is live (events) or being reviewed later (manifest).
    */
-  progress?: { turns?: number; costUsd?: number; premiumRequests?: number; lastAction?: string };
+  progress?: UsageReport & { lastAction?: string };
+  /**
+   * What earlier attempts of this row cost, in USD, that `progress` (the latest
+   * attempt's) no longer shows. Mirrors the manifest row's field (RunJournal's
+   * carry_cost); counted into every spend total, as a step's budget counts it.
+   */
+  earlierCostUsd?: number;
+  /**
+   * This execution's usage spawn by spawn, so an interactive step's harvest
+   * adds to its session while a spawn's own running totals replace each
+   * other. Set by the first usage report, moved on by step:spawn, cleared at
+   * step:start. Kept in lockstep with RunJournal.foldProgress.
+   */
+  spawnUsage?: SpawnUsage;
   /**
    * Which of the engine's two spawns this execution is on right now, from
    * step:spawn. Only interactive steps ever reach 'harvest' — the pass that
@@ -512,8 +527,19 @@ function findLatestExecutionKey(job: JobState, stepId: string): string | undefin
 function applyProgress(job: JobState, stepId: string, progress: StepProgress): JobState {
   if (progress.kind === 'usage') {
     const key = job.currentExecution[stepId];
-    const current = key === undefined ? undefined : job.steps[key]?.progress;
-    return patchCurrent(job, stepId, { progress: mergeUsage(current ?? {}, progress) });
+    const step = key === undefined ? undefined : job.steps[key];
+    const { spawns, total } = reportUsage(step?.spawnUsage, progress);
+    // A reused row (a stage retry, a resumed step) still holds the last
+    // execution's figures: this execution's first report starts them over.
+    const existing = step?.progress ?? {};
+    const restart = step?.spawnUsage === undefined;
+    const base = restart ? withoutUsage(existing) : existing;
+    const patch: Partial<StepState> = { progress: mergeUsage(base, total), spawnUsage: spawns };
+    // The replaced attempt's cost stays on record, as the journal's carry_cost keeps it.
+    if (restart && typeof existing.costUsd === 'number' && existing.costUsd > 0) {
+      patch.earlierCostUsd = (step?.earlierCostUsd ?? 0) + existing.costUsd;
+    }
+    return patchCurrent(job, stepId, patch);
   }
 
   const text = progress.kind === 'tool' ? progressActionText(progress) : progress.text;
@@ -666,12 +692,16 @@ export function reduceJobEvent(job: JobState, params: WhiphandEventParams): JobS
         artifact: undefined,
         verdict: undefined,
         phase: undefined,
+        spawnUsage: undefined,
         inferred: undefined,
       }, event.iteration, event.outerLoops, event.stage);
       break;
-    case 'step:spawn':
-      job = patchCurrent(job, event.stepId, { phase: event.phase });
+    case 'step:spawn': {
+      const key = job.currentExecution[event.stepId];
+      const spawnUsage = nextSpawn(key === undefined ? undefined : job.steps[key]?.spawnUsage);
+      job = patchCurrent(job, event.stepId, { phase: event.phase, ...(spawnUsage === undefined ? {} : { spawnUsage }) });
       break;
+    }
     case 'step:artifact':
       // The event path is workspace-relative; the manifest the run page merges
       // this over holds resolved paths, so resolve it the same way.
@@ -860,6 +890,8 @@ export interface RunDraft {
    */
   subdir?: string | undefined;
   maxIterationsRaw: string;
+  /** The `--max-cost` field as typed; absent or blank means the workflow's own `budget:`. */
+  maxCostRaw?: string;
   attachments: PendingAttachment[];
   /**
    * The inputs the form filled in by itself (a workflow's remembered values and

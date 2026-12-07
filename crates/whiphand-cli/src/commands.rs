@@ -35,7 +35,7 @@ use whiphand_core::schema::{
 use whiphand_core::storage::Storage;
 use whiphand_core::storage::{data_dir, resolve_layout};
 use whiphand_core::store::runs::{get_run, rename_run, runs_dir};
-use whiphand_core::types::{OnFindings, Scope, Workflow};
+use whiphand_core::types::{OnFindings, RunBudget, Scope, Workflow};
 use whiphand_core::work_dir::{list_work_dirs, run_repo_dir, validate_subdir};
 use whiphand_core::workspace::{parse_input_pairs, resolve_workflow_path};
 use whiphand_core::yaml_emit::stringify_yaml;
@@ -75,7 +75,7 @@ impl From<WorkflowError> for Thrown {
 
 pub type CmdResult = Result<i32, Thrown>;
 
-fn workspace_config(workdir: &str) -> Result<WorkspaceConfig, Thrown> {
+pub(crate) fn workspace_config(workdir: &str) -> Result<WorkspaceConfig, Thrown> {
     Ok(load_workspace_config(
         Path::new(workdir),
         &host_config_home(),
@@ -664,6 +664,11 @@ pub struct RunArgs {
     pub name: Option<String>,
     pub max_iterations: Option<u64>,
     pub extra_iterations: Option<u64>,
+    /// `--max-cost`: the run budget in USD, replacing the workflow's `budget:`.
+    pub max_cost: Option<f64>,
+    /// `--extra-budget`: on resume, USD added to the run budget and to a step that
+    /// stopped at its own `max_budget_usd` (`ResumePlan::grant_extra_budget`).
+    pub extra_budget: Option<f64>,
     pub worktree: bool,
     pub no_worktree: bool,
     pub in_worktree: Option<String>,
@@ -684,6 +689,11 @@ fn usage_problem(a: &RunArgs) -> Option<&'static str> {
         return Some(
             "--extra-iterations only means something with --resume; a fresh run sets its budget with \
              --max-iterations",
+        );
+    }
+    if a.extra_budget.is_some() && a.resume.is_none() {
+        return Some(
+            "--extra-budget only means something with --resume; a fresh run sets its budget with --max-cost",
         );
     }
     if (a.worktree || a.no_worktree) && a.resume.is_some() {
@@ -728,6 +738,11 @@ fn usage_problem(a: &RunArgs) -> Option<&'static str> {
             return Some(
                 "--max-iterations sets an absolute budget and --extra-iterations raises the recorded one; \
                  pass one or the other",
+            );
+        }
+        if a.max_cost.is_some() {
+            return Some(
+                "--resume keeps the budget the run started with; raise it with --extra-budget instead of --max-cost",
             );
         }
     } else if a.workflow.is_none() {
@@ -782,7 +797,7 @@ pub async fn run(a: RunArgs) -> CmdResult {
         err_line(&format!("  ⚠ {w}"));
     }
     let workdir = opened.root.clone();
-    let prompter = Prompter::terminal(a.yes, a.json);
+    let prompter = Prompter::terminal(a.yes, a.json, &workdir);
 
     if let Some(problem) = usage_problem(&a) {
         err_line(problem);
@@ -820,6 +835,9 @@ pub async fn run(a: RunArgs) -> CmdResult {
                 return Ok(1);
             }
         };
+        if let Some(usd) = a.extra_budget {
+            p.grant_extra_budget(usd);
+        }
         for w in &p.warnings {
             err_line(&format!("  ⚠ {w}"));
         }
@@ -830,7 +848,7 @@ pub async fn run(a: RunArgs) -> CmdResult {
     }
 
     let mut workflow_source = None;
-    let workflow: Workflow = match &plan {
+    let mut workflow: Workflow = match &plan {
         Some(p) => p.workflow.clone(),
         None => {
             let reference = a.workflow.as_deref().unwrap_or_default();
@@ -849,6 +867,11 @@ pub async fn run(a: RunArgs) -> CmdResult {
             parse_workflow(&text)?
         }
     };
+    // `--max-cost` replaces the workflow's budget for this run; the run's snapshot and
+    // manifest (`budgetUsd`) record the value it ran with.
+    if let Some(usd) = a.max_cost {
+        workflow.budget = Some(RunBudget { usd });
+    }
     for w in validate_workflow_warnings(&workflow) {
         err_line(&format!("  ⚠ {w}"));
     }

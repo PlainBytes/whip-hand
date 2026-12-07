@@ -761,6 +761,92 @@ describe('applyWhiphandEvent: headless step progress', () => {
     expect(job.activityTail).toEqual([]);
   });
 
+  it('folds claude token counts and per-model usage beside the cost', () => {
+    const { applyWhiphandEvent } = useAppStore.getState();
+    applyWhiphandEvent(start('impl'));
+    applyWhiphandEvent(progress('impl', { kind: 'tool', tool: 'Read', target: 'a.ts' }));
+    const modelUsage = { 'claude-haiku-4-5': { inputTokens: 2, outputTokens: 4, costUsd: 0.01 } };
+    applyWhiphandEvent(progress('impl', {
+      kind: 'usage', turns: 1, costUsd: 0.01, inputTokens: 2, cacheReadTokens: 90, cacheWriteTokens: 8, outputTokens: 4, modelUsage,
+    }));
+
+    const job = useAppStore.getState().jobs['j1'];
+    expect(job.steps['impl'].progress).toEqual({
+      lastAction: 'Read a.ts', turns: 1, costUsd: 0.01, inputTokens: 2, cacheReadTokens: 90, cacheWriteTokens: 8, outputTokens: 4, modelUsage,
+    });
+  });
+
+  it("adds a harvest's usage to its session's, while one spawn's reports replace each other", () => {
+    const { applyWhiphandEvent } = useAppStore.getState();
+    applyWhiphandEvent(start('impl'));
+    applyWhiphandEvent(spawn('impl', 'main'));
+    applyWhiphandEvent(progress('impl', {
+      kind: 'usage', inputTokens: 10, outputTokens: 20, modelUsage: { a: { inputTokens: 10, outputTokens: 20 } },
+    }));
+    applyWhiphandEvent(spawn('impl', 'harvest'));
+    applyWhiphandEvent(progress('impl', { kind: 'usage', turns: 1, costUsd: 0.5, outputTokens: 1 }));
+    applyWhiphandEvent(progress('impl', {
+      kind: 'usage', turns: 2, costUsd: 0.75, inputTokens: 1, outputTokens: 2,
+      modelUsage: { a: { outputTokens: 2, costUsd: 0.75 }, b: { inputTokens: 1 } },
+    }));
+
+    // The same figures RunJournal.foldProgress writes for these events.
+    const job = useAppStore.getState().jobs['j1'];
+    expect(job.steps['impl'].progress).toEqual({
+      turns: 2, costUsd: 0.75, inputTokens: 11, outputTokens: 22,
+      modelUsage: { a: { inputTokens: 10, outputTokens: 22, costUsd: 0.75 }, b: { inputTokens: 1 } },
+    });
+  });
+
+  it("starts a new execution's usage over rather than adding the last one's", () => {
+    const { applyWhiphandEvent } = useAppStore.getState();
+    for (const turns of [1, 2]) {
+      applyWhiphandEvent(start('impl'));
+      applyWhiphandEvent(spawn('impl', 'main'));
+      applyWhiphandEvent(progress('impl', { kind: 'usage', turns, outputTokens: 5 }));
+    }
+
+    const job = useAppStore.getState().jobs['j1'];
+    expect(job.steps['impl'].progress).toEqual({ turns: 2, outputTokens: 5 });
+  });
+
+  it("keeps a replaced attempt's cost in earlierCostUsd, as the journal does", () => {
+    const { applyWhiphandEvent } = useAppStore.getState();
+    for (const costUsd of [0.5, 0.25]) {
+      applyWhiphandEvent(start('impl'));
+      applyWhiphandEvent(spawn('impl', 'main'));
+      applyWhiphandEvent(progress('impl', { kind: 'usage', turns: 1, costUsd }));
+    }
+    // A report without cost restarts the row too; nothing more to carry then.
+    applyWhiphandEvent(start('impl'));
+    applyWhiphandEvent(spawn('impl', 'main'));
+    applyWhiphandEvent(progress('impl', { kind: 'usage', turns: 1 }));
+
+    const row = useAppStore.getState().jobs['j1'].steps['impl'];
+    expect(row.progress).toEqual({ turns: 1 });
+    expect(row.earlierCostUsd).toBe(0.75);
+  });
+
+  it("keeps none of the last attempt's figures when a retry's session alone reports", () => {
+    const { applyWhiphandEvent } = useAppStore.getState();
+    applyWhiphandEvent(start('impl'));
+    applyWhiphandEvent(spawn('impl', 'main'));
+    applyWhiphandEvent(progress('impl', { kind: 'usage', inputTokens: 10, outputTokens: 20, modelUsage: { a: { outputTokens: 20 } } }));
+    applyWhiphandEvent(spawn('impl', 'harvest'));
+    applyWhiphandEvent(progress('impl', { kind: 'usage', turns: 1, costUsd: 0.5, outputTokens: 1 }));
+    // The same row again (a stage retry); its session exits non-zero, so no harvest.
+    applyWhiphandEvent(start('impl'));
+    applyWhiphandEvent(spawn('impl', 'main'));
+    applyWhiphandEvent(progress('impl', { kind: 'tool', tool: 'Edit' }));
+    applyWhiphandEvent(progress('impl', { kind: 'usage', cacheReadTokens: 7, modelUsage: { b: { cacheReadTokens: 7 } } }));
+
+    // The same figures RunJournal.foldProgress writes for these events.
+    const job = useAppStore.getState().jobs['j1'];
+    expect(job.steps['impl'].progress).toEqual({
+      lastAction: 'Edit', cacheReadTokens: 7, modelUsage: { b: { cacheReadTokens: 7 } },
+    });
+  });
+
   it('caps the activity feed the way the log tail is capped', () => {
     const { applyWhiphandEvent } = useAppStore.getState();
     applyWhiphandEvent(start('impl'));

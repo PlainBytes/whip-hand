@@ -358,6 +358,7 @@ fn resume(run: RunRef, fresh_session: Option<bool>, extra_iterations: Option<u32
             run_id: run.run_id.clone(),
             fresh_session,
             extra_iterations,
+            extra_budget: None,
         },
         Then::Resumed(run.run_id),
     ))

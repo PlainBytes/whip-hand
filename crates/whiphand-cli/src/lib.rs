@@ -1,12 +1,14 @@
 //! The `whiphand` CLI (docs/migration.md, Phase 2): a clap surface matching
 //! the commander one it replaces, over whiphand-core's engine.
 
+pub mod check_stage;
 pub mod cli;
 pub mod commands;
 pub mod desktop;
 pub mod io;
 pub mod prompt;
 pub mod render;
+pub mod report;
 pub mod tty;
 
 use std::ffi::OsString;
@@ -58,6 +60,8 @@ async fn dispatch(matches: ArgMatches) -> CmdResult {
                 name: string(m, "name"),
                 max_iterations: m.get_one::<u64>("max-iterations").copied(),
                 extra_iterations: m.get_one::<u64>("extra-iterations").copied(),
+                max_cost: m.get_one::<f64>("max-cost").copied(),
+                extra_budget: m.get_one::<f64>("extra-budget").copied(),
                 worktree: flag(m, "worktree"),
                 no_worktree: flag(m, "no-worktree"),
                 in_worktree: string(m, "in-worktree"),
@@ -114,6 +118,24 @@ async fn dispatch(matches: ArgMatches) -> CmdResult {
                     &dir(m),
                 ),
             }
+        }
+        "report" => report::report(report::ReportArgs {
+            since: string(m, "since"),
+            workflow: string(m, "workflow"),
+            csv: flag(m, "csv"),
+            dir: dir(m),
+        }),
+        "check-stage" => {
+            check_stage::check_stage(check_stage::CheckStageArgs {
+                collect: flag(m, "collect"),
+                stage: string(m, "stage"),
+                report: string(m, "report"),
+                run_dir: string(m, "run-dir"),
+                dir: dir(m),
+                require_stage: flag(m, "require-stage"),
+                approved_by: string(m, "approved-by"),
+            })
+            .await
         }
         other => unreachable!("clap accepted unknown command {other}"),
     }

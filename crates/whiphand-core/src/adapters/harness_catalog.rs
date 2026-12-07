@@ -627,6 +627,11 @@ async fn run_copilot(ctx: &Ctx, args: &[&str]) -> Result<String, String> {
 }
 
 /// Copilot's own config files, for a copilot too old to print JSON.
+/// The note of a copilot listing read from its config files because `mcp list --json`
+/// gave nothing: `Live`, but without builtin or plugin servers.
+pub const COPILOT_FILES_NOTE: &str =
+    "read config files (no JSON listing from copilot); built-in servers not listed";
+
 fn copilot_mcp_from_files(ctx: &Ctx) -> McpList {
     let mut src = Sources::default();
     let mut servers = Vec::new();
@@ -651,9 +656,7 @@ fn copilot_mcp_from_files(ctx: &Ctx) -> McpList {
     }
     let (source, servers, note) = src.finish(servers);
     let note = match (source, note) {
-        (CatalogSource::Live, _) => Some(
-            "read config files (no JSON listing from copilot); built-in servers not listed".into(),
-        ),
+        (CatalogSource::Live, _) => Some(COPILOT_FILES_NOTE.into()),
         (_, n) => n,
     };
     McpList {

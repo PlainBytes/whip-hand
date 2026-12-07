@@ -4,8 +4,9 @@ import {
 } from '../../lib/run-tree.ts';
 import { stageLabel } from '../../shared/format.ts';
 import { stageRollup } from '../../lib/stage-rollup.ts';
+import { leafUsage, spendLine } from '../../lib/spend.ts';
 import {
-  loopProgress, metaLine, spendSummary, stagesProgress, stepDuration,
+  loopProgress, metaLine, stagesProgress, stepDuration,
 } from './step-facts.ts';
 import { defaultExpandedStage, StageRow } from './StageRow.tsx';
 import { IterationHistory, StepDetails, StepPill } from './StepPill.tsx';
@@ -14,6 +15,8 @@ import type { NodeProps } from './types.ts';
 import { Tag } from '../Tag.tsx';
 
 function LeafView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: NodeProps & { node: LeafNode }) {
+  // Every iteration folded into this pill, so the pills add up to their stage and the run.
+  const usage = leafUsage(node);
   return (
     <StepPill
       id={node.id}
@@ -22,14 +25,14 @@ function LeafView({ node, focusKey, awaitingKey, awaiting, clock, nodeRef }: Nod
       step={node.latest}
       meta={metaLine(node.latest)}
       duration={stepDuration(node.latest, clock)}
-      spend={node.latest.progress ? spendSummary(node.latest.progress) : null}
+      spend={spendLine(usage)}
       runCount={node.executions.length > 1 ? node.executions.length : undefined}
       isFocus={node.key === focusKey}
       awaiting={node.key === awaitingKey ? awaiting : undefined}
       nodeRef={nodeRef}
       extraKeys={node.executions.length > 1 ? node.executions.map(execution => execution.key) : undefined}
     >
-      <StepDetails step={node.latest} />
+      <StepDetails step={node.latest} usage={usage} />
       {node.executions.length > 1 && <IterationHistory node={node} clock={clock} />}
     </StepPill>
   );

@@ -7,7 +7,7 @@
 //! summary reads them field by field the way the TS `switch` does.
 
 use crate::degradations::degradation_line;
-use crate::format::{format_bytes, stage_label};
+use crate::format::{format_bytes, format_tokens, format_usd, stage_label};
 use crate::jsval::{JsObject, JsValue, ObjExt};
 
 /// One line's budget, after which it is truncated with a marker.
@@ -122,7 +122,32 @@ pub fn progress_action_text(progress: &JsObject) -> String {
     }
 }
 
-const USAGE_KEYS: [&str; 3] = ["turns", "costUsd", "premiumRequests"];
+/// The token counters a claude `usage` report carries, all four optional.
+pub const TOKEN_KEYS: [&str; 4] = [
+    "inputTokens",
+    "cacheReadTokens",
+    "cacheWriteTokens",
+    "outputTokens",
+];
+
+const USAGE_KEYS: [&str; 8] = [
+    "turns",
+    "costUsd",
+    "premiumRequests",
+    TOKEN_KEYS[0],
+    TOKEN_KEYS[1],
+    TOKEN_KEYS[2],
+    TOKEN_KEYS[3],
+    "modelUsage",
+];
+
+/// Every token the report counts, cached or not; None when it counts none.
+pub fn total_tokens(usage: &JsObject) -> Option<f64> {
+    TOKEN_KEYS
+        .iter()
+        .filter_map(|k| usage.prop(k).as_f64())
+        .reduce(|a, b| a + b)
+}
 
 /// `{ ...base }` with every counter `usage` reported laid over it: a report
 /// is a running total, so a present field replaces and an absent one leaves
@@ -138,6 +163,109 @@ pub fn merge_usage(base: &JsObject, usage: &JsObject) -> JsObject {
     next
 }
 
+/// `base` without any usage counter: what a step's summary keeps of an
+/// earlier execution of the same row once a new one reports (its last
+/// action), so two attempts' figures never mix.
+pub fn without_usage(base: &JsObject) -> JsObject {
+    let mut next = base.clone();
+    for key in USAGE_KEYS {
+        next.remove(key);
+    }
+    next
+}
+
+/// The fields of one `modelUsage` entry, in the order they are written.
+const MODEL_USAGE_KEYS: [&str; 5] = [
+    TOKEN_KEYS[0],
+    TOKEN_KEYS[1],
+    TOKEN_KEYS[2],
+    TOKEN_KEYS[3],
+    "costUsd",
+];
+
+/// `a + b` for one counter: absent on both sides is absent, absent on one is
+/// the other, and a value that is not a number gives way to `b`.
+fn sum_counter(a: &JsValue, b: &JsValue) -> JsValue {
+    match (a, b) {
+        (JsValue::Undefined, _) => b.clone(),
+        (_, JsValue::Undefined) => a.clone(),
+        (JsValue::Num(x), JsValue::Num(y)) => JsValue::Num(x + y),
+        _ => b.clone(),
+    }
+}
+
+fn sum_fields(a: &JsObject, b: &JsObject, keys: &[&str]) -> JsObject {
+    let mut out = JsObject::new();
+    for key in keys {
+        let v = sum_counter(a.prop(key), b.prop(key));
+        if !v.is_undefined() {
+            out.set(key, v);
+        }
+    }
+    out
+}
+
+/// Two spawns' usage added up: every counter, and `modelUsage` per model and
+/// per field. Only the usage counters are kept.
+pub fn sum_usage(a: &JsObject, b: &JsObject) -> JsObject {
+    let mut out = sum_fields(a, b, &USAGE_KEYS[..USAGE_KEYS.len() - 1]);
+    let (am, bm) = (a.prop("modelUsage"), b.prop("modelUsage"));
+    if let (Some(am), Some(bm)) = (am.as_obj(), bm.as_obj()) {
+        let mut models = JsObject::new();
+        for model in am.keys().chain(bm.keys().filter(|m| !am.contains_key(m))) {
+            let one = |m: &JsObject| m.prop(model).as_obj().cloned().unwrap_or_default();
+            models.set(model, sum_fields(&one(am), &one(bm), &MODEL_USAGE_KEYS));
+        }
+        out.set("modelUsage", models);
+    } else {
+        let v = sum_counter(am, bm);
+        if !v.is_undefined() {
+            out.set("modelUsage", v);
+        }
+    }
+    out
+}
+
+/// One step execution's usage across its spawns (an interactive step's
+/// session, then its harvest). A runner's reports are each its spawn's
+/// running total, so a later report from the same spawn replaces the one
+/// before it; a new spawn's reports add to everything earlier spawns of the
+/// same execution spent. A new execution of the step (a retry, a resume, the
+/// next loop iteration) starts a new `SpawnUsage`.
+#[derive(Clone, Debug, Default)]
+pub struct SpawnUsage {
+    /// What the execution's finished spawns spent, added up.
+    earlier: JsObject,
+    /// The running total of the spawn in progress.
+    this: JsObject,
+}
+
+impl SpawnUsage {
+    /// Nothing reported yet in this execution: its first report replaces
+    /// whatever an earlier execution of the same row left.
+    pub fn is_empty(&self) -> bool {
+        self.earlier.is_empty() && self.this.is_empty()
+    }
+
+    /// A new spawn begins: the one before it is done counting.
+    pub fn next_spawn(&mut self) {
+        if !self.this.is_empty() {
+            self.earlier = sum_usage(&self.earlier, &self.this);
+            self.this = JsObject::new();
+        }
+    }
+
+    /// Folds one report of the spawn in progress and returns the execution's
+    /// total so far, to lay over the step's summary with `merge_usage`.
+    pub fn report(&mut self, usage: &JsObject) -> JsObject {
+        self.this = merge_usage(&self.this, usage);
+        if self.earlier.is_empty() {
+            return self.this.clone();
+        }
+        sum_usage(&self.earlier, &self.this)
+    }
+}
+
 /// The present counters as labelled parts, turns first.
 pub fn usage_parts(usage: &JsObject, format_cost: impl Fn(&JsValue) -> String) -> Vec<String> {
     let mut parts = Vec::new();
@@ -149,11 +277,52 @@ pub fn usage_parts(usage: &JsObject, format_cost: impl Fn(&JsValue) -> String) -
     if !cost.is_undefined() {
         parts.push(format_cost(cost));
     }
+    if let Some(tokens) = total_tokens(usage) {
+        parts.push(format!("{} tokens", format_tokens(tokens)));
+    }
     let premium = usage.prop("premiumRequests");
     if !premium.is_undefined() {
         parts.push(format!("{} premium requests", s(premium)));
     }
     parts
+}
+
+/// The labels of [`TOKEN_KEYS`] in a breakdown, in the same order.
+const TOKEN_LABELS: [&str; 4] = ["input", "cache read", "cache write", "output"];
+
+/// What an `N tokens` figure is made of, one line each: the four counts
+/// (those reported), then each model's cost and tokens. Empty when the
+/// usage counts no tokens and names no model, so a surface shows no
+/// breakdown at all rather than an empty one.
+pub fn usage_breakdown(usage: &JsObject) -> Vec<String> {
+    let mut lines = Vec::new();
+    let counts: Vec<String> = TOKEN_KEYS
+        .iter()
+        .zip(TOKEN_LABELS)
+        .filter_map(|(key, label)| {
+            let n = usage.prop(key).as_f64()?;
+            Some(format!("{label} {}", format_tokens(n)))
+        })
+        .collect();
+    if !counts.is_empty() {
+        lines.push(counts.join(" · "));
+    }
+    if let Some(models) = usage.prop("modelUsage").as_obj() {
+        for (model, one) in models.iter() {
+            let Some(one) = one.as_obj() else { continue };
+            let mut parts = vec![model.to_string()];
+            if let Some(cost) = one.prop("costUsd").as_f64() {
+                parts.push(format_usd(cost));
+            }
+            if let Some(tokens) = total_tokens(one) {
+                parts.push(format!("{} tokens", format_tokens(tokens)));
+            }
+            if parts.len() > 1 {
+                lines.push(parts.join(" · "));
+            }
+        }
+    }
+    lines
 }
 
 fn redacted_env_suffix(env: &JsValue) -> String {
@@ -375,7 +544,19 @@ pub fn summarize_event(event: &JsObject) -> Option<LogRow> {
             step,
             format!("waiting on a human: {}", s(p("request").get("title"))),
         ),
-        "step:manual-resolved" => row(ty, step, format!("human answered: {}", s(p("choice")))),
+        "step:manual-resolved" => {
+            let error = p("error");
+            let text = if error.is_undefined() {
+                format!("human answered: {}", s(p("choice")))
+            } else {
+                format!(
+                    "human answered: {}, not recorded: {}",
+                    s(p("choice")),
+                    s(error)
+                )
+            };
+            row(ty, step, text)
+        }
         "loop:start" => row(
             ty,
             None,
@@ -619,6 +800,51 @@ mod tests {
             r.text,
             "spawn claude (headless), 2 arg(s), prompt 2 KB, env: {TOKEN=<redacted>} [main]"
         );
+    }
+
+    #[test]
+    fn usage_folds_and_shows_tokens_only_when_reported() {
+        let base = obj! { "turns" => 2u32, "costUsd" => 0.5, "lastAction" => "Read a" };
+        let report = obj! {
+            "kind" => "usage", "turns" => 3u32, "inputTokens" => 2u32, "cacheReadTokens" => 9444u32,
+            "cacheWriteTokens" => 21154u32, "outputTokens" => 4u32,
+            "modelUsage" => obj! { "m" => obj! { "inputTokens" => 2u32 } },
+        };
+        let merged = merge_usage(&base, &report);
+        assert_eq!(
+            crate::jsval::stringify_compact(&merged.clone().into()),
+            r#"{"turns":3,"costUsd":0.5,"lastAction":"Read a","inputTokens":2,"cacheReadTokens":9444,"cacheWriteTokens":21154,"outputTokens":4,"modelUsage":{"m":{"inputTokens":2}}}"#
+        );
+        let parts = |u: &JsObject| usage_parts(u, |usd| format!("${}", s(usd))).join(", ");
+        assert_eq!(parts(&merged), "3 turns, $0.5, 30.6k tokens");
+        // A report without tokens renders exactly as it always has.
+        assert_eq!(parts(&base), "2 turns, $0.5");
+        let ev = obj! { "type" => "step:progress", "stepId" => "a", "progress" => report };
+        assert_eq!(summarize_event(&ev).unwrap().text, "3 turns, 30.6k tokens");
+    }
+
+    #[test]
+    fn a_breakdown_lists_the_counts_reported_then_each_model() {
+        let usage = obj! {
+            "costUsd" => 0.42, "inputTokens" => 12u32, "cacheReadTokens" => 30_604u32,
+            "outputTokens" => 1_234u32,
+            "modelUsage" => obj! {
+                "claude-opus-4-5" => obj! { "inputTokens" => 10u32, "outputTokens" => 1_200u32, "costUsd" => 0.4 },
+                "claude-haiku-4-5" => obj! { "cacheReadTokens" => 30_604u32 },
+                "empty" => obj! {},
+            },
+        };
+        assert_eq!(
+            usage_breakdown(&usage),
+            [
+                "input 12 · cache read 30.6k · output 1.2k",
+                "claude-opus-4-5 · $0.40 · 1.2k tokens",
+                "claude-haiku-4-5 · 30.6k tokens",
+            ]
+        );
+        // Copilot's counters, or an older run's, have nothing to break down.
+        let copilot = obj! { "turns" => 3u32, "premiumRequests" => 1u32 };
+        assert!(usage_breakdown(&copilot).is_empty());
     }
 
     #[test]

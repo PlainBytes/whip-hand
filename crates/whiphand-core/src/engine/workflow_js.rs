@@ -6,8 +6,9 @@
 
 use crate::jsval::{JsObject, JsValue, ObjExt};
 use crate::types::{
-    AgentStep, Capture, CommandStep, ManualDefault, ManualStep, McpServerDef, McpSettings,
-    OnFindings, PluginSettings, Restriction, Step, Workflow, WorktreeSetting,
+    AgentStep, Capture, CommandStep, ContextDiff, ContextSetting, ManualDefault, ManualStep,
+    McpServerDef, McpSettings, OnFindings, PluginSettings, Restriction, Step, Workflow,
+    WorktreeSetting,
 };
 
 fn strings(v: &[String]) -> JsValue {
@@ -53,6 +54,7 @@ fn agent(s: &AgentStep) -> JsObject {
     o.set("kind", "agent");
     o.set("runner", s.runner.as_str());
     opt(&mut o, "model", s.model.clone());
+    opt(&mut o, "fallback_model", s.fallback_model.clone());
     o.set("mode", s.mode.as_str());
     o.set("writes", s.writes);
     o.set("prompt", s.prompt.as_str());
@@ -63,13 +65,54 @@ fn agent(s: &AgentStep) -> JsObject {
     opt(&mut o, "allow_commits", s.allow_commits);
     opt(&mut o, "effort", s.effort.map(|e| e.as_str()));
     opt(&mut o, "harvest_timeout_ms", s.harvest_timeout_ms);
+    opt(&mut o, "timeout_ms", s.timeout_ms);
+    opt(&mut o, "max_budget_usd", s.max_budget_usd);
     if let Some(m) = &s.mcp {
         o.set("mcp", mcp_to_js(m));
     }
     if let Some(p) = &s.plugins {
         o.set("plugins", plugins_to_js(p));
     }
+    if let Some(c) = &s.context {
+        o.set("context", context_to_js(c));
+    }
+    if let Some(t) = &s.tools {
+        o.set(
+            "tools",
+            JsValue::Arr(t.iter().map(|t| JsValue::from(t.as_str())).collect()),
+        );
+    }
     o
+}
+
+/// `context:` as written: `none`, or the mapping with only the keys it had.
+fn context_to_js(c: &ContextSetting) -> JsValue {
+    let ContextSetting::Pack {
+        inputs,
+        diff,
+        tests,
+    } = c
+    else {
+        return JsValue::from("none");
+    };
+    let mut o = JsObject::new();
+    opt(&mut o, "inputs", inputs.map(|i| i.as_str()));
+    if let Some(d) = diff {
+        o.set(
+            "diff",
+            match d {
+                ContextDiff::Off => JsValue::from(false),
+                ContextDiff::On { max_kb: None } => JsValue::from(true),
+                ContextDiff::On { max_kb: Some(kb) } => {
+                    let mut m = JsObject::new();
+                    m.set("max_kb", *kb);
+                    JsValue::Obj(m)
+                }
+            },
+        );
+    }
+    opt(&mut o, "tests", tests.map(|t| t.as_str()));
+    JsValue::Obj(o)
 }
 
 fn string_map(m: &crate::js::Record<String>) -> JsValue {
@@ -173,8 +216,12 @@ fn manual(s: &ManualStep, kind: &str) -> JsObject {
         s.default.map(|d| match d {
             ManualDefault::Continue => "continue",
             ManualDefault::Abort => "abort",
+            ManualDefault::Ask => "ask",
         }),
     );
+    if let Some(p) = &s.attest {
+        o.set("attest", strings(p));
+    }
     opt(&mut o, "output", s.output.clone());
     o
 }
@@ -259,6 +306,14 @@ pub fn workflow_to_js(w: &Workflow) -> JsValue {
     }
     if let Some(p) = &w.plugins {
         o.set("plugins", plugins_to_js(p));
+    }
+    if let Some(c) = &w.context {
+        o.set("context", context_to_js(c));
+    }
+    if let Some(b) = &w.budget {
+        let mut budget = JsObject::new();
+        budget.set("usd", b.usd);
+        o.set("budget", budget);
     }
     o.set(
         "steps",

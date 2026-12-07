@@ -83,6 +83,30 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
+ * `$0.42`: a dollar cost to the cent, as every summary of spend shows it
+ * (`run.log` keeps the runner's own figure, unrounded). Core's `format_usd`.
+ */
+export function formatUsd(usd: number): string {
+  return `$${usd.toFixed(2)}`;
+}
+
+/**
+ * `950`, `12.3k`, `1.2M`: a token count at the precision a glance needs. One
+ * decimal under 100 of a unit, dropped when it is `.0`; whole units from 100
+ * up. A count that would round to `1000k` is shown as `1M` instead. Core's
+ * `format_tokens`, so the pills, the TUI and the CLI spell it alike.
+ */
+export function formatTokens(n: number): string {
+  const scaled = (v: number, unit: string): string => {
+    const text = v < 100 ? v.toFixed(1) : String(Math.round(v));
+    return `${text.endsWith('.0') ? text.slice(0, -2) : text}${unit}`;
+  };
+  if (n < 1000) return String(n);
+  if (n < 999_500) return scaled(n / 1000, 'k');
+  return scaled(n / 1_000_000, 'M');
+}
+
+/**
  * `stage 2 of 7 · Add API routes` — the one spelling for a `stages` step's
  * current position, shared by run.log's `stages:item` line, the CLI and the
  * desktop's stepper.

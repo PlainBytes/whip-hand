@@ -32,6 +32,22 @@ pub fn stage_title_of(text: &str, fallback: &str) -> String {
         .map_or_else(|| fallback.to_string(), |c| c[1].to_string())
 }
 
+/// A stage's id: its file's basename minus the last extension
+/// (`03a-api.md` → `03a-api`).
+pub fn stage_id_of(file: &str) -> String {
+    match file.rfind('.') {
+        Some(i) if i > 0 || file.len() > 1 => {
+            // `/\.[^.]+$/`: the last extension, when it has at least one char.
+            if i + 1 < file.len() {
+                file[..i].to_string()
+            } else {
+                file.to_string()
+            }
+        }
+        _ => file.to_string(),
+    }
+}
+
 /// The stage files `pattern` matches under `workdir`, ordered by path
 /// compared with plain `<`, each with its index, total, id and title.
 pub fn discover_stages(workdir: &str, pattern: &str) -> Result<Vec<Stage>, String> {
@@ -48,17 +64,7 @@ pub fn discover_stages(workdir: &str, pattern: &str) -> Result<Vec<Stage>, Strin
             node_path::resolve(&node_path::join(&[workdir, rel_path]))
         };
         let file = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
-        let id = match file.rfind('.') {
-            Some(i) if i > 0 || file.len() > 1 => {
-                // `/\.[^.]+$/`: the last extension, when it has at least one char.
-                if i + 1 < file.len() {
-                    file[..i].to_string()
-                } else {
-                    file.clone()
-                }
-            }
-            _ => file.clone(),
-        };
+        let id = stage_id_of(&file);
         if id.contains(['@', '#', '/', '\\']) {
             return Err(format!(
                 "stage file '{file}': a stage name cannot contain '@', '#', '/' or '\\'"

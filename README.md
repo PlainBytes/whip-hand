@@ -73,6 +73,8 @@ whiphand run examples/cycle.yaml --dry-run --input feature=demo              # p
 whiphand run examples/feature.yaml --input feature="oauth support"           # the real thing
 whiphand run examples/cycle.yaml --input feature=x --max-iterations 5 --yes  # override the loop budget; don't ask
 whiphand run --resume 20260907-141233-a3f1 --extra-iterations 2              # continue a stopped run; grant 2 more iterations to any exhausted loop
+whiphand run examples/cycle.yaml --input feature=x --max-cost 5              # stop before an agent spawn once the run has recorded $5
+whiphand run --resume 20260907-141233-a3f1 --extra-budget 2                  # continue a run a budget stopped, with $2 more
 whiphand run iterate --input feature="oauth support" --name "OAuth support"  # label the run
 whiphand run iterate --input feature="fix login" --attach ./bug.png --attach ./server.log  # hand files to the plan step
 whiphand rename-run 20260907-141233-a3f1 "Something better"                  # relabel it later ('' clears)
@@ -81,6 +83,10 @@ whiphand run develop --input feature=x --no-worktree                         # r
 whiphand run develop --input feature=y --in-worktree 20260907-141233-a3f1   # run again in that run's worktree, on its branch (refused while another run is using it)
 whiphand run develop -C ~/src --input feature=x --subdir api                 # in a folder of repositories: work in ~/src/api, runs stay with the ~/src workspace
 whiphand worktree remove 20260907-141233-a3f1                                # remove a run's worktree (--force discards uncommitted changes); the branch stays
+whiphand check-stage --collect --run-dir <run dir>                           # (a workflow's command step) every stage's ## Verify into verify.md and verify.lock
+whiphand check-stage <stage file> --report <execute report> --approved-by approve-verify  # (a workflow's command step) diff, scope, ## Changed, the approved lock, frozen Verify commands; VERDICT line
+whiphand report --since 7d                                                   # what each workflow's steps cost over the last week, from the runs' run.json
+whiphand report --workflow factory --csv > cost.csv                          # one CSV row per step, for a spreadsheet
 whiphand                                                                     # the terminal UI, on the current folder
 whiphand tui -C ~/src/shop                                                   # the terminal UI on another workspace
 whiphand desktop                                                             # start the desktop app
@@ -125,16 +131,38 @@ path-length problems that deep repository paths can cause. `~/.whiphand` is repl
 **Terminal UI.** `whiphand` on its own (or `whiphand tui`) drives runs from a terminal, tmux or an
 SSH session, beside the desktop app. See [Terminal UI](#terminal-ui).
 
-`whiphand init` ships four starter workflows: `iterate`, `develop`, `research` and
-`author-workflow`. The two that build something end the same way: a
+`whiphand init` ships five starter workflows: `iterate`, `develop`, `factory`, `research` and
+`author-workflow`. The three that build something end the same way: a
 human gate that can send the work back with comments for another cycle, not just ship it or kill
 it. `iterate` works on the branch you are on, in your own checkout: it plans once, interactively,
 then implements and reviews in a cycle until the sign-off approves it, and commits the signed-off
-work with a message it writes from the diff. It never switches or creates a branch, so run it again
+work with a message it writes from the diff. Before any AI review, a `checks` command runs your
+test command, an optional lint command and `whiphand check-stage` (the diff is not empty, the
+executor's report lists exactly the changed files), and sends any failure straight back to the
+executor. Headless steps load no plugins or MCP servers and get only the tools and effort their
+role needs, with their inputs, the diff and the checks log already in the prompt; the
+interactive plan keeps your usual setup. It never switches or creates a branch, so run it again
 for the next small step on the same branch. Anything already uncommitted when it starts ends up in
 its commit; a first step records it, so the review does not count it against the run. `develop` is for a larger feature: on `feature/<run slug>` in its own git worktree,
 brought up to your trunk's remote state, it cuts the plan into stages and builds, reviews, accepts
 and commits them one at a time, then pushes the branch (leave the push command blank to skip that).
+Before any stage is built you approve, at a gate `--yes` never answers, the `## Verify` commands
+the planner wrote for every stage; each stage's `checks` then runs exactly those, plus your test
+and lint commands and `whiphand check-stage`, which also fails a change outside the stage's
+`## Files` that the executor does not explain. Its headless steps get the same lean defaults as
+`iterate`'s, and each stage's commit message is the stage's title and `## Goal`, written by a
+command rather than a model. `factory` is `develop` taken all the way to a pull request, and is
+GitHub only: it needs the `gh` CLI, logged in, and an `origin` remote on GitHub. After the same
+planning and Verify gate it opens one GitHub issue for the run (or links the one its `issue` input
+names), builds the stages with each commit referring to that issue, stops the run if a stage's AI
+review never passed, pushes, opens the pull request (or updates the branch's open one) with a body
+a command writes from the plan's summary, the stages' titles and goals and the commits, and then
+waits for CI, handing a failed or cancelled check's log to a fixing agent, up to four rounds.
+A pull request that reports no checks fails that wait, so the run stops for you, unless you set
+`allow_no_checks` to `yes` for a repository without CI (never when the branch changed
+`.github/workflows`). Its stage gate
+defaults to `continue`, so `whiphand run factory --yes` runs unattended from the Verify gate to a
+green pull request.
 `whiphand new-workflow` scaffolds from `iterate`. With `--from <file>` (or `--from -` for stdin) it
 saves that workflow file instead: it is validated first, and a file with problems prints them and
 writes nothing; its `name:` becomes the given name, its comments and layout are kept. An existing
@@ -148,8 +176,8 @@ missing from the project's `.whiphand/workflows/` (`--workspace`: the workspace'
 named (or all) existing ones to stock, discarding your edits to them; `--list` prints each one's
 status — `missing`, `stock` or `modified` — and writes nothing. An unknown name is refused, with the
 valid names listed, before anything is written. Restoring is also how a workspace set up by an
-earlier version picks up a starter workflow added since, such as `author-workflow`
-(`whiphand restore-workflows author-workflow`).
+earlier version picks up a starter workflow added since, such as `factory`
+(`whiphand restore-workflows factory`).
 
 **Running workflows side by side.** `develop` declares `worktree:`, so each run gets its own checkout
 under `<data dir>/wt/<suffix>-<short-slug>` (`<suffix>` is the run id's random tail; just that for an unnamed run) on a new branch, and your main checkout is never touched: start
@@ -193,6 +221,18 @@ A run can carry a **name** (`--name`, the desktop's New run dialog, or later wit
 `whiphand rename-run`, where `''` clears it), shown in place of its id in the UI and
 notifications. See `docs/design.md` for how a step sees its run's name and how auto-naming
 works.
+
+### What runs cost (`whiphand report`)
+
+`whiphand report` sums the runs under the workspace's runs folder per workflow and step:
+the runs the step ran in, its spawns (every execution, retries included), retries, gate
+rejections, a loop's fix rounds (rounds past the first, so factory's `ci-loop` shows its CI fix
+rounds), cost, turns and tokens by kind (input, output, cache read, cache write). It reads only
+the runs' `run.json` files and spends nothing. A figure a runner did not report (copilot and
+opencode tokens, runs recorded before usage was) shows `—`, not `0`. One only some of a step's
+executions reported is marked `*`. A run folder it cannot read is skipped with a warning. `--since` takes a date (`2026-12-01`) or an age (`12h`, `7d`,
+`2w`), `--workflow` one workflow, and `--csv` prints CSV with a header row. `docs/design.md`
+defines each column.
 
 ## Checking your setup (`whiphand doctor`)
 
@@ -365,8 +405,9 @@ steps:
 `execute` reads `tests`, `review` and `sign-off` as forward references, each resolving to its
 own loop's previous pass and dropped when that loop has none yet — so a round that requests
 changes, or a run that just failed its tests, sends fresh feedback back into the next attempt.
-That's the shape every starter workflow ships with — see `docs/design.md`'s "Sending work
-back" section for the nested-loop details.
+That's the shape the starter workflows ship with (`iterate`, `develop` and `factory` name the step `checks`
+and run more than the tests in it) — see `docs/design.md`'s "Sending work back" section for the
+nested-loop details.
 
 **Step kinds.** `agent` (the default), `command`, `manual`, `approval`, and `loop` — a cycle
 over its own `steps` that repeats until its `until` step passes, bounded by
@@ -376,6 +417,10 @@ what a loop's `until` watches, and what `on_findings` (below) reacts to outside 
 
 **Human steps.** `manual` and `approval` stop the run and ask — on a terminal `whiphand`
 prompts you; without one it fails naming the step, unless `--yes` takes the step's default.
+The terminal prompt lists the step's inputs by path and prints any that is a command log
+(`.log`, up to 32 KB) in full, such as `develop`'s Verify commands.
+A gate with `default: ask` is never answered by `--yes` (or the desktop's auto-approve): it is
+asked on a terminal, and without one the run fails there, resumable.
 The desktop app gives the decision the whole page: `show_diff: true` shows the working tree
 side by side, and `capture: review` turns the screen into a place to leave per-file feedback
 that feeds back into the next loop iteration on `retry`.
@@ -402,10 +447,13 @@ Rejecting at the gate re-runs the whole stage, with the rejection handed to the 
 stage to you in a live session. `allow_paths` on a `writes: true` step fails it, naming the
 file, if it touched anything outside the given globs. See the shipped
 `develop` workflow and `docs/design.md`'s "Stages" section for the rest.
-The shipped `develop` workflow's stage gate defaults to `continue`, so `whiphand run --yes` or
-the desktop's "Approve gates automatically" switch accepts every stage without asking.
-That workflow's commit steps are POSIX shell lines; command steps run through a POSIX shell on every
-OS (see *Windows* below), so it runs unchanged on Linux, macOS and Windows.
+The shipped `develop` and `factory` workflows' stage gate defaults to `continue`, so `whiphand
+run --yes` or the desktop's "Approve gates automatically" switch accepts every stage without
+asking (`factory` first stops the run at a stage whose AI review never passed).
+Their Verify gate (`approve-verify`) is `default: ask`, so a run waits there for a human, and an
+unattended `--yes` run without a terminal fails there, resumable.
+Their command steps are POSIX shell lines; command steps run through a POSIX shell on every
+OS (see *Windows* below), so they run unchanged on Linux, macOS and Windows.
 
 **Restricting MCP servers and plugins.** An agent step normally gets whatever MCP servers
 and plugins its runner has configured. `mcp:` and `plugins:` narrow that, per workflow and
@@ -646,7 +694,9 @@ as before. `whiphand desktop` starts the desktop app, looking beside `whiphand`,
 (and on Windows in the installer's folders); `WHIPHAND_DESKTOP` names the executable outright.
 
 - **Runs.** The runs list (`/` filters, `o` shows what is running in every recent workspace), and a
-  run's step tree beside its log, events, artifacts and diff (`1`-`4`). `n` starts a run from a
+  run's step tree beside its log, events, artifacts and diff (`1`-`4`). Agent steps, stages and the
+  run's header show what was spent (`$0.42 · 12.3k tokens`); Enter on a step filters the log to it
+  and shows its tokens by kind and by model above it. `n` starts a run from a
   form built from the workflow's inputs; `c` cancels, `r` resumes, `R` renames, `L` locks and `x`
   deletes.
 - **Interactive steps.** `t` (or Enter on the step) hands the terminal to the step's session: the

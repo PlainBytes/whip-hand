@@ -86,7 +86,7 @@ for (const scenario of SCENARIOS) {
   test(`agent regression: ${scenario.name}`, { timeout: 120_000 }, async () => {
     const command = agentCommand();
     assert.ok(existsSync(command[0]), `build the agent first: cargo build --release -p whiphand-agent (${command[0]})`);
-    const root = mkdtempSync(path.join(tmpdir(), 'whiphand-agent-parity-'));
+    const root = mkdtempSync(path.join(tmpdir(), 'whiphand agent parity-'));
     try {
       const got = await runScenario(scenario, command, path.join(root, 's'));
       const file = fixtureFile(scenario.name);

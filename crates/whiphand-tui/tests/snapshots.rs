@@ -365,6 +365,40 @@ fn run_detail_one_steps_log_with_a_collapsed_loop() {
     snapshot("detail_filtered", &model);
 }
 
+/// The live run with what its agent steps spent: claude's tokens on `plan`
+/// and both rounds of `execute`, and copilot's premium requests on `review`.
+fn spend_manifest() -> Value {
+    let mut manifest = live_manifest();
+    let steps = manifest["steps"].as_array_mut().unwrap();
+    steps[0]["progress"] = json!({ "turns": 1, "costUsd": 1.2, "inputTokens": 120,
+        "cacheReadTokens": 84_210, "cacheWriteTokens": 21_154, "outputTokens": 3_402,
+        "modelUsage": {
+            "claude-opus-4-5": { "inputTokens": 100, "cacheReadTokens": 84_210, "cacheWriteTokens": 21_154, "outputTokens": 3_300, "costUsd": 1.18 },
+            "claude-haiku-4-5": { "inputTokens": 20, "outputTokens": 102, "costUsd": 0.02 },
+        } });
+    steps[2]["progress"] = json!({ "turns": 6, "costUsd": 0.31, "inputTokens": 40,
+        "cacheReadTokens": 52_000, "outputTokens": 1_800 });
+    steps[4]["progress"] = json!({ "turns": 3, "costUsd": 0.12, "inputTokens": 12,
+        "cacheReadTokens": 9_444, "outputTokens": 640,
+        "modelUsage": { "claude-sonnet-4-5": { "inputTokens": 12, "cacheReadTokens": 9_444, "outputTokens": 640, "costUsd": 0.12 } } });
+    steps.insert(
+        6,
+        json!({ "id": "review", "kind": "agent", "runner": "copilot", "status": "done",
+            "progress": { "turns": 2, "premiumRequests": 1 } }),
+    );
+    manifest
+}
+
+#[test]
+fn run_detail_shows_each_steps_spend_and_the_run_total() {
+    let mut model = live_detail();
+    reply(&mut model, Then::Run(RUN.into()), spend_manifest());
+    snapshot("detail_spend", &model);
+    // Enter on the running execute: its log, under its breakdown.
+    key(&mut model, KeyCode::Enter);
+    snapshot("detail_spend_filtered", &model);
+}
+
 #[test]
 fn run_detail_artifacts() {
     let mut model = live_detail();

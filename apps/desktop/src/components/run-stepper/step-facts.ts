@@ -1,7 +1,8 @@
 import type { StepState } from '../../state/store.ts';
 import type { StepNode } from '../../lib/run-tree.ts';
 import { activeMs, formatElapsed } from '../../shared/format.ts';
-import { usageParts } from '../../shared/log-rows.ts';
+import { spendLine } from '../../lib/spend.ts';
+import type { UsageCounters } from '../../shared/log-rows.ts';
 
 /**
  * What a step will use, in the pill itself rather than behind a click. A step
@@ -65,29 +66,18 @@ export function nodeStep(node: StepNode): StepState {
 }
 
 /**
- * What this step has cost so far, for the pill's own second line, beside the
- * duration — spend and elapsed are the same kind of fact and read as one
- * cluster. Every part is optional because it depends on what the runner
- * reported — claude gives a dollar cost, copilot gives premium requests — so
- * absent counters are left out rather than shown as zeroes.
- *
- * Deliberately no `lastAction`: what a step is doing right now is the last
- * line of the Terminal tab's feed, and the pill saying it too is exactly the
- * duplication this row was cleaned up to stop.
- */
-export function spendSummary(progress: NonNullable<StepState['progress']>): string | null {
-  const parts = usageParts(progress, usd => `$${usd.toFixed(2)}`);
-  return parts.length === 0 ? null : parts.join(' · ');
-}
-
-/**
  * The one-line answer to "is it stuck?", for the popover: what the step is
  * doing on top of what it has spent. The feed only survives while the step is
  * live, so this is where the last action a *finished* step reported stays
  * readable. Elapsed time is not repeated here: the pill already carries it.
+ *
+ * `usage` is what the pill's spend is spelled from (every execution a folded
+ * step holds, `leafUsage`); it defaults to this execution's own counters.
  */
-export function progressSummary(progress: NonNullable<StepState['progress']>): string | null {
-  const spend = spendSummary(progress);
+export function progressSummary(
+  progress: NonNullable<StepState['progress']>, usage: UsageCounters = progress,
+): string | null {
+  const spend = spendLine(usage);
   const parts = [
     ...(progress.lastAction === undefined ? [] : [progress.lastAction]),
     ...(spend === null ? [] : [spend]),

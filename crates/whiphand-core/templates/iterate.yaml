@@ -1,10 +1,10 @@
-# iterate — on the branch you are on, plan, implement, gate on tests passing,
+# iterate — on the branch you are on, plan, implement, gate on checks passing,
 # and review in a cycle, then commit on sign-off. Run it again for the next
 # small step on the same branch. Reference: docs/design.md
 # It neither switches nor creates a branch, and it starts from the working tree
 # as it is: changes already uncommitted there become part of its commit.
 name: iterate
-description: On the current branch, plan, implement, gate on tests, and review in a cycle, then commit on sign-off.
+description: On the current branch, plan, implement, gate on checks, and review in a cycle, then commit on sign-off.
 inputs:
   feature:
     required: true
@@ -15,6 +15,16 @@ inputs:
     prompt: Test command (leave blank to skip tests)
     remember: true
     multiline: false
+  lint_command:
+    required: false
+    prompt: Lint command (leave blank to skip linting)
+    remember: true
+    multiline: false
+# Headless steps load no plugins and no MCP servers: each spawn's fixed prompt
+# stays small. A step that needs one allows it by name. The interactive plan
+# step opts back in to the operator's own setup.
+plugins: { allow: [] }
+mcp: { allow: [] }
 steps:
   # Records what was already uncommitted before the run touched anything, so
   # 'review' can tell those changes from the executor's. They still go into
@@ -30,6 +40,10 @@ steps:
     model: opus
     mode: interactive
     writes: false
+    # The human is there: keep their plugins and MCP servers ({ deny: [] }
+    # restricts nothing), their built-in tools and their effort.
+    plugins: { deny: [] }
+    mcp: { deny: [] }
     inputs: [attachments]
     output: plan.md
     prompt: |
@@ -50,31 +64,32 @@ steps:
         until: review
         max_iterations: 10
         steps:
-          # Repeats until the tests pass, handing the failing log back to
-          # 'execute' each time. 'review' only runs once they are green. A
-          # blank test_command runs eval "", which exits 0, so tests pass
-          # immediately and are effectively skipped.
-          - id: test-fix
+          # Repeats until the checks pass, handing the failing log back to
+          # 'execute' each time. 'review' only runs once they are green.
+          - id: check-fix
             kind: loop
-            until: tests
+            until: checks
             max_iterations: 3
             steps:
               - id: execute
-                # 'tests' is later in THIS loop, so it means the PREVIOUS
+                # 'checks' is later in THIS loop, so it means the PREVIOUS
                 # iteration's log; 'review' and 'sign-off' are later siblings
                 # of the OUTER loops, so they mean the previous ROUND's
                 # findings/feedback — all three are simply skipped, on the
                 # first pass of each, when there is nothing yet to read.
-                inputs: [plan, tests, review, sign-off]
+                inputs: [plan, checks, review, sign-off]
                 kind: agent
                 runner: claude
                 model: sonnet
+                effort: medium
                 mode: headless
                 writes: true
+                tools: [read, search, edit, shell]
+                context: { inputs: inline, tests: tail }
                 prompt: |
-                  Implement the attached plan. If a tests log marked VERDICT: FAIL
-                  is attached, fix every failure it shows before anything else.
-                  If review findings or sign-off feedback are attached, address
+                  Implement the plan. If a checks log marked VERDICT: FAIL is
+                  included, fix every failure it shows before anything else.
+                  If review findings or sign-off feedback are included, address
                   every point. Leave your work uncommitted: a human reads the
                   working tree at the gate below, and the workflow commits it
                   once they have approved.
@@ -82,50 +97,95 @@ steps:
                   done, don't drop it silently: say so in the report.
                   Your report, the artifact, has these sections under exactly these headings:
                   ## Changed
-                  The files you changed or added, one line each.
+                  Every path outside `.whiphand` that `git -c core.quotePath=false status
+                  --porcelain --untracked-files=all` shows when you are done, one path per
+                  line and nothing else on the line (a `- ` prefix is allowed; put a path
+                  holding spaces in backticks, not quotes): your changes, and any that
+                  were already uncommitted before this run. A rename lists both the old
+                  and the new path. A check compares this list with the working tree.
                   ## Verified
                   The exact commands you ran and their result. Run the tests relevant to
-                  what you changed, not only the workflow's test command.
+                  what you changed, including the plan's `## Verify` commands, not only the
+                  workflow's test command.
                   ## Not done / not verified
                   Anything you did not do or check, with the reason.
                   ## Deviations from the plan
                   Where you departed from the plan, with the reason.
                   ## Findings addressed
-                  Only when a tests log, review findings or sign-off feedback were
-                  attached: one line per point, and how you addressed it.
+                  Only when a checks log, review findings or sign-off feedback were
+                  included: one line per point, and how you addressed it.
                 output: execute-report.md
-              - id: tests
+              # Deterministic checks, no tokens: `whiphand check-stage`, which
+              # fails an empty diff and a report whose ## Changed differs from
+              # the real changes (with no stage file, its scope and Verify
+              # checks are skipped), then the test and lint commands. check-stage
+              # runs first, before tests or lint can write files of their own
+              # (coverage, --fix), and its output is printed last so its summary
+              # is in the log's tail. Every part runs and every failure is
+              # reported, not just the first. A blank test or lint command is
+              # skipped.
+              - id: checks
                 kind: command
-                run: eval "{{ inputs.test_command }}"
+                inputs: [execute]
+                run: |
+                  failed=
+                  report=$("{{ run.whiphand }}" check-stage --report "$WHIPHAND_ARTIFACT_EXECUTE" 2>&1) || failed=" check-stage"
+                  if [ -n "{{ inputs.test_command }}" ]; then
+                    printf '== tests: %s\n' "{{ inputs.test_command }}"
+                    ( eval "{{ inputs.test_command }}" ) || failed="$failed tests"
+                  else
+                    printf '== tests: [skipped] no test command\n'
+                  fi
+                  echo
+                  if [ -n "{{ inputs.lint_command }}" ]; then
+                    printf '== lint: %s\n' "{{ inputs.lint_command }}"
+                    ( eval "{{ inputs.lint_command }}" ) || failed="$failed lint"
+                  else
+                    printf '== lint: [skipped] no lint command\n'
+                  fi
+                  echo
+                  printf '== diff and report (checked before the tests and lint ran)\n'
+                  printf '%s\n\n' "$report" | sed '/^VERDICT:/d'
+                  if [ -n "$failed" ]; then
+                    printf 'Failed:%s\nVERDICT: FAIL\n' "$failed"
+                    exit 1
+                  fi
+                  printf 'VERDICT: PASS\n'
                 verdict: true         # a failing exit sends the loop round again, not a crash
-                output: tests.log
+                output: checks.log
                 timeout_ms: 1800000   # a hung suite fails the run (resumable) rather than blocking forever
+          # An independent reviewer: a fresh session that gets the facts (plan,
+          # report, checks log, diff) in its prompt, never the executor's
+          # reasoning. The mechanical checks already passed before it starts.
           - id: review
-            inputs: [plan, execute, tests, sign-off, baseline]
+            inputs: [plan, execute, checks, sign-off, baseline]
             verdict: true
             kind: agent
             runner: claude
             model: opus
+            effort: high
             mode: headless
             writes: false
+            tools: [read, search, shell]
+            context: { inputs: inline, diff: true, tests: tail }
             prompt: |
-              Review the uncommitted working-tree diff (`git diff` plus untracked
-              files) against the attached plan. Walk the plan requirement by
-              requirement and state for each whether it is met. If sign-off
-              feedback is attached, FAIL unless every requested change is addressed.
-              Check every claim in the execute report against the diff. A false claim
-              is blocking. Also blocking:
-              - HEAD moved, or the executor committed (check `git log`)
+              Review the uncommitted change in this prompt against the plan. The checks
+              log shows the tests, the lint command and the mechanical checks (non-empty
+              diff, the report's ## Changed matches it) already passed; do not redo them.
+              Walk the plan requirement by requirement and state for each whether it is
+              met and the code is correct. If sign-off feedback is included, FAIL unless
+              every requested change is addressed.
+              Check every claim in the execute report about what the code does against
+              the diff. A false claim is blocking. Also blocking:
               - changes outside the plan's scope
-              - an empty diff when the plan requires changes
               - a review or sign-off point that was not addressed
-              If the attached tests log does not exercise the changed code, say so and
-              run the relevant tests yourself, with read-only commands only.
+              If neither the checks log nor the report's ## Verified shows the changed
+              code exercised, say so; you may run the plan's `## Verify` commands, or
+              other read-only commands, to check a claim.
               An improvement outside the plan is non-blocking at most.
-              The attached baseline lists what was already uncommitted before this run
-              started. Those changes are not the executor's: they are not out of scope
-              and not a finding. In a file the baseline lists, judge only what the plan
-              asked for.
+              The baseline lists what was already uncommitted before this run started.
+              Those changes are not the executor's: they are not out of scope and not a
+              finding. In a file the baseline lists, judge only what the plan asked for.
             output: review.md
       - id: sign-off
         inputs: [review]
@@ -152,13 +212,16 @@ steps:
     kind: agent
     runner: claude
     model: haiku        # summarising a diff is not what the workflow's model is for
+    effort: low
     mode: headless
-    writes: false       # Write/Edit denied; Bash stays, which is how it reads the diff
+    writes: false       # Write/Edit denied, except the step's own artifact
+    tools: [read, search, shell]  # shell for a file the diff below leaves out past its cap
+    context: { inputs: inline, diff: true }
     output: commit-message.md
     prompt: |
       Write the commit message for the change staged on this branch.
-      Its source of truth is `git diff --cached`, plus the attached plan or stage
-      file, review and feedback for why the change was made. Do not copy or
+      Its source of truth is the diff in this prompt (everything staged), plus the
+      plan, review and feedback for why the change was made. Do not copy or
       paraphrase an existing commit message, such as one from `git log`.
       The subject is the first line: imperative mood, at most 72 characters, no
       trailing period. Then one blank line, then a body of one to three lines, each
@@ -168,7 +231,7 @@ steps:
       the body, separated from it by one blank line.
       The file holds the message and nothing else: no preamble, no code fences, no
       review.
-      If the index is empty, write a one-line subject saying so instead of asking.
+      If the diff is empty, write a one-line subject saying so instead of asking.
 
   - id: commit
     kind: command

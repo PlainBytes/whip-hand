@@ -28,6 +28,8 @@ export interface RunSummary {
   waitedMs?: number;
   /** When the wait still open began; absent when the run is not waiting. */
   waitingSince?: string;
+  /** The run budget in USD it runs with (`budget:` or `--max-cost`, raised by each extra-budget resume); absent without one. */
+  budgetUsd?: number;
   [key: string]: unknown;
 }
 

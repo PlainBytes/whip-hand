@@ -213,10 +213,18 @@ fn templated_fields(step: &Step) -> Vec<(String, &str)> {
             out
         }
         Step::Manual(m) | Step::Approval(m) => {
-            vec![
-                ("title".into(), m.title.as_str()),
+            let mut out = vec![
+                ("title".to_string(), m.title.as_str()),
                 ("instructions".into(), m.instructions.as_str()),
-            ]
+            ];
+            out.extend(
+                m.attest
+                    .iter()
+                    .flatten()
+                    .enumerate()
+                    .map(|(i, p)| (format!("attest[{i}]"), p.as_str())),
+            );
+            out
         }
         Step::Agent(a) => {
             let mut out = vec![("prompt".to_string(), a.prompt.as_str())];

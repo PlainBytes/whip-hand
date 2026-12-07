@@ -1,0 +1,719 @@
+# factory — develop, automated end to end on GitHub: plan with a human and
+# approve the Verify commands, open one GitHub issue for the run, then build,
+# check, review and commit each stage (`whiphand run factory --yes` accepts
+# every stage whose AI review passed without asking), push, open the pull
+# request and fix CI until it passes. GitHub only: it needs the gh CLI, logged
+# in (`gh auth status`), and an `origin` remote on GitHub. A pull request that
+# reports no CI checks fails the run's CI wait unless allow_no_checks is yes
+# (and never passes when the branch changed .github/workflows). Reference:
+# docs/design.md
+name: factory
+description: "GitHub only (needs the gh CLI, logged in): plan stages, open an issue, build and commit AI-reviewed stages, open the pull request and fix CI until it passes."
+inputs:
+  feature:
+    required: true
+    prompt: What are we building? (its first line becomes the issue and pull request title)
+  base:
+    required: false
+    default: main
+    multiline: false
+    prompt: Branch to start from and to open the pull request against
+  issue:
+    required: false
+    multiline: false
+    prompt: Existing GitHub issue number to link (leave blank to open one from the plan)
+  test_command:
+    required: false
+    remember: true
+    multiline: false
+    prompt: Test command (leave blank to skip tests)
+  lint_command:
+    required: false
+    remember: true
+    multiline: false
+    prompt: Lint command (leave blank to skip linting)
+  ci_timeout_minutes:
+    required: false
+    default: "60"
+    remember: true
+    multiline: false
+    prompt: Minutes to wait for CI on each round
+  allow_no_checks:
+    required: false
+    default: "no"
+    remember: true
+    multiline: false
+    prompt: Pass CI when the pull request reports no checks at all (yes or no)
+worktree:
+  base: "{{ inputs.base }}"
+  branch: "feature/{{ run.slug }}"
+# Headless steps load no plugins and no MCP servers: each spawn's fixed prompt
+# stays small. A step that needs one allows it by name. The interactive plan
+# step opts back in to the operator's own setup.
+plugins: { allow: [] }
+mcp: { allow: [] }
+steps:
+  # Repeats until a human approves the Verify commands. Requesting changes at
+  # 'approve-verify' reopens the planning session with the comments.
+  - id: planning
+    kind: loop
+    until: approve-verify
+    max_iterations: 5
+    steps:
+      # Repeats until every stage file parses, handing the collect log back
+      # to 'plan' each time.
+      - id: plan-check
+        kind: loop
+        until: collect-verify
+        max_iterations: 3
+        steps:
+          - id: plan
+            kind: agent
+            runner: claude
+            model: opus
+            mode: interactive
+            # The stage files go in the run folder, not the repo, so the planner should
+            # change nothing in the repository. `writes: true` is still needed (without it
+            # the runner denies the write tools outright). The git guard ignores every
+            # path with a .whiphand segment, so run-folder writes never show up as
+            # changes; that leaves the allow_paths below meaning "any change to the
+            # repository fails this step".
+            writes: true
+            allow_paths: ["{{ run.dir }}/**"]
+            # The human is there: keep their plugins and MCP servers ({ deny: [] }
+            # restricts nothing), their built-in tools and their effort.
+            plugins: { deny: [] }
+            mcp: { deny: [] }
+            # 'collect-verify' and 'approve-verify' are later steps of the enclosing
+            # loops, so they mean the previous round's log and feedback; both are
+            # skipped when there is nothing yet to read.
+            inputs: [attachments, collect-verify, approve-verify]
+            output: plan.md
+            prompt: |
+              We are planning: {{ inputs.feature }}.
+              Before exploring, ask me whether there are files or docs you should read first.
+              Work with me on a plan, then cut the work into stages. Order them so each builds on
+              the earlier ones, which the workflow will already have committed by the time it is
+              built, and keep each small enough to review in one sitting.
+              Once you approve the Verify commands at the end of planning, the workflow can run
+              unattended: it opens a GitHub issue from the plan, builds and AI-reviews every
+              stage, commits it, opens a pull request and fixes CI. A stage may be committed
+              without a human reading it, so make each stage's acceptance criteria precise
+              enough for an AI reviewer to judge.
+              Write one file per stage into {{ run.dir }}/plans/, named NN-slug.md, and nowhere
+              else. The build turns every .md file in that folder into a stage, so put nothing
+              else there. Each stage file follows this template, and a command reads its
+              `## Files` and `## Verify` sections, so keep to their formats exactly:
+              # <Stage title>
+              The commit subject: imperative mood, at most 72 characters.
+              ## Goal
+              What this stage achieves, and why, in plain sentences. It becomes the commit
+              message's body.
+              ## Scope
+              What to build or change.
+              ## Out of scope
+              What this stage must leave alone, including work that belongs to a later stage.
+              ## Files
+              Every file the stage may add, change or delete: one path or glob per line, relative
+              to the repository root, a `- ` bullet allowed, and nothing else on the line (no
+              notes, no prose, no code block). Put a path that holds spaces in backticks. A
+              rename needs both the old and the new path. A change outside this list fails the
+              stage's checks unless the executor explains it.
+              ## Acceptance criteria
+              Checkable statements a reviewer can walk through one by one.
+              ## Verify
+              Exactly one fenced ```sh block and nothing else in the section: the exact commands
+              that exercise this stage, because the workflow's test command may not cover it. One
+              command per line, run from the repository root (a trailing \ continues a command
+              onto the next line), no heredocs (<<). An empty block means none. The human approves
+              these exact lines, so do not rely on a script this same stage adds (its content
+              would be written after the approval): prefer commands that already exist (the test
+              runner, a linter, `grep`, `test -f <path>`), or a script an earlier stage adds.
+              A human approves every stage's Verify commands when planning ends; the workflow
+              then runs them, exactly as approved, after every attempt at the stage.
+              Change nothing in the repository. The artifact you write is the agreed plan as it
+              now stands, not a transcript of our conversation. It becomes the GitHub issue's
+              body, and what it says before its first ## heading opens the pull request's
+              description, so start it with a short summary of the change.
+              If a collect-verify log marked VERDICT: FAIL is attached, fix every section it
+              names. If Verify feedback is attached, the human asked for changes: make every one.
+              Before you tell me the plan is done, list {{ run.dir }}/plans/ and confirm that every
+              stage file is there and that nothing was written elsewhere, then run
+                  "{{ run.whiphand }}" check-stage --collect
+              and fix every section it names until it prints VERDICT: PASS.
+
+          # Reads every stage file's ## Files and ## Verify, fails on one it cannot
+          # parse, and otherwise writes verify.md (every stage's commands, grouped
+          # by stage, printed into the log) and verify.lock (the commands and each
+          # stage file's hash) to the run folder.
+          - id: collect-verify
+            kind: command
+            run: '"{{ run.whiphand }}" check-stage --collect'
+            verdict: true     # a failing exit sends the planner round again with the log
+            output: collect-verify.log
+
+      # Only a human answers this gate: `default: ask` is never answered by
+      # --yes or the desktop's auto-approve, since the commands it approves
+      # run unattended later. On continue, the engine records the SHA-256 of
+      # verify.md and verify.lock in run.json; each stage's checks hold the
+      # lock to that record.
+      - id: approve-verify
+        kind: approval
+        verdict: true
+        inputs: [plan, collect-verify]
+        title: Approve the Verify commands
+        instructions: |
+          The collect-verify log lists, stage by stage, the commands each stage's checks
+          will run in the work tree after every attempt, unattended. Approve to freeze
+          them, or request changes with comments: the planning session reopens with them
+          attached.
+        default: ask
+        attest: ["{{ run.dir }}/verify.md", "{{ run.dir }}/verify.lock"]
+        capture: review
+        output: verify-feedback.md
+
+  # One issue per run, opened from the approved plan with the stage list, or
+  # the one the `issue` input names. Its number stays in the run folder for
+  # every later step, and a resumed run reuses it instead of opening a second
+  # issue. The step also records the commit the stages build on (planning
+  # cannot move HEAD) for the pull request's commit list, and the title the
+  # issue and the pull request share: the feature's first line, cut at 120
+  # bytes on a UTF-8 character boundary.
+  - id: issue
+    kind: command
+    inputs: [plan]
+    run: |
+      LC_ALL=C; export LC_ALL   # stage files in byte order, as the build takes them
+      # The CI inputs are checked here, before any stage is built, rather than
+      # in 'ci', whose failure would only send ci-fix round.
+      case "{{ inputs.ci_timeout_minutes }}" in
+        ''|*[!0-9]*) printf 'ci_timeout_minutes is not a whole number of minutes: %s\n' "{{ inputs.ci_timeout_minutes }}" >&2; exit 1 ;;
+      esac
+      case "{{ inputs.allow_no_checks }}" in
+        yes|no) ;;
+        *) printf 'allow_no_checks is neither yes nor no: %s\n' "{{ inputs.allow_no_checks }}" >&2; exit 1 ;;
+      esac
+      dir="{{ run.dir }}"
+      [ -s "$dir/start-commit" ] || git rev-parse HEAD > "$dir/start-commit" || exit 1
+      printf '%s\n' "{{ inputs.feature }}" | LC_ALL=C awk '
+        BEGIN { for (i = 128; i < 192; i++) cont = cont sprintf("%c", i) }
+        {
+          sub(/\r$/, ""); s = $0
+          if (length(s) > 120) {
+            n = 120
+            while (n > 0 && index(cont, substr(s, n + 1, 1))) n--
+            s = substr(s, 1, n)
+          }
+          print s; exit
+        }' > "$dir/title.txt" || exit 1
+      # The pull request takes this title too, after every stage is built.
+      if [ -z "$(tr -d ' \t' < "$dir/title.txt")" ]; then
+        echo "the feature's first line is empty: nothing to title the issue and pull request with" >&2
+        exit 1
+      fi
+      if [ -s "$dir/issue-number" ]; then
+        printf 'reusing issue #%s\n' "$(cat "$dir/issue-number")"
+        exit 0
+      fi
+      given="{{ inputs.issue }}"
+      given=${given#\#}
+      if [ -n "$given" ]; then
+        case "$given" in
+          *[!0-9]*) printf 'the issue input is not an issue number: %s\n' "$given" >&2; exit 1 ;;
+        esac
+        printf '%s\n' "$given" > "$dir/issue-number" || exit 1
+        printf 'linking issue #%s\n' "$given"
+        exit 0
+      fi
+      body="$dir/issue-body.md"
+      {
+        cat "$WHIPHAND_ARTIFACT_PLAN" || exit 1
+        printf '\n## Stages\n\n'
+        for f in "$dir"/plans/*.md; do
+          [ -f "$f" ] || continue
+          LC_ALL=C awk -v id="$(basename "$f" .md)" '
+            /^# / { t = $0; sub(/^# +/, "", t); sub(/[ \t#\r]*$/, "", t); if (t != "") { print "- [ ] " t; found = 1; exit } }
+            END { if (!found) print "- [ ] " id }' "$f"
+        done
+      } > "$body" || exit 1
+      url=$(gh issue create --title "$(cat "$dir/title.txt")" --body-file "$body") || exit 1
+      printf '%s\n' "$url"
+      n=${url##*/}
+      case "$n" in
+        ''|*[!0-9]*) printf 'could not read an issue number from: %s\n' "$url" >&2; exit 1 ;;
+      esac
+      printf '%s\n' "$n" > "$dir/issue-number"
+    output: issue.log
+
+  - id: build
+    kind: stages
+    items: "{{ run.dir }}/plans/*.md"
+    max_retries: 2
+    steps:
+      - id: do-review
+        kind: loop
+        until: review
+        max_iterations: 10
+        steps:
+          # Repeats until the checks pass, handing the failing log back to
+          # 'execute' each time. 'review' only runs once they are green.
+          - id: check-fix
+            kind: loop
+            until: checks
+            max_iterations: 3
+            steps:
+              - id: execute
+                # 'checks' is later in THIS loop, so it means the previous iteration's
+                # log; 'review' is a later sibling of the outer loop, so it means the
+                # previous round's findings — both are simply dropped when there is
+                # nothing yet to read. 'accept' is a later sibling of the stages body
+                # itself, not of any loop that encloses this step, so it can never be a
+                # forward reference here — a human's rejection at 'accept' instead
+                # reaches this step, the stage's retry target, as injected findings
+                # when the stage is retried.
+                inputs: [stage, checks, review]
+                kind: agent
+                runner: claude
+                model: sonnet
+                effort: medium
+                mode: headless
+                writes: true
+                tools: [read, search, edit, shell]
+                context: { inputs: inline, tests: tail }
+                output: execute-report.md
+                prompt: |
+                  Implement stage {{ stage.index }} of {{ stage.total }}: {{ stage.title }}.
+                  Earlier stages are implemented and already committed by the workflow —
+                  read the tree or `git log` if you need them. Implement only this stage,
+                  and leave it uncommitted: committing is the workflow's job, not yours. An
+                  independent reviewer reads the working tree, and the workflow commits it
+                  once the stage is accepted. If a checks log marked VERDICT: FAIL is
+                  included, fix every failure it shows before anything else; if review
+                  findings are included, address every point.
+                  Implement everything the stage asks. If something can't or shouldn't be
+                  done, don't drop it silently: say so in the report.
+                  Your report, the artifact, has these sections under exactly these headings:
+                  ## Changed
+                  Every path outside `.whiphand` that `git -c core.quotePath=false status
+                  --porcelain --untracked-files=all` shows when you are done, one path per
+                  line and nothing else on the line (a `- ` prefix is allowed; put a path
+                  holding spaces in backticks, not quotes). A rename lists both the old and
+                  the new path. A check compares this list with the working tree.
+                  ## Verified
+                  The exact commands you ran and their result. Run the tests relevant to
+                  what you changed, including the stage's `## Verify` commands, not only the
+                  workflow's test command.
+                  ## Not done / not verified
+                  Anything you did not do or check, with the reason.
+                  ## Deviations from the plan
+                  Where you departed from the stage, with the reason. Name here, each with
+                  its reason, every changed path the stage's `## Files` does not cover: a
+                  check fails any such path this section does not name.
+                  ## Findings addressed
+                  Only when a checks log, review findings or rejection feedback were
+                  included: one line per point, and how you addressed it.
+              # Deterministic checks, no tokens: `whiphand check-stage`, which
+              # fails an empty diff, a change outside the stage's ## Files that the
+              # report does not explain, a report whose ## Changed differs from the
+              # real changes, a verify.lock that is not what 'approve-verify'
+              # approved or a stage file changed since, and runs the stage's frozen
+              # Verify commands; then the test and lint commands. check-stage runs
+              # first, before tests or lint can write files of their own (coverage,
+              # --fix), and its output is printed last so its summary is in the
+              # log's tail. Every part runs and every failure is reported, not just
+              # the first. A blank test or lint command is skipped.
+              - id: checks
+                kind: command
+                inputs: [execute]
+                run: |
+                  failed=
+                  report=$("{{ run.whiphand }}" check-stage --approved-by approve-verify --require-stage --report "$WHIPHAND_ARTIFACT_EXECUTE" 2>&1) || failed=" check-stage"
+                  if [ -n "{{ inputs.test_command }}" ]; then
+                    printf '== tests: %s\n' "{{ inputs.test_command }}"
+                    ( eval "{{ inputs.test_command }}" ) || failed="$failed tests"
+                  else
+                    printf '== tests: [skipped] no test command\n'
+                  fi
+                  echo
+                  if [ -n "{{ inputs.lint_command }}" ]; then
+                    printf '== lint: %s\n' "{{ inputs.lint_command }}"
+                    ( eval "{{ inputs.lint_command }}" ) || failed="$failed lint"
+                  else
+                    printf '== lint: [skipped] no lint command\n'
+                  fi
+                  echo
+                  printf '== stage checks and Verify commands (run before the tests and lint)\n'
+                  printf '%s\n\n' "$report" | sed '/^VERDICT:/d'
+                  if [ -n "$failed" ]; then
+                    printf 'Failed:%s\nVERDICT: FAIL\n' "$failed"
+                    exit 1
+                  fi
+                  printf 'VERDICT: PASS\n'
+                verdict: true         # a failing exit sends the loop round again, not a crash
+                output: checks.log
+                timeout_ms: 1800000   # a hung suite fails the run (resumable) rather than blocking forever
+          # An independent reviewer: a fresh session that gets the facts (stage,
+          # report, checks log, diff) in its prompt, never the executor's
+          # reasoning. The mechanical checks already passed before it starts.
+          - id: review
+            inputs: [stage, execute, checks]
+            verdict: true
+            kind: agent
+            runner: claude
+            model: opus
+            effort: high
+            mode: headless
+            writes: false
+            tools: [read, search, shell]
+            context: { inputs: inline, diff: true, tests: tail }
+            output: review.md
+            prompt: |
+              Review the uncommitted change in this prompt against this stage only. The
+              checks log shows the tests, the lint command and the mechanical checks (a
+              non-empty diff, every changed path in the stage's ## Files or explained, the
+              report's ## Changed matching the diff, the approved Verify commands) already
+              passed; do not redo them.
+              Walk the stage's acceptance criteria one by one and state for each whether it
+              is met and the code is correct. If the report says review findings or a
+              previous rejection's feedback were addressed, check that every point it names
+              was actually addressed.
+              Check every claim in the execute report about what the code does against the
+              diff. A false claim is blocking. Also blocking:
+              - a path the checks log lists as [explained] whose reason does not hold
+              - work that belongs to another stage or the stage's out of scope
+              - a review or rejection point that was not addressed
+              If neither the checks log nor the report's ## Verified shows the changed code
+              exercised, say so; you may run other read-only commands to check a claim.
+              An improvement outside the stage is non-blocking at most.
+              An unattended run commits the stage on your PASS without a human reading it.
+      # The review loop can run out of rounds and still reach the gate below,
+      # which `--yes` answers with continue: that would commit a stage no
+      # review passed. This stops the run there instead (resumable: a resume
+      # starts the stage's attempt again), so only a stage whose review passed
+      # is ever accepted unattended.
+      - id: guard
+        kind: command
+        inputs: [review]
+        run: |
+          if [ -n "$WHIPHAND_ARTIFACT_REVIEW" ] && head -n 1 "$WHIPHAND_ARTIFACT_REVIEW" | LC_ALL=C grep -Eiq '^verdict:[[:space:]]*pass([^[:alnum:]_]|$)'; then
+            echo "review passed"
+          else
+            printf 'stage %s did not pass review; stopping before it is accepted\n' "{{ stage.id }}" >&2
+            exit 1
+          fi
+        output: guard.log
+      # default: continue: `--yes` (and the desktop's auto-approve) accept a
+      # stage whose review passed without asking; otherwise a human is asked.
+      - id: accept
+        inputs: [stage, review]
+        kind: approval
+        title: "Stage {{ stage.index }}/{{ stage.total }}: {{ stage.title }}"
+        instructions: The AI review passed. Accept this stage, or send it back with comments.
+        default: continue
+        show_diff: true
+        capture: review
+        output: accept.md
+      - id: stage-changes
+        kind: command
+        run: git add -A -- . ":![.]whiphand/runs/*"
+        output: stage-changes.log
+      # No model: the subject is the stage's # title (cut at 72 bytes, at a
+      # space or else on a character boundary), the body its ## Goal section,
+      # wrapped at 72, fenced blocks kept as they are, then a `Refs: #<issue>`
+      # trailer. The same script as develop's. LC_ALL=C makes every awk
+      # (mawk, busybox, gawk, Git for Windows' awk) count bytes alike. A command
+      # step's output is a log with a header, so the message goes to its own
+      # file, which 'commit' reads.
+      - id: commit-message
+        kind: command
+        run: |
+          msg="{{ run.dir }}/commit-messages/{{ stage.id }}.txt"
+          mkdir -p "{{ run.dir }}/commit-messages" || exit 1
+          {
+            printf '%s\n' "{{ stage.title }}" | LC_ALL=C awk '
+              BEGIN { for (i = 128; i < 248; i++) byte[i] = sprintf("%c", i) }
+              # The number of bytes that follow lead byte c in UTF-8; -1 for a
+              # continuation byte; 0 for ASCII.
+              function follows(c,  i) {
+                for (i = 128; i < 248; i++) if (byte[i] == c) break
+                if (i < 192) return i < 128 ? 0 : -1
+                return i < 224 ? 1 : i < 240 ? 2 : 3
+              }
+              {
+                s = $0
+                if (length(s) > 72) {
+                  t = substr(s, 1, 73)
+                  if (sub(/ +[^ ]*$/, "", t) && t != "") s = t
+                  else {
+                    n = 72; k = 0
+                    while (n > 0 && follows(substr(s, n, 1)) < 0) { n--; k++ }
+                    if (n > 0 && follows(substr(s, n, 1)) > k) n--; else n += k
+                    s = substr(s, 1, n)
+                  }
+                }
+                print s; exit
+              }'
+            LC_ALL=C awk '
+              function emit(line) { if (gap) print ""; gap = 0; print line }
+              function flush(  n, i, w, line) {
+                if (para == "") return
+                n = split(para, w, /[ \t]+/); line = ""
+                for (i = 1; i <= n; i++) {
+                  if (w[i] == "") continue
+                  if (line == "") line = w[i]
+                  else if (length(line) + 1 + length(w[i]) <= 72) line = line " " w[i]
+                  else { emit(line); line = cont w[i] }
+                }
+                emit(line); para = ""; cont = ""
+              }
+              { sub(/\r$/, ""); t = $0; sub(/^ */, "", t) }
+              fence != "" { if (goal) emit($0); if (substr(t, 1, 3) == fence) fence = ""; next }
+              /^ *(```|~~~)/ { if (goal) { flush(); emit($0) }; fence = substr(t, 1, 3); next }
+              /^ *##?([ \t]|$)/ { if (goal) exit; goal = (tolower($0) ~ /^ *## +goal[ \t#]*$/); gap = 1; next }
+              !goal { next }
+              /^[ \t]*$/ { flush(); gap = 1; next }
+              /^[ \t]*([-*+]|[0-9]+[.)])[ \t]/ { flush(); para = t; cont = "  "; next }
+              { para = para " " $0 }
+              END { flush() }
+            ' "$WHIPHAND_STAGE_PATH"
+            n=$(cat "{{ run.dir }}/issue-number") || exit 1
+            printf '\nRefs: #%s\n' "$n"
+          } > "$msg" || exit 1
+          cat "$msg"
+        output: commit-message.log
+      - id: commit
+        inputs: [commit-message]
+        kind: command
+        # A stage with no diff is a normal stage (the human saw that at
+        # 'accept' and took it anyway) — 'git commit' alone would exit 1 for
+        # "nothing to commit" and fail the run right here, since there is no
+        # expect_exit to forgive it. Checking the index first turns that case
+        # into a clean exit 0 with no commit made; a real commit failure (a
+        # hook, a bad message file) still exits non-zero and fails the run
+        # loudly, exactly as every later stage's clean-history assumption needs.
+        # --cleanup=whitespace: git's default would strip the `#` lines of a
+        # fenced block the stage's ## Goal holds.
+        run: git diff --cached --quiet && echo "nothing to commit for this stage" || git commit --cleanup=whitespace -F "{{ run.dir }}/commit-messages/{{ stage.id }}.txt"
+        output: commit.log
+
+  - id: push
+    kind: command
+    run: git push -u origin HEAD
+    output: push.log
+
+  # No model: the plan's summary (what plan.md says before its first ##
+  # heading, its # title left out), every stage as a checked item with its
+  # ## Goal, the commits since the stages began, and `Closes #<issue>`. As
+  # with the commit message, the body goes to its own file, which 'pr' reads.
+  - id: pr-body
+    kind: command
+    inputs: [plan]
+    run: |
+      LC_ALL=C; export LC_ALL
+      dir="{{ run.dir }}"
+      n=$(cat "$dir/issue-number") || exit 1
+      start=$(cat "$dir/start-commit") || exit 1
+      summary=$(awk '
+        { sub(/\r$/, ""); t = $0; sub(/^ */, "", t) }
+        fence != "" { if (substr(t, 1, 3) == fence) fence = ""; keep($0); next }
+        /^ *(```|~~~)/ { fence = substr(t, 1, 3); keep($0); next }
+        /^ *## / { exit }
+        /^ *# / && !seen { next }
+        { keep($0) }
+        function keep(line) {
+          if (line ~ /^[ \t]*$/) { if (seen) gap = gap "\n"; return }
+          printf "%s%s\n", gap, line; gap = ""; seen = 1
+        }' "$WHIPHAND_ARTIFACT_PLAN") || exit 1
+      {
+        if [ -n "$summary" ]; then printf '%s\n\n' "$summary"; fi
+        printf '## Stages\n'
+        for f in "$dir"/plans/*.md; do
+          [ -f "$f" ] || continue
+          awk -v id="$(basename "$f" .md)" '
+            function keep(line) {
+              if (line ~ /^[ \t]*$/) { if (seen) gap = gap "\n"; return }
+              printf "%s  %s\n", gap, line; gap = ""; seen = 1
+            }
+            { sub(/\r$/, ""); t = $0; sub(/^ */, "", t) }
+            fence != "" { if (goal) keep($0); if (substr(t, 1, 3) == fence) fence = ""; next }
+            /^ *(```|~~~)/ { if (goal) keep($0); fence = substr(t, 1, 3); next }
+            /^# / && title == "" { title = $0; sub(/^# +/, "", title); sub(/[ \t#]*$/, "", title)
+              if (title != "") { printf "\n- [x] %s\n", title; gap = "\n" }; next }
+            /^ *##?([ \t]|$)/ {
+              if (title == "") { title = id; printf "\n- [x] %s\n", id; gap = "\n" }
+              if (goal) exit
+              goal = (tolower($0) ~ /^ *## +goal[ \t#]*$/); next
+            }
+            goal { keep($0) }
+            END { if (title == "") printf "\n- [x] %s\n", id }' "$f" || exit 1
+        done
+        printf '\n## Commits\n\n'
+        git log --reverse --format='- %s' "$start..HEAD" || exit 1
+        printf '\nCloses #%s\n' "$n"
+      } > "$dir/pr-body.md" || exit 1
+      cat "$dir/pr-body.md"
+    output: pr-body.log
+
+  # Opens the pull request, or, when this branch already has an open one (a
+  # resumed run), puts the new body on it instead of opening a second.
+  - id: pr
+    kind: command
+    run: |
+      dir="{{ run.dir }}"
+      if gh pr view --json state -q .state 2>/dev/null | grep -q '^OPEN$'; then
+        gh pr edit --body-file "$dir/pr-body.md" || exit 1
+        gh pr view --json url -q .url
+      else
+        gh pr create --base "{{ inputs.base }}" --title "$(cat "$dir/title.txt")" --body-file "$dir/pr-body.md"
+      fi
+    output: pr.log
+
+  # fix, push, wait, with the wait last: a failing `until` skips the steps
+  # after it, so the wait closes the body. On round 1 there is no CI log yet,
+  # and ci-fix reports "Nothing to fix" and changes nothing.
+  - id: ci-loop
+    kind: loop
+    until: ci
+    max_iterations: 4
+    steps:
+      - id: ci-fix
+        inputs: [ci]
+        kind: agent
+        runner: claude
+        model: sonnet
+        effort: medium
+        mode: headless
+        writes: true
+        tools: [read, search, edit, shell]
+        context: { inputs: inline, tests: tail }
+        output: ci-fix.md
+        prompt: |
+          This is CI round {{ loop.iteration }} of {{ loop.max_iterations }} for this branch's
+          pull request.
+          If no CI log marked VERDICT: FAIL is included, change nothing and write a report
+          whose first line is "Nothing to fix". If the log says no checks were reported,
+          or that gh could not read them, change nothing either: write a report whose first
+          line is "Nothing to fix" and say a human must look (never touch the CI
+          configuration to make checks pass or disappear).
+          Otherwise CI failed. The log's tail shows the checks and the failed jobs' log
+          tails; for more, `gh pr checks` and `gh run view <run-id> --log-failed`. CI may run
+          on other operating systems than this machine, so a failure you cannot reproduce
+          locally is still real: fix the cause, not the test. Fix every failure, run the
+          relevant tests locally, and leave the fix uncommitted; the workflow commits and
+          pushes it. If a failure is unrelated to this branch (flaky infrastructure, an
+          outage), say so and change nothing for it.
+          The first line of your report is the commit subject for your fix: imperative,
+          at most 72 characters, no trailing period. Then the failures you found, what
+          you changed for each, and what you verified.
+      # The subject is the report's first line, cut at 72 bytes on a UTF-8
+      # character boundary; "Fix CI failures" when there is none.
+      - id: ci-push
+        inputs: [ci-fix]
+        kind: command
+        run: |
+          git add -A -- . ":![.]whiphand/runs/*" || exit 1
+          if git diff --cached --quiet; then echo "no fix to push"; exit 0; fi
+          # A fix that edits the CI configuration could make checks pass by
+          # dropping them: stop for a human instead of pushing it.
+          ci_config=$(git diff --cached --name-only -- .github)
+          if [ -n "$ci_config" ]; then
+            printf 'ci-fix changed the CI configuration; a human must review it:\n%s\n' "$ci_config"
+            git reset -q
+            exit 1
+          fi
+          n=$(cat "{{ run.dir }}/issue-number") || exit 1
+          subject=$(LC_ALL=C awk '
+            BEGIN { for (i = 128; i < 192; i++) cont = cont sprintf("%c", i) }
+            {
+              sub(/\r$/, ""); s = $0; sub(/^[ \t#]+/, "", s); sub(/[ \t]+$/, "", s)
+              if (length(s) > 72) {
+                n = 72
+                while (n > 0 && index(cont, substr(s, n + 1, 1))) n--
+                s = substr(s, 1, n)
+              }
+              print s; exit
+            }' "$WHIPHAND_ARTIFACT_CI_FIX")
+          case "$subject" in ''|'Nothing to fix'*) subject="Fix CI failures" ;; esac
+          git commit -m "$subject" -m "Refs: #$n" || exit 1
+          git push
+        output: ci-push.log
+      # Waits for the pull request's checks: after a minute for a fresh push to
+      # register them, it reads every check's bucket (`gh pr checks --json`)
+      # every 30 seconds while any is pending, for up to ci_timeout_minutes
+      # (timeout_ms caps the step, and so that input, at four hours). It
+      # passes only when every check is `pass` or `skipping`: `fail` and
+      # `cancel` (a job that hit its timeout) fail, and the log holds the last
+      # 30 lines of each such GitHub Actions job's log, then the checks, for
+      # 'ci-fix'. A pull request with no checks after five minutes fails,
+      # unless allow_no_checks is `yes` and the branch changed nothing under
+      # .github/workflows: a broken or filtered workflow looks the same.
+      - id: ci
+        kind: command
+        verdict: true
+        timeout_ms: 14400000
+        run: |
+          minutes="{{ inputs.ci_timeout_minutes }}"
+          rows="{{ run.dir }}/ci-checks.tsv"
+          errors="{{ run.dir }}/ci-checks.err"
+          begin=$(date +%s)
+          sleep 60
+          tries=0
+          while :; do
+            gh pr checks --json bucket,name,link --jq '.[] | [.bucket, .name, .link] | @tsv' > "$rows" 2> "$errors"
+            status=$?
+            now=$(date +%s)
+            if [ -s "$rows" ]; then
+              none=
+              awk -F '\t' '$1 == "pending" { found = 1 } END { exit !found }' "$rows" || break
+            elif [ "$status" -eq 0 ] || grep -q 'no checks reported' "$errors"; then
+              none=1
+              [ $((now - begin)) -lt 300 ] || break
+            else
+              # gh itself failed (network, auth): three in a row fail the round.
+              tries=$((tries + 1))
+              if [ "$tries" -ge 3 ]; then
+                cat "$errors"
+                printf 'gh could not read the checks\nVERDICT: FAIL\n'
+                exit 1
+              fi
+            fi
+            [ -s "$rows" ] && tries=0
+            if [ $((now - begin)) -ge $((minutes * 60)) ]; then
+              cat "$rows" "$errors"
+              printf 'CI still pending after %s minutes\nVERDICT: FAIL\n' "$minutes"
+              exit 1
+            fi
+            sleep 30
+          done
+          if [ -n "$none" ]; then
+            cat "$errors"
+            workflows=$(git diff --name-only "$(cat "{{ run.dir }}/start-commit")..HEAD" -- .github/workflows)
+            if [ -n "$workflows" ]; then
+              printf 'No checks were reported, and this branch changed:\n%s\n' "$workflows"
+              printf 'A human must find out why no check runs.\nVERDICT: FAIL\n'
+              exit 1
+            fi
+            if [ "{{ inputs.allow_no_checks }}" = yes ]; then
+              printf 'No checks were reported for this pull request, and allow_no_checks is yes.\nVERDICT: PASS\n'
+              exit 0
+            fi
+            printf 'No checks were reported for this pull request after five minutes. A human must\n'
+            printf 'find out why (or run with allow_no_checks=yes for a repository without CI).\nVERDICT: FAIL\n'
+            exit 1
+          fi
+          awk -F '\t' '$1 == "fail" || $1 == "cancel" { print $3 }' "$rows" |
+            sed -n 's#.*/actions/runs/[0-9][0-9]*/job/\([0-9][0-9]*\).*#\1#p' |
+            while read -r job; do
+              printf '== failed job %s (last 30 lines)\n' "$job"
+              gh run view --job "$job" --log-failed 2>&1 | tail -n 30
+              echo
+            done
+          printf '== checks (bucket, name, link)\n'
+          cat "$rows"
+          echo
+          if awk -F '\t' '$1 != "pass" && $1 != "skipping" { bad = 1 } END { exit !bad }' "$rows"; then
+            printf 'CI did not pass\nVERDICT: FAIL\n'
+            exit 1
+          fi
+          printf 'CI passed\nVERDICT: PASS\n'
+        output: ci.log

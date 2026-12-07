@@ -106,6 +106,7 @@ fn agent_step(raw: &Value) -> AgentStep {
         enabled: None,
         runner: s(raw, "runner").unwrap_or_else(|| "claude".into()),
         model: s(raw, "model"),
+        fallback_model: s(raw, "fallback_model"),
         mode: if raw["mode"] == "interactive" {
             StepMode::Interactive
         } else {
@@ -118,8 +119,12 @@ fn agent_step(raw: &Value) -> AgentStep {
         allow_commits: None,
         effort,
         harvest_timeout_ms: None,
+        timeout_ms: None,
+        max_budget_usd: None,
         mcp: None,
         plugins: None,
+        context: None,
+        tools: None,
     }
 }
 
@@ -155,6 +160,8 @@ fn run_ctx(raw: &Value) -> RunCtx {
         verdicts: record(&raw["verdicts"]),
         restrictions: Record::new(),
         applied: Record::new(),
+        context_packs: Record::new(),
+        budgets: Record::new(),
         inputs: record(&raw["inputs"]),
         loop_frame,
         frame,

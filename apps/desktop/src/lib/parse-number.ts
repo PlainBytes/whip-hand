@@ -22,3 +22,15 @@ export function parsePositiveInt(raw: string): number | undefined {
   const n = Number(trimmed);
   return n > 0 && Number.isSafeInteger(n) ? n : undefined;
 }
+
+/**
+ * A dollar amount — New Run's "Max cost" and the run page's "Resume with more
+ * budget" — as a positive number, or undefined. Digits with at most one decimal
+ * point and an optional leading `$`; nothing `Number` would read leniently.
+ */
+export function parsePositiveUsd(raw: string): number | undefined {
+  const trimmed = raw.trim().replace(/^\$/, '');
+  if (!/^(\d+(\.\d*)?|\.\d+)$/.test(trimmed)) return undefined;
+  const n = Number(trimmed);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}

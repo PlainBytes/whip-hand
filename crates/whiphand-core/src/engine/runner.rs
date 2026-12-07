@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
+use crate::adapters::claude::budget_text;
 use crate::adapters::{
     Adapter, validate_workflow_frontend, validate_workflow_runners, validate_workflow_shell,
 };
@@ -28,14 +29,21 @@ use crate::engine::attachments::{
 };
 use crate::engine::auto_name::auto_name_run;
 use crate::engine::command::{self, capture_footer, capture_header, command_spec};
+use crate::engine::context_pack::{self, ContextPack};
 use crate::engine::enabled::{dropped_ref_sentence, dropped_refs, prune_disabled};
 use crate::engine::frames::{execution_fields, frame_identity, identity_key, loop_refs_js};
 use crate::engine::frontend::Frontend;
 use crate::engine::guidance::headless_prompt;
 use crate::engine::manual::{ManualExtras, build_manual_request, note_artifact, review_artifact};
-use crate::engine::progress::{ProgressParser, progress_error_message, stderr_error_message};
+use crate::engine::progress::{
+    ProgressParser, parse_json_record, progress_error_message, progress_reply_text,
+    stderr_error_message, stopped_at_budget,
+};
 use crate::engine::restrictions;
-use crate::engine::resume::{DoneExecution, ResumePlan, stage_budget_key};
+use crate::engine::resume::{
+    BUDGET_EXHAUSTED, DoneExecution, RUN_AND_STEP_BUDGET, ResumePlan, STEP_BUDGET, stage_budget_key,
+};
+use crate::engine::session_usage::{self, SessionMark, UsageHomes};
 use crate::engine::spec::{self, redact_spawn_event, write_spec_files};
 use crate::engine::stages::{DEFAULT_STAGE_RETRIES, discover_stages, next_stage, odd_stage_names};
 use crate::engine::step_files::{
@@ -50,7 +58,7 @@ use crate::engine::worktree::{
     self, Preflight, WorktreeRecord, WorktreeRequest, record_to_event, record_to_js,
 };
 use crate::event_paths::event_paths_to_workspace;
-use crate::js::Record;
+use crate::js::{Record, is_blank};
 use crate::jsval::{JsObject, JsValue, ObjExt};
 use crate::node_path;
 use crate::obj;
@@ -75,8 +83,8 @@ use crate::template::{
     render_template,
 };
 use crate::types::{
-    ATTACHMENTS_REF, AgentStep, CommandStep, ManualStep, OnFindings, STAGE_REF, Scope, Step,
-    StepMode, Workflow,
+    ATTACHMENTS_REF, AgentStep, CommandStep, ContextInputs, ManualStep, OnFindings, STAGE_REF,
+    Scope, Step, StepMode, Workflow, effective_context,
 };
 use crate::work_dir::{repo_dir, subdir_from_manifest, validate_subdir};
 use crate::yaml_emit::stringify_yaml;
@@ -214,8 +222,14 @@ fn resolve_inputs(
         {
             resolved.insert(key.to_string(), d.clone());
         }
-        if resolved.get(key).is_none() && def.required {
-            problems.push(format!("missing required input '{key}'"));
+        if resolved.get(key).is_none() {
+            if def.required {
+                problems.push(format!("missing required input '{key}'"));
+            } else {
+                // An optional input left out, with no default, is blank: a
+                // step can still name it (`[ -n "{{ inputs.x }}" ]`) and skip.
+                resolved.insert(key.to_string(), String::new());
+            }
         }
     }
     if problems.is_empty() {
@@ -261,6 +275,12 @@ struct State {
     warned_no_git: bool,
     /// The worktree this run created, for `run:start`.
     created_worktree: Option<WorktreeRecord>,
+    /// Steps whose last priced spawn was capped by the run budget's remainder: it was
+    /// the smaller one, tied with the step's, or the step has no budget. A runner stop
+    /// at that cap exhausts the run budget (and, on a tie, the step's too: `over_budget`
+    /// names both then). It decides the stop's label only; a resume's
+    /// `grant_extra_budget` raises whatever is exhausted, whatever the label.
+    run_capped: HashSet<String>,
     /// Why that worktree did not start from the synced upstream, emitted after `run:start`.
     worktree_fallback: Option<String>,
 }
@@ -286,6 +306,12 @@ struct Run<'a, F: Frontend> {
     lease_lost: Arc<Mutex<Option<String>>>,
     run_ended: Cell<bool>,
     run_env: RefCell<Option<tokio::sync::oneshot::Receiver<JsObject>>>,
+    /// What the whole run may record spending, in USD (`budgetUsd` in the manifest): the
+    /// workflow's `budget.usd` (or `--max-cost`, which replaces it), a resume's recorded
+    /// one (raised by `--extra-budget`). `None`: no run budget, nothing checked.
+    run_budget: Option<f64>,
+    /// A spawn whose cost counts $0 toward the run budget has been reported.
+    unknown_cost_noted: Cell<bool>,
     st: RefCell<State>,
 }
 
@@ -563,6 +589,8 @@ pub async fn run_workflow<F: Frontend>(
         verdicts: Record::new(),
         restrictions: restrictions::resolve_all(&effective),
         applied: Record::new(),
+        context_packs: Record::new(),
+        budgets: Record::new(),
         inputs: inputs.clone(),
         loop_frame: None,
         frame: None,
@@ -659,6 +687,15 @@ pub async fn run_workflow<F: Frontend>(
         ),
     };
     drop(claim);
+    let run_budget = match &opts.resume {
+        None => workflow.budget.map(|b| b.usd),
+        Some(plan) => plan.manifest.num_prop("budgetUsd"),
+    };
+    if opts.resume.is_none()
+        && let Some(usd) = run_budget
+    {
+        journal.note_budget(usd);
+    }
 
     let run = Run {
         opts,
@@ -677,6 +714,8 @@ pub async fn run_workflow<F: Frontend>(
         lease_lost,
         run_ended: Cell::new(false),
         run_env: RefCell::new(None),
+        run_budget,
+        unknown_cost_noted: Cell::new(false),
         st: RefCell::new(State {
             ctx,
             verdict: None,
@@ -691,6 +730,7 @@ pub async fn run_workflow<F: Frontend>(
                 .unwrap_or_default(),
             warned_no_git: false,
             created_worktree: continued.clone(),
+            run_capped: HashSet::new(),
             worktree_fallback: None,
         }),
     };
@@ -759,7 +799,13 @@ impl<F: Frontend> Run<'_, F> {
     }
 
     fn fail(&self, message: &str, step_id: Option<&str>) -> Outcome {
-        self.emit(obj! { "type" => "run:error", "stepId" => step_id, "message" => message });
+        self.fail_for(message, step_id, None)
+    }
+
+    /// A failure with a `reason` the manifest keeps (`error.reason`), for a resume or a
+    /// frontend to tell a budget stop from any other: `budget-exhausted`, `step-budget`.
+    fn fail_for(&self, message: &str, step_id: Option<&str>, reason: Option<&str>) -> Outcome {
+        self.emit(obj! { "type" => "run:error", "stepId" => step_id, "message" => message, "reason" => reason });
         self.emit(obj! { "type" => "run:done", "runId" => self.run_id.as_str(), "ok" => false });
         Outcome::Done(self.result(false))
     }
@@ -1179,6 +1225,7 @@ impl<F: Frontend> Run<'_, F> {
         step: &Step,
         before: Option<TreeBefore>,
         verdict_override: Option<&'static str>,
+        harvest_reply: Option<&str>,
     ) -> Result<Outcome, String> {
         let id = step.id();
         if let Some(before) = before {
@@ -1255,7 +1302,7 @@ impl<F: Frontend> Run<'_, F> {
                 self.emit(obj! {
                     "type" => "step:artifact-missing", "stepId" => id, "path" => path.as_str(), "reason" => e.reason,
                 });
-                return Ok(self.fail(&e.message, Some(id)));
+                return Ok(self.fail(&with_reply(e.message, harvest_reply), Some(id)));
             }
             let mut event =
                 obj! { "type" => "step:artifact", "stepId" => id, "path" => path.as_str() };
@@ -1359,7 +1406,9 @@ impl<F: Frontend> Run<'_, F> {
         Some(kept)
     }
 
-    fn with_findings(&self, mut step: AgentStep) -> AgentStep {
+    /// `inlined`: the step's context pack carries its inputs' contents, so the
+    /// findings are pointed to below rather than sent for.
+    fn with_findings(&self, mut step: AgentStep, inlined: bool) -> AgentStep {
         let st = self.st.borrow();
         let finding_ids = get_vec(&st.extra_findings, &step.id);
         let notes = get_vec(&st.extra_notes, &step.id);
@@ -1369,6 +1418,11 @@ impl<F: Frontend> Run<'_, F> {
         let mut lines: Vec<String> = finding_ids
             .iter()
             .map(|id| {
+                if inlined {
+                    return format!(
+                        "A previous review found problems. Its findings are included below as '{id}'; address every one of them."
+                    );
+                }
                 let path = st.ctx.artifacts.get(id).cloned().unwrap_or_default();
                 format!(
                     "A previous review found problems. Read the findings at {} and address every one of them.",
@@ -1396,21 +1450,37 @@ impl<F: Frontend> Run<'_, F> {
         &'s self,
         step_id: &'s str,
         spec: &JsObject,
-        last_error: &'s RefCell<Option<String>>,
+        notes: &'s SpawnNotes,
     ) -> crate::process::launch::LineSink<'s> {
         let format = spec::progress_format(spec);
         let mut parser = format.map(ProgressParser::new);
         Box::new(move |line: &str, stream: ChildStream| {
+            if format.is_some() && stream == ChildStream::Stdout && is_blank(line) {
+                return;
+            }
+            // Only JSON is the runner's structure: any other stdout line is
+            // plain output and logged as such, never dropped.
             if let (Some(p), Some(fmt)) = (parser.as_mut(), format)
                 && stream == ChildStream::Stdout
+                && parse_json_record(line).is_some()
             {
+                // A claude `result` can be several things at once: the spawn's
+                // usage, and either the reason it failed or what it replied.
                 if let Some(progress) = p.parse(line) {
                     self.emit(obj! { "type" => "step:progress", "stepId" => step_id, "progress" => progress });
-                    return;
                 }
                 if let Some(error) = progress_error_message(fmt, line) {
-                    *last_error.borrow_mut() = Some(error.clone());
+                    *notes.error.borrow_mut() = Some(error.clone());
                     self.emit(obj! { "type" => "step:log", "stepId" => step_id, "stream" => "stderr", "line" => error });
+                }
+                if stopped_at_budget(fmt, line) {
+                    notes.budget_stop.set(true);
+                }
+                if let Some(reply) = progress_reply_text(fmt, line) {
+                    for l in reply.lines() {
+                        self.emit(obj! { "type" => "step:log", "stepId" => step_id, "stream" => "stdout", "line" => l });
+                    }
+                    *notes.reply.borrow_mut() = Some(reply);
                 }
                 return;
             }
@@ -1418,7 +1488,7 @@ impl<F: Frontend> Run<'_, F> {
                 "stdout"
             } else {
                 if let Some(error) = format.and_then(|fmt| stderr_error_message(fmt, line)) {
-                    *last_error.borrow_mut() = Some(error);
+                    *notes.error.borrow_mut() = Some(error);
                 }
                 "stderr"
             };
@@ -1435,7 +1505,7 @@ impl<F: Frontend> Run<'_, F> {
         step_id: &str,
         timeout: Option<Duration>,
         artifact: Option<&str>,
-        last_error: &RefCell<Option<String>>,
+        notes: &SpawnNotes,
     ) -> Result<(i32, bool, bool), String> {
         let token = self.signal.child_token();
         let watch = if spec::completes_when_artifact_written(spec) {
@@ -1444,7 +1514,7 @@ impl<F: Frontend> Run<'_, F> {
             None
         };
         let before = watch.as_deref().and_then(stat_of);
-        let sink = self.line_sink(step_id, spec, last_error);
+        let sink = self.line_sink(step_id, spec, notes);
         let fut = self
             .frontend
             .spawn_headless(spec, token.clone(), Some(sink));
@@ -1512,8 +1582,8 @@ impl<F: Frontend> Run<'_, F> {
         use crate::adapters::harness_catalog::{list_mcp_servers, list_plugins};
         use crate::config_home::host_config_home;
         use crate::engine::restrictions::{
-            AppliedRestrictions, McpPolicy, PluginPolicy, copilot_mcp, expand_mcp_references,
-            materialize_mcp, opencode_mcp, plugins_to_disable,
+            AppliedRestrictions, McpPolicy, PluginPolicy, copilot_mcp, copilot_tool_servers,
+            expand_mcp_references, materialize_mcp, opencode_mcp, plugins_to_disable,
         };
         use crate::secret_store::SecretStore;
         if !matches!(
@@ -1534,18 +1604,33 @@ impl<F: Frontend> Run<'_, F> {
         let tree = self.tree();
         let mut applied = AppliedRestrictions::default();
         if adapter == Adapter::Copilot {
-            if policy.mcp != McpPolicy::Unrestricted {
-                let listing = list_mcp_servers(adapter, &tree).await;
-                if let Some((flags, degraded)) = copilot_mcp(&step.id, &policy.mcp, &listing)? {
-                    applied.copilot_mcp = Some(flags);
-                    applied.degradations.extend(degraded);
-                }
+            // Read once, for the MCP flags and for a `tools:` list under any policy but an
+            // allow (which names its servers itself).
+            let needs_listing = policy.mcp != McpPolicy::Unrestricted
+                || (step.tools.is_some() && !matches!(policy.mcp, McpPolicy::Allow(_)));
+            let listing = if needs_listing {
+                Some(list_mcp_servers(adapter, &tree).await)
+            } else {
+                None
+            };
+            // Unrestricted MCP gives no flags (`copilot_mcp` answers `None`).
+            if let Some(listing) = &listing
+                && let Some((flags, degraded)) = copilot_mcp(&step.id, &policy.mcp, listing)?
+            {
+                applied.copilot_mcp = Some(flags);
+                applied.degradations.extend(degraded);
             }
             if policy.plugins != PluginPolicy::Unrestricted {
                 applied.degradations.push(
                     "plugin policy not applied: copilot has no per-session way to switch an installed plugin off, so every installed plugin stays on"
                         .to_string(),
                 );
+            }
+            if step.tools.is_some() {
+                match copilot_tool_servers(&policy.mcp, listing.as_ref()) {
+                    Ok(servers) => applied.copilot_tool_servers = servers,
+                    Err(reason) => applied.tools_unenforced = Some(reason),
+                }
             }
         } else if adapter == Adapter::Opencode {
             if policy.mcp != McpPolicy::Unrestricted {
@@ -1577,6 +1662,12 @@ impl<F: Frontend> Run<'_, F> {
                 "stepId" => step.id.as_str(), "reason" => reason,
             });
         }
+        if let Some(reason) = &applied.tools_unenforced {
+            self.emit(obj! {
+                "type" => "run:degraded", "capability" => "tools",
+                "stepId" => step.id.as_str(), "reason" => reason.as_str(),
+            });
+        }
         let mut st = self.st.borrow_mut();
         if applied.is_empty() {
             st.ctx.applied.remove(&step.id);
@@ -1584,6 +1675,38 @@ impl<F: Frontend> Run<'_, F> {
             st.ctx.applied.insert(step.id.clone(), applied);
         }
         Ok(())
+    }
+
+    /// Builds the context pack (`context:`) of this execution of `step`, when it has
+    /// one, for its prompt to carry (`RunCtx::context_packs`). Its inputs are the ones
+    /// `execute_agent` gives the prompt: scoped to the frame, plus review findings.
+    async fn prepare_context_pack(
+        &self,
+        step: &AgentStep,
+        frame: Option<&Frame>,
+    ) -> Option<ContextPack> {
+        let Some(context) = effective_context(&self.effective, step) else {
+            self.st.borrow_mut().ctx.context_packs.remove(&step.id);
+            return None;
+        };
+        let mut scoped = step.clone();
+        scoped.inputs = self.scope_inputs(&step.id, &step.inputs, frame);
+        let inputs = self.with_findings(scoped, false).inputs.unwrap_or_default();
+        let logs: HashSet<String> = flatten_steps(&self.effective.steps)
+            .into_iter()
+            .filter_map(|f| match f.step {
+                Step::Command(c) if c.output.is_some() => Some(c.id.clone()),
+                _ => None,
+            })
+            .collect();
+        let pack =
+            context_pack::build(&self.ctx(), &inputs, context, &logs, self.opts.dry_run).await;
+        self.st
+            .borrow_mut()
+            .ctx
+            .context_packs
+            .insert(step.id.clone(), pack.text.clone());
+        Some(pack)
     }
 
     async fn execute_agent(
@@ -1595,26 +1718,69 @@ impl<F: Frontend> Run<'_, F> {
         if let Err(msg) = self.apply_restrictions(adapter, step).await {
             return Ok(self.fail(&msg, Some(&step.id)));
         }
+        if let Some(reason) = budget_degradation(adapter, step) {
+            self.emit(obj! {
+                "type" => "run:degraded", "capability" => "budget",
+                "stepId" => step.id.as_str(), "reason" => reason,
+            });
+        }
+        if let Some(reason) = fallback_model_degradation(adapter, step) {
+            self.emit(obj! {
+                "type" => "run:degraded", "capability" => "fallback-model",
+                "stepId" => step.id.as_str(), "reason" => reason,
+            });
+        }
         let artifact = artifact_path(&self.run_dir, &step.output, frame);
         self.record_artifact(&step.id, &artifact);
         ensure_artifact_dir(&artifact).map_err(|e| e.to_string())?;
 
         let mut eff = step.clone();
         eff.inputs = self.scope_inputs(&step.id, &step.inputs, frame);
-        let mut eff = self.with_findings(eff);
-        if eff.verdict == Some(true) {
-            eff.prompt = format!("{}\n\n{VERDICT_INSTRUCTION}", eff.prompt);
-        }
-        if step.mode == StepMode::Headless {
-            eff.prompt = format!(
-                "{}\n\nWrite your '{}' artifact to: {}",
-                headless_prompt(&step.id, step.writes, &self.ctx(), &eff.prompt),
-                step.output,
-                to_workspace(&artifact, &self.tree())
-            );
+        let pack = self.st.borrow().ctx.context_packs.get(&step.id).cloned();
+        let inlined = pack.is_some()
+            && effective_context(&self.effective, step)
+                .is_some_and(|c| c.inputs == ContextInputs::Inline);
+        let mut eff = self.with_findings(eff, inlined);
+        let write_line = format!(
+            "Write your '{}' artifact to: {}",
+            step.output,
+            to_workspace(&artifact, &self.tree())
+        );
+        if let Some(pack) = pack {
+            // The prompt ends with what to produce: the pack goes between the task and
+            // the verdict and artifact instructions. It is appended unrendered
+            // (`agent_prompt`), so they travel with it.
+            let mut closing = vec![pack];
+            if eff.verdict == Some(true) {
+                closing.push(VERDICT_INSTRUCTION.to_string());
+            }
+            if step.mode == StepMode::Headless {
+                eff.prompt = headless_prompt(&step.id, step.writes, &self.ctx(), &eff.prompt);
+                closing.push(write_line);
+            }
+            closing.retain(|part| !part.is_empty());
+            self.st
+                .borrow_mut()
+                .ctx
+                .context_packs
+                .insert(step.id.clone(), closing.join("\n\n"));
+        } else {
+            if eff.verdict == Some(true) {
+                eff.prompt = format!("{}\n\n{VERDICT_INSTRUCTION}", eff.prompt);
+            }
+            if step.mode == StepMode::Headless {
+                eff.prompt = format!(
+                    "{}\n\n{write_line}",
+                    headless_prompt(&step.id, step.writes, &self.ctx(), &eff.prompt),
+                );
+            }
         }
 
         if self.opts.dry_run {
+            if let Some(failed) = self.price_spawn(step) {
+                return Ok(failed);
+            }
+            self.note_unknown_cost(adapter, step);
             let ctx = self.ctx();
             let main = if step.mode == StepMode::Interactive {
                 adapter.interactive(&eff, &ctx)?
@@ -1646,16 +1812,27 @@ impl<F: Frontend> Run<'_, F> {
             return Ok(self.fail(&f, Some(&step.id)));
         }
 
+        // What the harvest said back, for a failure it does not explain itself.
+        let mut harvest_reply = None;
         if step.mode == StepMode::Interactive {
+            // Nothing left to spend: fail before a human puts work into the session.
+            if let Some(failed) = self.price_spawn(step) {
+                return Ok(failed);
+            }
+            self.note_unknown_cost(adapter, step);
             let main = match self.prepare_interactive(adapter, &eff)? {
                 Ok(spec) => spec,
                 Err(failed) => return Ok(failed),
             };
+            let usage_mark = self.session_usage_mark(step, &main);
             self.emit(obj! { "type" => "step:spawn", "stepId" => step.id.as_str(), "spec" => main.clone(), "phase" => "main" });
             let session_exit = self
                 .frontend
                 .run_interactive(&main, self.signal.child_token(), Box::new(|e| self.emit(e)))
                 .await?;
+            if !self.aborted() {
+                self.record_session_usage(step, &main, &usage_mark);
+            }
             let capture_fresh =
                 adapter.capabilities().session_id_capture && !self.ctx().is_resumed(&step.id);
             if self.aborted() || session_exit != 0 {
@@ -1682,20 +1859,24 @@ impl<F: Frontend> Run<'_, F> {
                     Some(&step.id),
                 ));
             }
+            // The harvest gets what the session (and earlier attempts) left.
+            if let Some(failed) = self.price_spawn(step) {
+                return Ok(failed);
+            }
             let h_spec = adapter.harvest(&eff, &self.ctx())?;
             if let Some(failed) = self.write_files_or_fail(&h_spec, &step.id) {
                 return Ok(failed);
             }
             self.emit(obj! { "type" => "step:spawn", "stepId" => step.id.as_str(), "spec" => h_spec.clone(), "phase" => "harvest" });
             let timeout_ms = step.harvest_timeout_ms.unwrap_or(300_000);
-            let last_error = RefCell::new(None);
+            let notes = SpawnNotes::default();
             let (exit, timed_out, completed) = self
                 .spawn_with(
                     &h_spec,
                     &step.id,
                     Some(Duration::from_millis(timeout_ms)),
                     Some(&artifact),
-                    &last_error,
+                    &notes,
                 )
                 .await?;
             if !completed && timed_out {
@@ -1713,35 +1894,290 @@ impl<F: Frontend> Run<'_, F> {
             self.emit(obj! {
                 "type" => "step:done", "stepId" => step.id.as_str(), "exitCode" => if completed { 0 } else { i64::from(exit) },
             });
+            if let Some(failed) = self.over_budget(step, notes.budget_stop.get()) {
+                return Ok(failed);
+            }
             if !completed && exit != 0 {
                 let base = format!("harvest for step '{}' exited with code {exit}", step.id);
-                return Ok(self.fail(&with_last_error(base, &last_error), Some(&step.id)));
+                return Ok(self.fail(&with_last_error(base, &notes.error), Some(&step.id)));
             }
+            harvest_reply = notes.reply.into_inner();
         } else {
+            if let Some(failed) = self.price_spawn(step) {
+                return Ok(failed);
+            }
+            self.note_unknown_cost(adapter, step);
             let spec = adapter.headless(&eff, &self.ctx())?;
             if let Some(failed) = self.write_files_or_fail(&spec, &step.id) {
                 return Ok(failed);
             }
             self.emit(obj! { "type" => "step:spawn", "stepId" => step.id.as_str(), "spec" => spec.clone(), "phase" => "main" });
-            let last_error = RefCell::new(None);
-            let (exit, _, completed) = self
-                .spawn_with(&spec, &step.id, None, Some(&artifact), &last_error)
+            let notes = SpawnNotes::default();
+            let (exit, timed_out, completed) = self
+                .spawn_with(
+                    &spec,
+                    &step.id,
+                    step.timeout_ms.map(Duration::from_millis),
+                    Some(&artifact),
+                    &notes,
+                )
                 .await?;
             if self.aborted() {
                 return Ok(self.cancelled());
             }
+            if timed_out && !completed {
+                // `spawn_with` cancelled the spawn, which kills its process tree. This
+                // returns before the after-the-fact budget check below, which is fine: the
+                // step fails either way, what it spent is recorded, and the next attempt's
+                // `price_spawn` counts it.
+                let ms = step.timeout_ms.unwrap_or_default();
+                self.emit(
+                    obj! { "type" => "step:timeout", "stepId" => step.id.as_str(), "timeoutMs" => ms },
+                );
+                return Ok(self.fail(
+                    &format!("agent step '{}' timed out after {ms}ms", step.id),
+                    Some(&step.id),
+                ));
+            }
             self.emit(obj! {
                 "type" => "step:done", "stepId" => step.id.as_str(), "exitCode" => if completed { 0 } else { i64::from(exit) },
             });
+            if let Some(failed) = self.over_budget(step, notes.budget_stop.get()) {
+                return Ok(failed);
+            }
             if !completed && exit != 0 {
                 let base = format!("step '{}' exited with code {exit}", step.id);
-                return Ok(self.fail(&with_last_error(base, &last_error), Some(&step.id)));
+                return Ok(self.fail(&with_last_error(base, &notes.error), Some(&step.id)));
             }
         }
         if let Some(moved) = self.check_head(step, head).await {
             return Ok(self.fail(&moved, Some(&step.id)));
         }
-        self.finish_step(&as_step, before, None).await
+        self.finish_step(&as_step, before, None, harvest_reply.as_deref())
+            .await
+    }
+
+    /// A step with `max_budget_usd`: what its execution has recorded spending across
+    /// every attempt of it in the run, and the budget. `None` without one.
+    /// The budget is `max_budget_usd` plus what a resume's `--extra-budget` granted this
+    /// execution (`extraBudgetUsd` on its row).
+    fn budget_of(&self, step: &AgentStep) -> Option<(f64, f64)> {
+        let budget = step.max_budget_usd? + self.journal.execution_extra_budget_usd(&step.id);
+        Some((self.journal.execution_cost_usd(&step.id), budget))
+    }
+
+    /// Before any agent spawn, with a run budget: what the run may still spend; or, with
+    /// nothing left, the run's stop (`budget-exhausted`, resumable). `Ok(None)` without a
+    /// run budget.
+    /// `step_spent` is the step's own budget figures, so a stop names both budgets
+    /// when both have run out.
+    fn run_budget_left(
+        &self,
+        step_id: &str,
+        step_spent: Option<(f64, f64)>,
+    ) -> Result<Option<f64>, Outcome> {
+        let Some(budget) = self.run_budget else {
+            return Ok(None);
+        };
+        let spent = self.journal.run_cost_usd();
+        let left = budget - spent;
+        if nothing_left(left) {
+            return Err(self.run_exhausted(spent, budget, step_id, step_spent));
+        }
+        Ok(Some(left))
+    }
+
+    /// The run's stop on its run budget, resumable: `budget-exhausted`, or
+    /// `run-and-step-budget` when the step's own `max_budget_usd` (`step_spent`: what it
+    /// recorded, and its budget) has nothing left either.
+    fn run_exhausted(
+        &self,
+        spent: f64,
+        budget: f64,
+        step_id: &str,
+        step_spent: Option<(f64, f64)>,
+    ) -> Outcome {
+        match step_spent.filter(|(s, b)| nothing_left(b - s)) {
+            Some((step_spent, step_budget)) => self.fail_for(
+                &format!(
+                    "run budget and step '{step_id}''s max_budget_usd exhausted: {} recorded of the run's {} budget, {} of the step's {}{}",
+                    usd(spent),
+                    usd(budget),
+                    usd(step_spent),
+                    usd(step_budget),
+                    self.more_budget_hint()
+                ),
+                Some(step_id),
+                Some(RUN_AND_STEP_BUDGET),
+            ),
+            None => self.fail_for(
+                &format!(
+                    "run budget exhausted: {} recorded of its {} budget{}",
+                    usd(spent),
+                    usd(budget),
+                    self.more_budget_hint()
+                ),
+                Some(step_id),
+                Some(BUDGET_EXHAUSTED),
+            ),
+        }
+    }
+
+    /// How to continue a run a budget stopped, ending its failure message.
+    fn more_budget_hint(&self) -> String {
+        format!(
+            "; resume with more budget to continue (whiphand run --resume {} --extra-budget <usd>)",
+            self.run_id
+        )
+    }
+
+    /// Before every spawn of an agent step: the run budget, then the step's own. What
+    /// the spawn may still spend (the smaller of the two) goes to the adapter
+    /// (`ctx.budgets`); with nothing left of either, the run stops.
+    fn price_spawn(&self, step: &AgentStep) -> Option<Outcome> {
+        let mut left = match self.run_budget_left(&step.id, self.budget_of(step)) {
+            Ok(left) => left,
+            Err(stopped) => return Some(stopped),
+        };
+        if let Some((spent, budget)) = self.budget_of(step) {
+            let step_left = budget - spent;
+            if nothing_left(step_left) {
+                return Some(self.fail_for(
+                    &format!(
+                        "step '{}' has no budget left: {} recorded of its max_budget_usd {}{}",
+                        step.id,
+                        usd(spent),
+                        usd(budget),
+                        self.more_budget_hint()
+                    ),
+                    Some(&step.id),
+                    Some(STEP_BUDGET),
+                ));
+            }
+            left = Some(left.map_or(step_left, |run_left| run_left.min(step_left)));
+        }
+        let run_capped = self
+            .run_budget_remaining()
+            .is_some_and(|run_left| left.is_some_and(|l| run_left <= l));
+        {
+            let mut st = self.st.borrow_mut();
+            if run_capped {
+                st.run_capped.insert(step.id.clone());
+            } else {
+                st.run_capped.remove(&step.id);
+            }
+        }
+        if let Some(left) = left {
+            self.st
+                .borrow_mut()
+                .ctx
+                .budgets
+                .insert(step.id.clone(), left);
+        }
+        None
+    }
+
+    /// With a run budget, the first spawn of the run whose cost is not recorded in USD
+    /// (it counts $0) gets a `run:degraded` (`run-budget`), once per run.
+    fn note_unknown_cost(&self, adapter: Adapter, step: &AgentStep) {
+        if self.run_budget.is_none() || self.unknown_cost_noted.get() {
+            return;
+        }
+        let why = if adapter == Adapter::Copilot {
+            "copilot reports premium requests, not a USD cost"
+        } else if step.mode == StepMode::Interactive {
+            "an interactive session records no USD cost (a claude harvest's is counted)"
+        } else {
+            return;
+        };
+        self.unknown_cost_noted.set(true);
+        self.emit(obj! {
+            "type" => "run:degraded", "capability" => "run-budget",
+            "reason" => format!(
+                "step '{}' is the first spawn the run budget cannot count: {why}, so it, and any later one like it, counts $0",
+                step.id
+            ),
+        });
+    }
+
+    /// After a step's last spawn: its failure when what it recorded is over its budget
+    /// (checked here for every runner, after the fact), or its runner stopped there.
+    ///
+    /// Claude is capped at the smaller of the run's and the step's remainder, so a stop
+    /// there is the run budget's when the run's remainder was the cap it got (or the run
+    /// budget is used up now): the run stops as `budget-exhausted`, or as
+    /// `run-and-step-budget` when the step's own budget is used up too (a tie). Only a
+    /// stop at the step's own remainder alone, or a recorded cost over `max_budget_usd`
+    /// with run budget left, is `step-budget`.
+    fn over_budget(&self, step: &AgentStep, stopped: bool) -> Option<Outcome> {
+        let step_budget = self.budget_of(step);
+        let over_step = step_budget.is_some_and(|(spent, budget)| spent > budget);
+        if !stopped && !over_step {
+            return None;
+        }
+        if let Some(budget) = self.run_budget {
+            let spent = self.journal.run_cost_usd();
+            let run_capped = self.st.borrow().run_capped.contains(&step.id);
+            if nothing_left(budget - spent) || (stopped && run_capped) {
+                return Some(self.run_exhausted(spent, budget, &step.id, step_budget));
+            }
+        }
+        let (spent, budget) = step_budget?;
+        let how = if stopped { "stopped at" } else { "went over" };
+        Some(self.fail_for(
+            &format!(
+                "step '{}' {how} its max_budget_usd: {} recorded of {}{}",
+                step.id,
+                usd(spent),
+                usd(budget),
+                self.more_budget_hint()
+            ),
+            Some(&step.id),
+            Some(STEP_BUDGET),
+        ))
+    }
+
+    /// What is left of the run budget now, without stopping anything.
+    fn run_budget_remaining(&self) -> Option<f64> {
+        self.run_budget
+            .map(|budget| budget - self.journal.run_cost_usd())
+    }
+
+    /// Where the session's own record ends before it runs, so only what this
+    /// session adds to it is counted (see `session_usage`).
+    fn session_usage_mark(&self, step: &AgentStep, spec: &JsObject) -> SessionMark {
+        let Some(sid) = self.st.borrow().ctx.session_ids.get(&step.id).cloned() else {
+            return SessionMark::default();
+        };
+        let cwd = spec.str_prop("cwd").unwrap_or_default();
+        session_usage::mark(&step.runner, &sid, cwd, &UsageHomes::live())
+    }
+
+    /// An interactive session reports no spend of its own: once it has
+    /// ended, its tokens are read from the runner's record of it and folded
+    /// in as that spawn's usage, which the harvest's then adds to. When they
+    /// cannot be read the step keeps whatever its harvest reports, and the
+    /// run says so.
+    fn record_session_usage(&self, step: &AgentStep, spec: &JsObject, mark: &SessionMark) {
+        let sid = self.st.borrow().ctx.session_ids.get(&step.id).cloned();
+        let cwd = spec.str_prop("cwd").unwrap_or_default();
+        let read = session_usage::read(
+            &step.runner,
+            sid.as_deref().unwrap_or_default(),
+            cwd,
+            &UsageHomes::live(),
+            mark,
+        );
+        match read {
+            Ok(Some(usage)) => {
+                self.emit(obj! { "type" => "step:progress", "stepId" => step.id.as_str(), "progress" => usage });
+            }
+            Ok(None) => {}
+            Err(reason) => self.emit(obj! {
+                "type" => "run:degraded", "capability" => "usage", "stepId" => step.id.as_str(),
+                "reason" => format!("{reason}; the session's own usage is not recorded"),
+            }),
+        }
     }
 
     async fn record_capture(&self, adapter: Adapter, step: &AgentStep) -> Option<String> {
@@ -1794,14 +2230,14 @@ impl<F: Frontend> Run<'_, F> {
         }
         self.emit(obj! { "type" => "step:spawn", "stepId" => step.id.as_str(), "spec" => spec.clone(), "phase" => "main" });
         let spec = command::spawned(step, spec);
-        let last_error = RefCell::new(None);
+        let notes = SpawnNotes::default();
         let (exit, timed_out, _) = self
             .spawn_with(
                 &spec,
                 &step.id,
                 step.timeout_ms.map(Duration::from_millis),
                 None,
-                &last_error,
+                &notes,
             )
             .await?;
         let timed_out = timed_out && !self.aborted();
@@ -1841,7 +2277,7 @@ impl<F: Frontend> Run<'_, F> {
                 Some(&step.id),
             ));
         }
-        self.finish_step(&as_step, before, Some(v)).await
+        self.finish_step(&as_step, before, Some(v), None).await
     }
 
     async fn manual_extras(&self, frame: Option<&Frame>) -> ManualExtras {
@@ -1872,6 +2308,35 @@ impl<F: Frontend> Run<'_, F> {
             notes,
             force_inputs: exhausted.into_iter().map(|(_, until, _)| until).collect(),
         }
+    }
+
+    /// `attest:`: each file's path and SHA-256 as the human approved it.
+    /// A file that cannot be read fails the gate: an approval of nothing
+    /// must not read as an approval of something.
+    fn attest(&self, step: &ManualStep) -> Result<Vec<JsValue>, String> {
+        let scope = self.ctx().scope();
+        let tree = self.tree();
+        let mut out = Vec::new();
+        for template in step.attest.iter().flatten() {
+            let rendered = crate::template::render_template(template, &scope).map_err(|e| e.0)?;
+            let path = if crate::node_path::is_absolute(&rendered) {
+                rendered
+            } else {
+                crate::node_path::resolve(&crate::node_path::join(&[&tree, &rendered]))
+            };
+            let fwd = crate::path_form::to_fwd_abs(&path);
+            let bytes = std::fs::read(&path).map_err(|e| {
+                format!(
+                    "cannot attest {fwd}: {}; the file this gate approves must exist when it is answered",
+                    crate::process::launch::errno_name_of(&e)
+                )
+            })?;
+            out.push(JsValue::Obj(obj! {
+                "path" => fwd,
+                "sha256" => crate::stage_check::sha256_hex(&bytes),
+            }));
+        }
+        Ok(out)
     }
 
     async fn execute_manual(
@@ -1926,7 +2391,28 @@ impl<F: Frontend> Run<'_, F> {
         if self.aborted() {
             return Ok(self.cancelled());
         }
-        self.emit(obj! { "type" => "step:manual-resolved", "stepId" => step.id.as_str(), "choice" => answer.choice.as_str() });
+        let attested = if answer.choice == "continue" && step.attest.is_some() {
+            match self.attest(step) {
+                Ok(list) => Some(list),
+                Err(reason) => {
+                    // The human did answer; the event says so, and that the
+                    // answer was not recorded as an approval, and why.
+                    self.emit(obj! { "type" => "step:manual-resolved", "stepId" => step.id.as_str(), "choice" => answer.choice.as_str(), "error" => reason.as_str() });
+                    self.emit(obj! { "type" => "step:done", "stepId" => step.id.as_str(), "exitCode" => 1u32 });
+                    return Ok(self.fail(
+                        &format!("{kind} step '{}': {reason}", step.id),
+                        Some(&step.id),
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+        let mut resolved = obj! { "type" => "step:manual-resolved", "stepId" => step.id.as_str(), "choice" => answer.choice.as_str() };
+        if let Some(list) = attested {
+            resolved.set("attested", JsValue::Arr(list));
+        }
+        self.emit(resolved);
         let code: u32 = if answer.choice == "abort" { 1 } else { 0 };
         self.emit(obj! { "type" => "step:done", "stepId" => step.id.as_str(), "exitCode" => code });
         if answer.choice == "abort" {
@@ -1956,8 +2442,13 @@ impl<F: Frontend> Run<'_, F> {
         } else {
             Step::Manual(step.clone())
         };
-        self.finish_step(&kind_step, None, Some(verdict_from_choice(&answer.choice)))
-            .await
+        self.finish_step(
+            &kind_step,
+            None,
+            Some(verdict_from_choice(&answer.choice)),
+            None,
+        )
+        .await
     }
 
     fn execute_step<'s>(&'s self, step: &'s Step, frame: Option<Frame>) -> Step2<'s> {
@@ -2022,6 +2513,10 @@ impl<F: Frontend> Run<'_, F> {
                 Outcome::Continue
             });
         }
+        let pack = match step {
+            Step::Agent(a) => self.prepare_context_pack(a, frame).await,
+            _ => None,
+        };
         let mut start =
             obj! { "type" => "step:start", "stepId" => step.id(), "kind" => step.kind() };
         if let Step::Agent(a) = step {
@@ -2029,14 +2524,26 @@ impl<F: Frontend> Run<'_, F> {
             start.set("model", a.model.clone());
             start.set("mode", a.mode.as_str());
         }
+        if let Some(p) = &pack {
+            start.set("contextPack", p.summary());
+        }
         start.assign(&execution_fields(&idn));
         self.emit(start);
+        if let Some(reason) = pack.and_then(|p| p.degraded) {
+            self.emit(obj! { "type" => "run:degraded", "capability" => "context-pack", "stepId" => step.id(), "reason" => reason });
+        }
         match step {
             Step::Agent(a) => {
                 let outcome = self.execute_agent(a, frame).await;
                 // The server definitions outlive the spawn only as long as the step does.
                 clear_step_file(&self.run_dir, &a.id, MCP_CONFIG);
                 clear_step_file(&self.run_dir, &a.id, COPILOT_MCP_CONFIG);
+                {
+                    let mut st = self.st.borrow_mut();
+                    st.ctx.context_packs.remove(&a.id);
+                    st.ctx.budgets.remove(&a.id);
+                    st.run_capped.remove(&a.id);
+                }
                 outcome
             }
             Step::Command(c) => self.execute_command(c, frame).await,
@@ -2520,6 +3027,9 @@ impl<F: Frontend> Run<'_, F> {
             format!("The review found problems. The findings are in {path}. Read them and work with me to resolve them.")
         });
         let adapter = Adapter::get(&src.runner).expect("validated at start");
+        if let Err(stopped) = self.run_budget_left(&src.id, None) {
+            return Ok(Some(stopped));
+        }
         let triage = AgentStep {
             id: format!("{}-triage", src.id),
             mode: StepMode::Interactive,
@@ -2535,6 +3045,7 @@ impl<F: Frontend> Run<'_, F> {
                 .session_ids
                 .insert(triage.id.clone(), crate::random::uuid_v4());
         }
+        self.note_unknown_cost(adapter, &triage);
         let spec = match self.prepare_interactive(adapter, &triage)? {
             Ok(s) => s,
             Err(failed) => return Ok(Some(failed)),
@@ -2547,6 +3058,86 @@ impl<F: Frontend> Run<'_, F> {
         }
         Ok(None)
     }
+}
+
+/// What a headless spawn's output said about how it went, kept for the
+/// failure message: the reason it gave for failing, and (a harvest only) its
+/// reply.
+#[derive(Default)]
+struct SpawnNotes {
+    error: RefCell<Option<String>>,
+    reply: RefCell<Option<String>>,
+    /// The runner said it stopped at its `--max-budget-usd`.
+    budget_stop: Cell<bool>,
+}
+
+/// Why a step's `max_budget_usd` is not capped by its runner, if it is not: only a
+/// headless claude spawn takes a cap. A runner that reports a USD cost is checked after
+/// the fact; copilot reports none, so its steps are never failed for cost.
+fn budget_degradation(adapter: Adapter, step: &AgentStep) -> Option<&'static str> {
+    step.max_budget_usd?;
+    let interactive = step.mode == StepMode::Interactive;
+    match adapter {
+        Adapter::Claude if !interactive => None,
+        Adapter::Claude => Some(
+            "an interactive claude session takes no spending cap and records no cost; its harvest is capped at what is left",
+        ),
+        Adapter::Copilot => Some(
+            "copilot reports premium requests, not a USD cost, so max_budget_usd is not checked",
+        ),
+        Adapter::Opencode if interactive => Some(
+            "opencode takes no spending cap and its session's cost is not read; the step fails after it ends if its recorded cost is over max_budget_usd",
+        ),
+        Adapter::Opencode => Some(
+            "opencode takes no spending cap; the step fails after it ends if its recorded cost is over max_budget_usd",
+        ),
+    }
+}
+
+/// Why a step's `fallback_model` is not passed to its runner: only claude takes one
+/// (`--fallback-model`); the others run on `model` alone. `None` without the field.
+fn fallback_model_degradation(adapter: Adapter, step: &AgentStep) -> Option<&'static str> {
+    step.fallback_model.as_ref()?;
+    match adapter {
+        Adapter::Claude => None,
+        Adapter::Copilot => {
+            Some("copilot has no fallback model flag; the step runs on its model alone")
+        }
+        Adapter::Opencode => {
+            Some("opencode has no fallback model flag; the step runs on its model alone")
+        }
+    }
+}
+
+/// Whether a budget's remainder is gone: under the hundredth of a cent
+/// `--max-budget-usd` could still be given.
+fn nothing_left(left: f64) -> bool {
+    budget_text(left).parse::<f64>().unwrap_or(0.0) <= 0.0
+}
+
+/// A dollar figure in a budget failure: to the hundredth of a cent, trailing zeros off.
+fn usd(amount: f64) -> String {
+    format!("${}", budget_text(amount))
+}
+
+/// How much of a harvest's reply a failure message quotes.
+const REPLY_MAX_CHARS: usize = 300;
+
+/// `message`, then the harvest's reply on one line and cut to a readable
+/// length: why it wrote no artifact is usually in what it said.
+fn with_reply(message: String, reply: Option<&str>) -> String {
+    let Some(reply) = reply else { return message };
+    let flat = reply.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.is_empty() {
+        return message;
+    }
+    let quoted = if flat.chars().count() > REPLY_MAX_CHARS {
+        let cut: String = flat.chars().take(REPLY_MAX_CHARS - 1).collect();
+        format!("{}…", cut.trim_end())
+    } else {
+        flat
+    };
+    format!("{message} (the harvest replied: {quoted})")
 }
 
 fn with_last_error(message: String, last: &RefCell<Option<String>>) -> String {

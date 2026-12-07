@@ -135,6 +135,14 @@ pub async fn show_prefix(workdir: &Path) -> GitResult<String> {
     }
 }
 
+/// `git rev-parse --show-toplevel`: the root of `workdir`'s working tree.
+pub async fn show_toplevel(workdir: &Path) -> GitResult<String> {
+    match git(workdir, &["rev-parse", "--show-toplevel"]).await {
+        Ok(stdout) => GitResult::Ok(trimmed(&stdout)),
+        Err(e) => classify(&e),
+    }
+}
+
 /// The commit `rev` names, or `None` when it names none.
 pub async fn rev_parse_commit(workdir: &Path, rev: &str) -> GitResult<Option<String>> {
     let spec = format!("{rev}^{{commit}}");

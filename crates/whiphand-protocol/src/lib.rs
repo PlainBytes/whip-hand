@@ -624,6 +624,10 @@ pub struct StartRunParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub max_iterations: Option<u32>,
+    /// `whiphand run --max-cost`: the run budget in USD, replacing the workflow's `budget:`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_cost: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub name: Option<String>,
@@ -669,6 +673,11 @@ pub struct ResumeRunParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub extra_iterations: Option<u32>,
+    /// `whiphand run --resume --extra-budget`: USD added to the run budget and to a step
+    /// that stopped at its own `max_budget_usd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub extra_budget: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1189,6 +1198,10 @@ pub struct RunDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub max_iterations: Option<String>,
+    /// The `--max-cost` field, as typed, not yet a number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_cost: Option<String>,
     /// The form's `--yes` toggle; absent means off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

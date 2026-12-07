@@ -22,7 +22,8 @@ use crate::active_time::{add_waited, close_wait, open_wait};
 use crate::execution_key::same_loop_refs;
 use crate::jsval::{self, JsObject, JsValue, ObjExt};
 use crate::log_rows::{
-    format_log_line, format_note_line, merge_usage, progress_action_text, summarize_event,
+    SpawnUsage, format_log_line, format_note_line, merge_usage, progress_action_text,
+    summarize_event, without_usage,
 };
 use crate::obj;
 use crate::path_form::{to_fwd_abs, to_native, to_run_rel};
@@ -112,6 +113,8 @@ struct Inner {
     lease_lost: bool,
     /// The row each step id's events currently apply to, by index into `steps`.
     current: HashMap<String, usize>,
+    /// Each step id's usage in its current execution, spawn by spawn.
+    spawn_usage: HashMap<String, SpawnUsage>,
     seq: u64,
     cap: u64,
     run_log_bytes: u64,
@@ -161,6 +164,26 @@ fn truthy(v: &JsValue) -> bool {
     }
 }
 
+/// Moves the cost `progress` shows into the row's `earlierCostUsd` before an execution
+/// starts `progress` over (a retry's first report, a resume), so what every attempt of
+/// the row spent stays on record for a budget to count.
+fn carry_cost(row: &mut JsObject, progress: &JsObject) {
+    let Some(cost) = progress.prop("costUsd").as_f64().filter(|c| *c > 0.0) else {
+        return;
+    };
+    let earlier = row.prop("earlierCostUsd").as_f64().unwrap_or(0.0);
+    row.set("earlierCostUsd", earlier + cost);
+}
+
+/// What one row's execution has recorded spending, in USD, every attempt of it so far
+/// included: `earlierCostUsd` plus the current attempt's `progress.costUsd`. A spawn that
+/// reported no USD cost (copilot) adds nothing.
+pub fn row_cost_usd(row: &JsObject) -> f64 {
+    let earlier = row.prop("earlierCostUsd").as_f64().unwrap_or(0.0);
+    let now = row.prop("progress").get("costUsd").as_f64().unwrap_or(0.0);
+    earlier + now
+}
+
 /// Clears an entry the resume is about to run again; `done` and `disabled`
 /// rows are history and stay as they are. `attempted` is sticky: it is the
 /// only evidence left that a reset step once got as far as running.
@@ -175,6 +198,9 @@ fn reset_unfinished(step: &JsValue) -> JsValue {
     let attempted = status.as_str() != Some("pending")
         || strict_eq(row.prop("attempted"), &JsValue::Bool(true));
     let mut keep = row.clone();
+    if let Some(progress) = row.prop("progress").as_obj() {
+        carry_cost(&mut keep, progress);
+    }
     for key in [
         "startedAt",
         "endedAt",
@@ -359,12 +385,27 @@ impl Inner {
             .as_obj()
             .cloned()
             .unwrap_or_default();
+        let mut replaced = None;
         let next = if p.str_prop("kind") == Some("tool") {
             existing.spread(&obj! { "lastAction" => progress_action_text(p) })
         } else {
-            merge_usage(&existing, p)
+            let spawns = self.spawn_usage.entry(step_id.to_string()).or_default();
+            // A reused row (a findings retry, a resumed step) still holds the
+            // last execution's figures: its first report starts them over.
+            let base = if spawns.is_empty() {
+                let base = without_usage(&existing);
+                replaced = Some(existing);
+                base
+            } else {
+                existing
+            };
+            merge_usage(&base, &spawns.report(p))
         };
-        self.row_mut(i).set("progress", next);
+        let row = self.row_mut(i);
+        if let Some(earlier) = &replaced {
+            carry_cost(row, earlier);
+        }
+        row.set("progress", next);
     }
 
     /// Once the run is over no step can still be in flight. The blamed step
@@ -513,7 +554,7 @@ impl Inner {
                     "loopId" => p("loopId"), "iteration" => p("iteration"), "outerLoops" => p("outerLoops"),
                     "stage" => p("stage"), "status" => "running", "startedAt" => now.as_str(),
                     "endedAt" => undef.clone(), "exitCode" => undef.clone(), "artifact" => undef.clone(),
-                    "verdict" => undef.clone(),
+                    "verdict" => undef.clone(), "attested" => undef.clone(),
                 };
                 self.begin_step(
                     &id_of("stepId"),
@@ -522,9 +563,13 @@ impl Inner {
                     &p("stage"),
                     &patch,
                 );
+                self.spawn_usage.remove(&id_of("stepId"));
             }
             "step:spawn" => {
                 let id = id_of("stepId");
+                if let Some(usage) = self.spawn_usage.get_mut(&id) {
+                    usage.next_spawn();
+                }
                 let interactive = self
                     .find_step(&id)
                     .is_some_and(|i| self.row(i).str_prop("mode") == Some("interactive"));
@@ -573,6 +618,10 @@ impl Inner {
                 self.open_waits(&now);
             }
             "step:manual-resolved" => {
+                let attested = p("attested");
+                if !attested.is_undefined() {
+                    self.upsert_step(&id_of("stepId"), &obj! { "attested" => attested });
+                }
                 self.manifest.set("manualPending", undef);
                 self.close_waits(&now);
             }
@@ -725,7 +774,7 @@ impl Inner {
                 self.manifest.set("manualPending", undef);
                 self.manifest.set(
                     "error",
-                    obj! { "stepId" => p("stepId"), "message" => p("message") },
+                    obj! { "stepId" => p("stepId"), "message" => p("message"), "reason" => p("reason") },
                 );
                 self.finalize_running_steps(&now, event.prop("stepId"));
             }
@@ -898,6 +947,7 @@ impl RunJournal {
             workdir,
             lease_lost: false,
             current: HashMap::new(),
+            spawn_usage: HashMap::new(),
             seq: 0,
             cap: opts.run_log_cap_bytes,
             run_log_bytes: 0,
@@ -1002,6 +1052,47 @@ impl RunJournal {
     /// True once this journal has found it no longer owns the run.
     pub fn lost_lease(&self) -> bool {
         self.lock().lease_lost
+    }
+
+    /// What the step's execution in flight (else its latest) has recorded spending, in
+    /// USD, across every attempt of it in the run: a findings retry and a resume land on
+    /// the same row, while each loop round, each stage and each stage attempt (a retry of
+    /// a rejected stage) has its own (`iteration` is the attempt, see `frames.rs`).
+    pub fn execution_cost_usd(&self, step_id: &str) -> f64 {
+        let inner = self.lock();
+        inner
+            .find_step(step_id)
+            .map_or(0.0, |i| row_cost_usd(inner.row(i)))
+    }
+
+    /// What a resume granted this step's execution above its `max_budget_usd`
+    /// (`extraBudgetUsd` on its row, see `ResumePlan::grant_extra_budget`); 0 without.
+    pub fn execution_extra_budget_usd(&self, step_id: &str) -> f64 {
+        let inner = self.lock();
+        inner.find_step(step_id).map_or(0.0, |i| {
+            inner.row(i).prop("extraBudgetUsd").as_f64().unwrap_or(0.0)
+        })
+    }
+
+    /// What the whole run has recorded spending, in USD: `row_cost_usd` summed over every
+    /// row, so every step, loop round, stage and attempt (a resume's earlier ones
+    /// included). The figure the run total on screen shows.
+    pub fn run_cost_usd(&self) -> f64 {
+        let inner = self.lock();
+        inner
+            .steps()
+            .iter()
+            .filter_map(JsValue::as_obj)
+            .map(row_cost_usd)
+            .sum()
+    }
+
+    /// Records the run budget (`budgetUsd`) a new run starts with: the workflow's
+    /// `budget.usd`, or `--max-cost`. A resume keeps it, raised by `--extra-budget`.
+    pub fn note_budget(&self, usd: f64) {
+        let mut inner = self.lock();
+        inner.manifest.set("budgetUsd", usd);
+        inner.persist();
     }
 
     /// The manifest as it stands, resolved paths and all.
@@ -1130,5 +1221,147 @@ mod tests {
         write_manifest_atomic(r.dir.path(), &on_disk).unwrap();
         assert!(r.tick_after(10 * INTERVAL_MS).is_some());
         assert_eq!(r.waited(), (None, None));
+    }
+
+    fn progress_of(r: &Rig) -> String {
+        let m = r.journal.manifest();
+        jsval::stringify_compact(m.prop("steps").as_arr().unwrap()[0].get("progress"))
+    }
+
+    #[test]
+    fn a_harvests_spend_and_tokens_are_the_interactive_steps() {
+        let r = rig();
+        r.event(
+            obj! { "type" => "step:spawn", "stepId" => "s", "phase" => "main", "spec" => obj! {} },
+        );
+        r.event(obj! { "type" => "step:spawn", "stepId" => "s", "phase" => "harvest", "spec" => obj! {} });
+        let parsed = crate::engine::progress::ProgressParser::new(
+            crate::engine::progress::ProgressFormat::ClaudeJson,
+        )
+        .parse(r#"{"type":"result","num_turns":1,"total_cost_usd":0.01,"usage":{"input_tokens":3,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":5},"modelUsage":{"m":{"outputTokens":5,"costUSD":0.01}}}"#)
+        .unwrap();
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => parsed });
+        assert_eq!(
+            progress_of(&r),
+            r#"{"turns":1,"costUsd":0.01,"inputTokens":3,"cacheReadTokens":100,"cacheWriteTokens":10,"outputTokens":5,"modelUsage":{"m":{"outputTokens":5,"costUsd":0.01}}}"#
+        );
+    }
+
+    #[test]
+    fn usage_without_tokens_folds_as_it_always_has() {
+        let r = rig();
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "usage", "turns" => 2u32 } });
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "usage", "premiumRequests" => 1u32 } });
+        assert_eq!(progress_of(&r), r#"{"turns":2,"premiumRequests":1}"#);
+    }
+
+    fn usage(r: &Rig, json: &str) {
+        let mut p = jsval::parse(json).unwrap().as_obj().unwrap().clone();
+        p.set("kind", "usage");
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => p });
+    }
+
+    fn spawn(r: &Rig, phase: &str) {
+        r.event(
+            obj! { "type" => "step:spawn", "stepId" => "s", "phase" => phase, "spec" => obj! {} },
+        );
+    }
+
+    #[test]
+    fn a_later_report_of_one_spawn_replaces_and_a_new_spawns_adds() {
+        let r = rig();
+        r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "interactive" });
+        spawn(&r, "main");
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "tool", "tool" => "Read" } });
+        // The session's usage, read from its transcript once it ended.
+        usage(
+            &r,
+            r#"{"inputTokens":10,"outputTokens":20,"modelUsage":{"a":{"inputTokens":10,"outputTokens":20}}}"#,
+        );
+        spawn(&r, "harvest");
+        // Two reports of the harvest: running totals, so the second replaces the first.
+        usage(&r, r#"{"turns":1,"costUsd":0.5,"outputTokens":1}"#);
+        usage(
+            &r,
+            r#"{"turns":2,"costUsd":0.75,"inputTokens":1,"outputTokens":2,"modelUsage":{"a":{"outputTokens":2,"costUsd":0.75},"b":{"inputTokens":1}}}"#,
+        );
+        assert_eq!(
+            progress_of(&r),
+            r#"{"lastAction":"Read","inputTokens":11,"outputTokens":22,"modelUsage":{"a":{"inputTokens":10,"outputTokens":22,"costUsd":0.75},"b":{"inputTokens":1}},"turns":2,"costUsd":0.75}"#
+        );
+    }
+
+    #[test]
+    fn a_new_execution_of_the_step_starts_its_usage_over() {
+        let r = rig();
+        for attempt in 0..2 {
+            r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "headless" });
+            spawn(&r, "main");
+            usage(
+                &r,
+                &format!(r#"{{"turns":{},"outputTokens":5}}"#, attempt + 1),
+            );
+        }
+        // The retry's spend replaces the first attempt's, as it always has.
+        assert_eq!(progress_of(&r), r#"{"turns":2,"outputTokens":5}"#);
+    }
+
+    #[test]
+    fn every_attempt_of_a_row_stays_in_its_recorded_cost() {
+        let r = rig();
+        assert_eq!(r.journal.execution_cost_usd("s"), 0.0);
+        for cost in [0.5, 0.25] {
+            r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "headless" });
+            // Before the retry reports, the last attempt's figure still counts once.
+            assert_eq!(
+                r.journal.execution_cost_usd("s"),
+                if cost == 0.5 { 0.0 } else { 0.5 }
+            );
+            spawn(&r, "main");
+            usage(&r, &format!(r#"{{"turns":1,"costUsd":{cost}}}"#));
+        }
+        assert_eq!(progress_of(&r), r#"{"turns":1,"costUsd":0.25}"#);
+        let m = r.journal.manifest();
+        let row = &m.prop("steps").as_arr().unwrap()[0];
+        assert_eq!(row.get("earlierCostUsd").as_f64(), Some(0.5));
+        assert_eq!(r.journal.execution_cost_usd("s"), 0.75);
+        // A resume clears the row's progress and keeps its cost.
+        let reset = reset_unfinished(row);
+        assert_eq!(reset.get("progress"), &JsValue::Undefined);
+        assert_eq!(reset.get("earlierCostUsd").as_f64(), Some(0.75));
+        assert_eq!(row_cost_usd(reset.as_obj().unwrap()), 0.75);
+        // A row with no USD cost (copilot) gets no field at all.
+        let plain = JsValue::Obj(
+            obj! { "id" => "s", "status" => "failed", "progress" => obj! { "premiumRequests" => 2u32 } },
+        );
+        assert_eq!(
+            reset_unfinished(&plain).get("earlierCostUsd"),
+            &JsValue::Undefined
+        );
+    }
+
+    #[test]
+    fn a_retry_whose_session_alone_reports_keeps_none_of_the_last_attempts_figures() {
+        let r = rig();
+        r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "interactive" });
+        spawn(&r, "main");
+        usage(
+            &r,
+            r#"{"inputTokens":10,"outputTokens":20,"modelUsage":{"a":{"outputTokens":20}}}"#,
+        );
+        spawn(&r, "harvest");
+        usage(&r, r#"{"turns":1,"costUsd":0.5,"outputTokens":1}"#);
+        // The same row again (a findings retry); its session exits non-zero, so no harvest.
+        r.event(obj! { "type" => "step:start", "stepId" => "s", "kind" => "agent", "mode" => "interactive" });
+        spawn(&r, "main");
+        r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "tool", "tool" => "Edit" } });
+        usage(
+            &r,
+            r#"{"cacheReadTokens":7,"modelUsage":{"b":{"cacheReadTokens":7}}}"#,
+        );
+        assert_eq!(
+            progress_of(&r),
+            r#"{"lastAction":"Edit","cacheReadTokens":7,"modelUsage":{"b":{"cacheReadTokens":7}}}"#
+        );
     }
 }

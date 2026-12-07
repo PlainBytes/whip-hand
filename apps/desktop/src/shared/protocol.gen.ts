@@ -149,7 +149,11 @@ export type PathAttachment = { path: string, };
 
 export type Base64Attachment = { name: string, base64: string, };
 
-export type StartRunParams = { workdir: string, workflow: string, inputs?: Record<string, string>, dryRun?: boolean, maxIterations?: number, name?: string, attachments?: Array<AttachmentSource>, worktree?: boolean, 
+export type StartRunParams = { workdir: string, workflow: string, inputs?: Record<string, string>, dryRun?: boolean, maxIterations?: number, 
+/**
+ * `whiphand run --max-cost`: the run budget in USD, replacing the workflow's `budget:`.
+ */
+maxCost?: number, name?: string, attachments?: Array<AttachmentSource>, worktree?: boolean, 
 /**
  * A run id whose worktree this run continues in; refused with `worktree`.
  */
@@ -167,7 +171,12 @@ yes?: boolean, };
 
 export type JobIdResult = { jobId: string, };
 
-export type ResumeRunParams = { workdir: string, runId: string, freshSession?: boolean, extraIterations?: number, };
+export type ResumeRunParams = { workdir: string, runId: string, freshSession?: boolean, extraIterations?: number, 
+/**
+ * `whiphand run --resume --extra-budget`: USD added to the run budget and to a step
+ * that stopped at its own `max_budget_usd`.
+ */
+extraBudget?: number, };
 
 export type JobParams = { jobId: string, };
 
@@ -303,6 +312,10 @@ subdir?: string,
  * As typed, not yet a number.
  */
 maxIterations?: string, 
+/**
+ * The `--max-cost` field, as typed, not yet a number.
+ */
+maxCost?: string, 
 /**
  * The form's `--yes` toggle; absent means off.
  */

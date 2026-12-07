@@ -49,6 +49,7 @@ doctor` reports the installed versions.
 | Continue most recent | `-c, --continue` | `--continue` | `-c, --continue` |
 | Deny specific tools | `--disallowedTools <tools...>` | `--deny-tool[=tools...]` | `permission` config, per pattern (`allow`/`ask`/`deny`) |
 | Restrict to a tool allowlist | `--allowedTools <tools...>` | `--allow-tool[=tools...]`, `--available-tools[=tools...]` | `permission` config (same mechanism, no separate allowlist flag) |
+| Built-in tools the model sees | `--tools <tools...>` (`""` none, `default`, or names) | `--available-tools[=tools...]` (exact tool names; hides MCP tools it does not name) | `permission` config: a tool denied on `*` |
 | Reasoning effort | `--effort low\|medium\|high\|xhigh\|max` | `--reasoning-effort none\|minimal\|low\|medium\|high\|xhigh\|max` (`--effort` is an undocumented alias) | `--variant <v>` (`run` only; the TUI has none — set via the agent config's own `variant` field instead) |
 | Extra working directories | `--add-dir <dirs...>` | `--add-dir <dir>`, `-C <dir>` | `permission.external_directory`, per pattern |
 | Structured output | `--output-format text\|json\|stream-json` (NDJSON needs `--verbose`) | `--output-format json --stream on` (JSONL, one object per line) | `run --format json` (NDJSON) |
@@ -177,6 +178,30 @@ runner changing its output must degrade what the UI shows rather than take a run
 `parity/fixtures/progress/` holds a recorded run per runner, which is what turns that
 drift into a failing test instead of a silently blank panel.
 
+A `usage` report is that spawn's running total. claude's comes from its closing `result`
+event: `turns` and `costUsd`, plus the token counts from its `usage` (`inputTokens`,
+`cacheReadTokens`, `cacheWriteTokens` for `cache_creation_input_tokens`, `outputTokens`) and
+the same per model from its `modelUsage`, under `modelUsage[<model>]` with `costUsd` beside
+them. They fold into the step's manifest `progress` like the cost does, a stage's rollup sums
+them as `N tokens` (all four counts together), and a count that is missing, negative,
+fractional or not a number is left out rather than failing anything. Copilot and opencode
+report no tokens, and older runs have none, so those summaries read as they always did.
+A claude `result` with `is_error` also hands its `result` text back as the failure reason.
+
+A step can spend in more than one spawn: an interactive step's session (its usage read from
+the runner's own record, see "The interactive handoff"), then its harvest. Each report is its
+*spawn's* running total, so a later report of the same spawn replaces the one before it (a
+headless claude step's one `result`, opencode's counts that grow turn by turn), while a new
+spawn's reports *add* to what the step's earlier spawns spent: every counter, and
+`modelUsage` per model and per field. `step:spawn` marks where one spawn ends and the next
+begins, and `step:start` starts the sum over, so a retry, a resumed step or the next loop
+iteration records its own spend. A retry can land on the row an earlier attempt filled (same
+id, iteration, loops and stage): the new execution's first `usage` report clears that row's
+counters before it lays its own over them (its `lastAction` stays), so two attempts' figures
+never mix, even when the retry's session fails and no harvest follows. The journal (`SpawnUsage` in `log_rows.rs`),
+the desktop store (`reportUsage` in `shared/log-rows.ts`) and the CLI's summary line, now
+printed for interactive agent steps too, fold the same way.
+
 The normalized reports ride the `WhiphandEvent` stream as `step:progress`, so the CLI and the
 desktop render from one source. `RunJournal` treats them as its one **ephemeral** event
 class: their counters and last action fold into the in-memory manifest, but they are
@@ -200,6 +225,27 @@ on this screen is stated in two places: a status line over the feed repeated the
 clock and the feed's own last line, and read as a hang whenever the two disagreed. The rule
 is per scope: a pill owns one step's facts, and a stage row owns the rollup over its stage
 (step count, elapsed time, spend), and neither restates the other.
+
+Spend reads the same on every surface: a cost to the cent (`$0.42`, `format_usd`) and a
+compact token total (`950`, `12.3k`, `1.2M`, `format_tokens`, all four counts together),
+spelled once in `format.rs` and copied in the desktop's `format.ts`; only `run.log` keeps the
+runner's unrounded cost. The run as a whole is a third scope: its page head carries the run
+total beside its elapsed time (`run_usage`/`run_spend` in `run_tree.rs`, `lib/spend.ts` in the
+desktop), every row's spend added up, so every iteration of a loop counts, without turns,
+which do not add up across sessions. Every figure sums every execution it covers: each loop
+iteration is its own row holding only its own spend (`step:start` starts a row's usage over),
+so a folded step's pill or tree line adds up its iterations (`leaf_usage`, `leafUsage`), a
+stage's rollup adds up its steps' figures, and the run total is the sum of them all.
+What a token total is made of (input, cache read, cache write and output, then each model's
+cost and tokens, `usage_breakdown`) is never on the strip: a pill's popover lists it under its
+summary, and a stage row and the run total show it in a tooltip, which only exists when there
+is a breakdown. The TUI shows the same figures on its step tree's lines, its stage lines and
+its header, and the breakdown of the step its log is filtered to (Enter) above that log. A run,
+step or stage with no spend, or spend without tokens (copilot, opencode, runs recorded before
+tokens), shows no total, no `0 tokens` and no breakdown. A step whose session usage could not
+be read shows the figure it has (its harvest's), and the run's "Session usage unavailable"
+degradation says the figure is incomplete, in the run page's Degraded bar and as a
+`run:degraded` row in the log.
 
 ## The interactive handoff
 
@@ -231,8 +277,47 @@ headlessly, after the human has left:
    claude -p --resume <uuid> --model opus \
      "Write the plan we just agreed on to <output-path>. Output only the plan."
    ```
+   The real claude harvest also passes `--output-format json`: the artifact arrives
+   through the Write tool, so stdout is free to carry the one `result` event, which is
+   parsed as `claude-json` progress and records the harvest's cost and tokens on the
+   step, added to the session's own (below).
+   Its `result` text (the reply, such as why it could not write the file) is logged as
+   stdout, since a `json` run has no assistant events to show it otherwise, and a missing or
+   empty artifact's failure quotes it, flattened to one line and cut at 300 characters, so
+   every surface (the CLI, which echoes no structured stdout, included) shows why. Any
+   stdout line that is not JSON is logged as it is, for every structured format; a blank
+   one is skipped.
 5. `whiphand` asserts the artifact file exists and is non-empty. If not, the step fails loudly —
    it does not silently pass an empty artifact downstream.
+
+**The session's own spend.** An interactive session prints nothing whiphand parses, so
+once it exits (and before the harvest spawns) core reads its usage from the runner's own
+record of it (`engine/session_usage.rs`) and emits it as the main spawn's `usage` report;
+the harvest's then adds to it. Before the session starts, whiphand notes how long those files
+already are, so a session resumed from an earlier run counts only what this one added.
+
+- **claude** writes `<config>/projects/<cwd>/<session id>.jsonl` (`$CLAUDE_CONFIG_DIR`, else
+  `~/.claude`; the cwd with every character that is not an ASCII letter or digit, `/`, `.`,
+  `\` and `:` included, turned into `-`; failing that folder, any project folder holding the
+  id), and a subagent's turns to `<session id>/subagents/*.jsonl` beside it. Every assistant
+  record's `message.usage` counts once per `message.id` (claude writes one message as several
+  records) under its `message.model`, into `inputTokens`, `cacheReadTokens`,
+  `cacheWriteTokens`, `outputTokens` and `modelUsage`. `<synthetic>` messages (an API error
+  shown as a reply) and malformed lines are skipped. A transcript has no cost: `costUsd` is
+  the harvest's alone, and no price is guessed.
+- **copilot** (1.0.83 and later) writes `<home>/session-state/<session id>/events.jsonl`
+  (`$COPILOT_HOME`, else `~/.copilot`), ending every clean exit with a `session.shutdown`
+  whose `modelMetrics[<model>].tokenDetails` (`input`, `cache_read`, `cache_write`, `output`)
+  and `totalPremiumRequests` are the session's totals across its resumes so far. The last one
+  the session wrote, less the last one before it, is the session's usage, `premiumRequests`
+  included.
+- **opencode** is not read.
+
+When the usage cannot be read (opencode, no home directory and no runner folder set, a
+record that is missing, unreadable, not JSON lines, or for copilot has no summary with token
+counts) the session records nothing, the step keeps whatever its harvest reports (nothing,
+when the session failed and no harvest ran), and the run gets a `run:degraded` with capability `usage`
+and the step's id. It never fails the step. Headless steps read nothing.
 
 **The capture variant (opencode).** opencode cannot be handed a session id in step 2 — there
 is no flag and no API call that mints one — so steps 1–2 invert: opencode spawns with no
@@ -434,7 +519,9 @@ A workflow's own `inputs:` map (as opposed to a step's) takes `required`, `promp
 `remember`, and `multiline`. `remember` is a desktop New-run prefill hint — the CLI never reads
 it — and without it a new run starts that field blank every time, even if a previous run filled
 it in. `multiline` is also a desktop New-run display hint the CLI ignores: `multiline: false`
-shows the field as a one-line box instead of the default growing text area.
+shows the field as a one-line box instead of the default growing text area. An optional input
+the run is not given and that has no `default` is the empty string, so a step can name it and
+skip on blank (`[ -n "{{ inputs.lint_command }}" ]`).
 
 ```yaml
 name: cycle
@@ -497,6 +584,64 @@ steps:
 `inputs: [plan]` on a step resolves to the referenced step's artifact path and injects it
 into that step's prompt context. Artifacts land under `<data dir>/runs/<run-id>/<output>` as
 plain markdown — diffable and committable, not an opaque log.
+
+### Context packs (`context:`)
+
+A reviewer or follow-up agent that gets its inputs only as paths spends its first turns
+rereading them, plus the diff and the test log, at full context each turn. `context:` names
+what the engine should pack into the prompt up front instead:
+
+```yaml
+context:            # workflow level: the default for every agent step
+  inputs: inline    # inline | paths (paths = the plain path list)
+  diff: true        # true | false | { max_kb: <positive int> }
+  tests: tail       # tail | full | none
+steps:
+  - id: review
+    context: none   # this step gets no pack
+  - id: fix
+    context: { inputs: inline, diff: { max_kb: 64 } }
+```
+
+It is valid at the workflow root and on `agent` steps only (elsewhere it is the usual
+misplaced-field error). A step's `context` **replaces** the workflow default wholesale, as
+`mcp:` and `plugins:` do; `context: none` turns it off. Within a mapping an absent key takes
+its default, `inputs: paths`, `diff: false`, `tests: none`, so a mapping turns on only what it
+names, and no `context:` anywhere is exactly the prompt without it. An interactive step may set
+only `inputs`: `diff` or `tests` on its own `context` is a validation error, and a workflow
+default's `diff` and `tests` are dropped for it, since the human session shows the work
+anyway. `effective_context` in `types.rs` is the single place that resolves a step's pack.
+
+**What the pack holds.** The runner builds it just before the step starts
+(`engine/context_pack.rs`) and the prompt carries it after the task, in place of the input
+path list, and before the verdict and artifact instructions, so the prompt still ends with
+what to produce. Review findings a loop attaches are then pointed to in the pack, not sent
+for. It holds facts, never another step's reasoning beyond the artifacts it declared,
+so a reviewer stays independent. No AI is involved, and git is called a fixed number of times.
+
+- `inputs: inline`: each input artifact's text under `### <id>` with its verdict label
+  (`### review (VERDICT: FAIL)`) and its path, cut at a line end to 32 KB with a note saying
+  so and where the rest is. A file that is not text (an image, an archive) or cannot be read
+  stays a path. `paths` is the plain list.
+- `diff`: the execution tree's working diff against HEAD (the worktree's, for a worktree
+  run), untracked files included and `.whiphand/` left out, from `engine/diff.rs`. Patches
+  go in git's order up to `max_kb` (`true` = 60 KB); from the first that does not fit, every
+  remaining file is listed with its `+added -removed` counts and the git command that shows
+  it (`git diff HEAD -- <path>`, or `git diff --no-index -- /dev/null <path>` for a new file).
+  Binary files are named. A git failure, or a tree that is not a repository, becomes a note
+  in the pack and a `run:degraded` (`capability: context-pack`); the step still runs. A dry
+  run does not gather it (`git add` into the throwaway index writes objects into `.git`);
+  the pack says so.
+- `tests`: applies to an input that is a `command` step's captured `output`: its verdict,
+  the exit code (or that it timed out) from the capture's footer, its last non-empty line, and the last 200 lines (`tail`) or the whole log
+  (`full`), either cut to its last 32 KB. That log is then not inlined again as an input.
+  No log on disk, no section.
+- One closing line names what is included: "Already included above: …; do not re-fetch
+  these." A pack that includes nothing has no such line.
+
+`step:start` carries `contextPack: { bytes, truncated? }`, each truncation as `{ part:
+input:<id> | diff | tests:<id>, originalBytes, keptBytes }`, so cost changes can be
+attributed. Readers that predate it ignore the field.
 
 ### Verdicts
 
@@ -754,7 +899,7 @@ recurs once per round of the outer loop, so identity needs a second axis:
   run resumes exactly as it always did: nothing about its identity changed.
 - **A forward reference into a nested loop still means that loop's own previous iteration**,
   not whatever the outer loop's previous round left behind. `test-fix` inside `fix-cycle`
-  (the shape every shipped workflow uses to gate `review` on a passing test run) is the case
+  (the shape the shipped workflows use to gate `review` on passing tests or checks) is the case
   this matters for: on round 2 of `fix-cycle`, `test-fix` starts over at iteration 1, and
   `execute`'s reference to `tests` must resolve to nothing there, even though `ctx.artifacts`
   still holds round 1's *passing* `tests.log`. `scopeInputs` resolves this by finding the
@@ -877,7 +1022,7 @@ that point: the loop and every loop enclosing it inside the stages body stop the
 whatever round they were in, so an outer review loop does not go round again spending its
 budget before a human sees anything. The stage carries on to its next body-level step, which
 the rule above guarantees includes a gate. The gate is told once per loop that ran out
-("The review cycle 'test-fix' never passed within 3 iterations — its findings are attached."),
+("The review cycle 'check-fix' never passed within 3 iterations — its findings are attached."),
 and that loop's `until` artifact is put in front of the human even if the gate did not list
 it. A loop that sets its own `on_exhausted: interactive` still opens triage and stops the run,
 as it does outside a stage. Outside a `stages` step, loop exhaustion is unchanged.
@@ -898,7 +1043,9 @@ genuine failure from before the `stages` step began is not erased by it either.
 **A stage with no diff is a normal stage.** A stage whose work turned out to need no change
 to the tree — a no-op refactor stage, a stage that was already satisfied by earlier work —
 still goes through `accept` like any other: the diff the gate shows is simply empty, and
-accepting it says "correct, move on" rather than "here is a change". The shipped workflow's
+accepting it says "correct, move on" rather than "here is a change". (In the shipped `develop`
+its `checks` fail an empty diff, so its `check-fix` loop runs out and hands the stage to the
+gate with that log; the human can still accept it.) The shipped workflow's
 per-stage `commit` step accounts for this: a bare `git commit` would exit 1 ("nothing to
 commit") and fail the run right there, so it checks the index first (`git diff --cached
 --quiet && echo … || git commit -F …`) and exits 0 without committing when there is nothing
@@ -922,6 +1069,7 @@ gate inside a `stages` step that carries no explicit `default: continue` or
 `default: abort` — the ordinary default of taking `continue` would otherwise let an
 unattended run wave through every stage unread, the exact thing `stages` exists to prevent.
 A gate outside any `stages` step is unaffected; `--yes` has always been allowed to answer it.
+`default: ask` counts as explicit: `--yes` never answers such a gate (see *Human steps*).
 
 **Resuming.** A resumed run skips every stage already accepted and restarts the one that was
 left unfinished, resuming at whichever attempt was in progress. If that attempt was
@@ -934,6 +1082,137 @@ gate already rejected, a stage handed to triage) are only replayed to restore th
 Their loops replay at exactly the budget and rounds the manifest recorded, whatever
 `--max-iterations` or `--extra-iterations` say, so a resume never spawns an implementer inside
 work a human has already answered.
+
+### Deterministic stage checks (`whiphand check-stage`)
+
+An AI reviewer should not spend turns on mechanical facts: did the stage change anything, did
+it stay in its files, does the report say what really changed, do its tests pass. `whiphand
+check-stage` checks those for no tokens, so a workflow can run it as a `command` step with
+`verdict: true` before any reviewer starts, and send a failure straight back to the executor
+with a precise log. It is a hidden subcommand (left out of `--help`), called from a step as
+`"{{ run.whiphand }}" check-stage …`. The parsing and comparing live in
+`whiphand_core::stage_check`, unit-tested and reusable by the engine and the desktop; the
+subcommand is the I/O around it.
+
+```
+whiphand check-stage --collect [--run-dir <dir>]
+whiphand check-stage [<stage file>] [--report <file>] [--run-dir <dir>] [-C <work tree>]
+                     [--approved-by <gate step id>] [--require-stage]
+```
+
+Each input defaults to what a command step inside a `stages` body already exports:
+`<stage file>` to `$WHIPHAND_STAGE_PATH`, `--report` to `$WHIPHAND_ARTIFACT_EXECUTE` (the step
+lists the executor, `execute`, in its `inputs:`), `--run-dir` to `$WHIPHAND_RUN_DIR`, and `-C` to
+the current directory, which is the step's work tree. Exit 0 when every check passes, 1 when any
+fails, 2 on a usage error or a miswired step: no run folder, no `verify.lock`, no `run.json` or
+no row for the `--approved-by` step, a stage file that cannot be read, or no stage file at all
+under `--require-stage` (without it, no stage file skips the stage checks). A miswired step
+prints each problem as `[ERROR] …`, checks nothing and ends `VERDICT: FAIL`. A `verdict: true`
+command step reads any non-zero exit, 2 included, as FAIL; the distinction is for the log, and
+for a workflow that wants to tell the two apart.
+
+**Section formats are strict**, so a check fails precisely instead of guessing. Lines may end in
+`\n` or `\r\n`, a `\` in a path reads as `/`, and a heading inside a fenced block is not a heading.
+
+- A stage file's `## Files`: one path or glob per line, relative to the repository root, a `- `
+  (or `* `) bullet allowed, a path holding spaces in backticks. A plain path matches itself
+  and, if it is a directory, everything under it, compared case-sensitively; this is tried
+  first, so a path holding glob characters (`app/[id]/page.tsx`) still matches itself. Failing
+  that, an entry with `*`, `?`, `[` or `{` matches as a glob, the way `allow_paths` does: `*`
+  and `**` skip dotfiles, and on Windows and macOS globs compare case-insensitively. Anything
+  else on the line (`src/a.rs (new)`), an absolute path, `..`, a code block or an empty list is
+  an error naming the line.
+- A stage file's `## Verify`: exactly one fenced `sh` block and nothing else in the section. One
+  command per line, a trailing `\` continuing it onto the next; blank lines and `#` lines are
+  skipped. An empty block means the stage has no command. A heredoc (`<<`) is refused: its
+  body lines would run as commands of their own. So is a line holding a character a terminal
+  does not print as text (a C0 control other than tab, such as ESC or a lone CR; DEL; a C1
+  control; a bidi override, isolate or mark, U+061C, U+200E–U+200F, U+202A–U+202E and
+  U+2066–U+2069; a zero-width or line-separator character, U+200B–U+200D, U+2028–U+2029,
+  U+2060–U+2065 and U+FEFF): it could make the line the human approves look like another
+  command.
+- An execute report's `## Changed`: one file path per line, like `## Files` but no globs or
+  directories, compared with the changed paths exactly (case-sensitively). It may be empty.
+  A rename counts as both its old and its new path, so both belong in `## Changed`, and both
+  must be covered by `## Files` (or explained under the deviations).
+- An execute report's `## Deviations from the plan` (any `## Deviations…` heading): free text.
+  A changed path counts as named there when it appears as a whole path, not as part of a longer
+  one.
+
+**`--collect`, at the end of planning.** Reads every `*.md` in `<run-dir>/plans/`, the stage
+files the shipped planner writes, in the order the `stages` step runs them. It fails when there
+are none, and when any stage file's `## Files` or `## Verify` cannot be parsed, listing every
+such section of every file. Otherwise it writes two files to the run folder (not `plans/`,
+where every `.md` becomes a stage) and prints the first:
+
+- `verify.md`: for the human approving the commands, every stage's Verify commands grouped by
+  stage (`## <id>: <title>`, the source file, then the commands in a `sh` block, or "No
+  commands.").
+- `verify.lock`: JSON, `{ "version": 1, "stages": [{ "id", "file", "sha256", "commands" }] }`,
+  where `id` is the stage id (the basename minus its extension, as the `stages` step names it),
+  `file` its name in `plans/`, and `sha256` the hex SHA-256 of the stage file's bytes.
+
+A failing `--collect` removes both files first, so the lock of an earlier approval cannot
+outlive a plan that has since changed.
+
+**Why the lock alone proves nothing, and what does.** `verify.lock` sits in the run folder,
+which the git guard ignores, and the executor is a `writes: true` agent with a shell and
+`$WHIPHAND_BIN`: it could edit its stage's `## Verify` and run `check-stage --collect` again, or
+edit the lock and recompute the hashes, and the lock would agree with itself. So the approval
+is recorded where the executor's writes do not stick: the gate after `--collect` (an approval
+with `default: ask`) carries `attest: ["{{ run.dir }}/verify.md", "{{ run.dir }}/verify.lock"]`,
+and the engine records both files' SHA-256 on the gate's row in `run.json` when a human answers
+*continue* (see *Recording what was approved*). That ties what the human read (`verify.md`) to
+what is frozen (`verify.lock`): both come from one `--collect`, and both hashes sit on one
+answer. The checks step passes `--approved-by <that gate's id>`. check-stage takes the step's
+**latest** row, so a later retry voids an earlier approval, and fails the `approval` check
+unless that row is `done` with an attestation ("the latest answer to '<step>' was not an
+approval"), if the step attested a file other than the lock, or if the lock's current SHA-256
+differs from the attested one. The lock is the check that matters; the `verify.md` attestation
+is the record of what was shown, and when the gate attested a `verify.md` beside the lock,
+`approval` also fails if that file no longer matches or cannot be read.
+
+Only the engine's journal writes `run.json`: it holds the manifest in memory and rewrites the
+whole file, atomically, on every event it records and on its heartbeat. The executor's own
+`step:done` and the checks step's `step:start` are such events, so an edit an executor makes to
+`run.json` during its step is overwritten before the checks step spawns. (An edit that sets the
+run's `status` to anything but `running` makes the next heartbeat treat the lease as lost,
+which stops writes and cancels the run, so it fails the run rather than passing a check.) The limits, stated
+plainly: an agent with an unsandboxed shell could still forge `run.json` while the checks step
+itself runs, or edit it while the run is stopped, since a resume loads `run.json` from disk. The
+protection is aimed at the realistic failure, an executor that "fixes" a failing Verify command
+by rewriting the stage and the lock to match: that now fails `approval`.
+
+**The checks.** Every one runs and every failure is reported, not just the first:
+
+1. *Diff*: the work tree's repository against HEAD, untracked files included, both sides of a
+   rename, `.whiphand` paths left out (the diff `context: diff` uses). Empty fails: the stage
+   changed nothing.
+2. *Scope*: every changed path must be covered by the stage's `## Files`. A path outside it
+   passes only if the report names it under `## Deviations from the plan`; the log lists it as
+   `[explained]`, and the reviewer judges whether the reason holds. Any other path fails.
+3. *Changed*: the report's `## Changed` against the changed paths; a path missing from either
+   side fails, named.
+4. *Approval* (with `--approved-by`): `verify.lock` against what the gate attested, above.
+   Without the flag it is `[skipped]` and the lock is taken as it stands.
+5. *Stage file*: its SHA-256 against `verify.lock`. A stage file edited after collection fails
+   (stage files live in the run folder, which the git guard ignores, so an executor could edit
+   them), as does a stage the lock does not hold.
+6. *Verify*: each of the stage's commands **from `verify.lock`**, never from the stage file, run
+   in the work tree through the shell command steps use (`/bin/sh`, Git for Windows' `sh.exe` on
+   Windows, its directory first on `PATH`), one `sh -c` each, its output passed through and its
+   exit code logged. A non-zero exit fails. When the *approval* check failed, none of them
+   runs (`[skipped] verify: the lock is not the approved one`): a lock no human approved
+   holds commands nobody has read.
+
+With no stage file (no argument and no `$WHIPHAND_STAGE_PATH`, as in a workflow without
+stages) the scope, stage-file and Verify checks are `[skipped]` and only the diff and the report
+are checked.
+
+The output is plain lines a human and an agent both read: `[ok]`, `[FAIL]`, `[explained]` or
+`[skipped]`, the check's name, then what it found. A Verify command's own output sits between
+`$ <command>` and its result line. The log ends with every failure listed again, so a tail holds
+them, then `VERDICT: PASS` or `VERDICT: FAIL`.
 
 ## Agent restrictions
 
@@ -1008,6 +1287,285 @@ and enabled state only — never a server's `command`, `args`, `env`, `url` or `
 hold tokens. The desktop editor needs names for its pickers and nothing more. Definitions are
 copied from config into the per-step file inside the engine process.
 
+## Built-in tool allowlists (`tools:`)
+
+Every spawn pays for the tool definitions and system prompt sections its runner loads,
+whether the step uses them or not: measured on one claude install, a headless spawn
+carried ~30.6k prompt tokens by default and ~9.0k with a built-in tool allowlist,
+plugins and MCP off and `--exclude-dynamic-system-prompt-sections`. A reviewer needs little
+more than read, search and the shell. `tools:` on an agent step lists what it gets.
+
+**A runner-neutral vocabulary.** The names are families, not any runner's tool names:
+`read`, `search`, `edit`, `shell`, `web`, `task`. The runners name and split their tools
+differently, and copilot's own set even changes with the model (`edit`/`create` or
+`apply_patch`, `grep` or `rg`) and the OS (`bash` or `powershell`), so a workflow naming
+one runner's tools would not survive a change of `runner:`. There is no workflow-level
+default: lean defaults belong to the shipped workflows, step by step. Each adapter maps:
+
+| `tools:` | claude `--tools` | copilot `--available-tools` | opencode permission denied on `*` when left out |
+|---|---|---|---|
+| `read` | `Read` | `view` | `read` |
+| `search` | `Grep`, `Glob` | `grep`, `rg`, `glob` | `grep`, `glob` |
+| `edit` | `Edit`, `Write`, `NotebookEdit` | `edit`, `create`, `apply_patch` | — (see below) |
+| `shell` | `Bash`, `PowerShell` | `bash`, `powershell` and their `read_`/`write_`/`stop_`/`list_` companions | `shell` |
+| `web` | `WebFetch`, `WebSearch` | `web_fetch` | `webfetch`, `websearch` |
+| `task` | `Task` | `task`, `read_agent`, `list_agents`, `write_agent` | `subagent` |
+
+**The artifact stays writable.** Every step writes its artifact with its runner's
+file-writing tool, and a shell heredoc is no substitute (see "Read-only enforcement"). So
+that tool is always on the list whatever `tools:` says: `Write` on claude, `edit`, `create`
+and `apply_patch` on copilot, and opencode's `edit` permission is never denied by `tools:`.
+Where it may write is still `writes:`'s business, enforced as before: a read-only step's
+`Write(//<artifact>)` settings rule on claude, `--allow-tool=write(<artifact>)` on copilot,
+the run-directory `edit` rule on opencode. `tools:` is a token control, not a permission:
+leaving out `edit` only drops claude's `Edit` and `NotebookEdit` and changes nothing on
+copilot or opencode, so `writes: false` is how a step is kept from editing.
+
+**Runner extras go too.** Tools outside the six families have no name to list, so a step
+with `tools:` loses them: claude's `Skill`, `TodoWrite` and `ToolSearch` among others,
+copilot's `skill`, `update_todo` and `store_memory`. That is part of the saving; a step
+that needs one should leave `tools:` out.
+
+**Interactive steps keep the shell** (claude's `Bash` and `PowerShell`, copilot's shell
+tools, opencode's `shell`), because the session ends with the agent touching its end
+marker, and the tool that asks the human (`AskUserQuestion`, copilot's `ask_user`), which
+planning sessions rely on. The harvest of an interactive step gets the same list as the session it
+resumes, so its prompt prefix, and the cache, stay the same.
+
+**Claude.** `--tools=<list>`, in the `=` form because the flag is variadic and would
+swallow the prompt. A headless step with `tools:` also gets
+`--exclude-dynamic-system-prompt-sections`, which moves the per-machine sections (cwd,
+git status, memory paths) out of the system prompt so it caches across runs; interactive
+sessions and harvests don't, so a resumed session's system prompt is unchanged. Both
+spellings were checked against `claude --help` (2.1.337), and a spawn's `init` event
+showed exactly the listed tools. `PowerShell` and `AskUserQuestion` are in the CLI's tool
+table; a name with no tool in the session (PowerShell off Windows, AskUserQuestion under
+`-p`) is dropped without an error.
+
+**Copilot.** `--available-tools=<comma list>` takes exact tool names: the `read`/`search`/
+`shell` aliases its custom agents accept are reported as `Unknown tool name in the tool
+allowlist` and dropped (checked on 1.0.121, whose `session.info` event lists the tools it
+disabled). An unknown name is only noted, so every model's and OS's variant is named. The
+list also hides every MCP tool it does not name, so it names the step's MCP servers too (a
+server name keeps all its tools): those an `allow` names, or else every server in copilot's
+listing plus its builtins, minus a `deny`. When that listing can't be read in full the
+allowlist would silently cut the step's MCP tools, so it is left off and the step runs with
+copilot's defaults, reported as `run:degraded` with capability `tools`. A listing read from
+copilot's config files, because `mcp list --json` failed, counts as not in full: it lacks
+the servers copilot's plugins bring. One listing serves both the MCP flags and this list.
+
+**Opencode.** Its agent config has no allowlist, only per-tool permissions: each tool
+permission `tools:` leaves out gets a `deny` on `*`, ahead of the existing rules, so the
+run-directory `edit` allow and the interactive marker's `touch` allow still win.
+Permission actions are 2.x's own (`opencode debug agents` shows them). A step without
+`tools:` gets no extra flag or rule on any runner: its argv and config are byte for byte
+what they were.
+
+## Step limits (`timeout_ms`, `max_budget_usd`)
+
+Two optional agent-step fields bound what one step may take. A step with neither spawns
+exactly as before: no extra flag, no extra event.
+
+**`timeout_ms`** means what it does on a command step. A headless step's spawn that runs
+past it is cancelled the same way, so the frontend's process container ends the runner's
+whole tree (`kill(-pgid)` on POSIX, the Job Object on Windows); the step gets a
+`step:timeout` event and fails with `agent step '<id>' timed out after <n>ms`. It is
+refused on interactive steps when the workflow is validated: the human ends the session, and
+`harvest_timeout_ms` already bounds the harvest.
+
+**`max_budget_usd`** caps what the step's execution spends, counting every attempt of it in
+the run: a stage retry, an `on_findings: loop` retry and a resume all land on the same
+manifest row, while each loop round and each stage has a row, and a budget, of its own. A
+row's `progress` only shows its latest attempt (a retry starts it over), so before it does,
+the journal moves the cost it showed into the row's `earlierCostUsd`; a resume does the same
+for every row it resets. A row's recorded cost is `earlierCostUsd` plus `progress.costUsd`
+(`row_cost_usd`, which a run-level total can sum over rows), and only USD counts: a spawn
+that reports none, like every copilot spawn, adds nothing. Every spend figure counts it the
+same way: a step's pill, a stage's rollup and the run total (`sum_rows` in core,
+`sumRows` in the desktop, whose live fold carries a replaced attempt's cost the same way)
+add each row's `earlierCostUsd` to its cost, so what the screen shows is what the budget
+counted. Earlier attempts' tokens are not kept, only their cost.
+
+- **Before each spawn** the engine subtracts the row's recorded cost from the budget. With
+  nothing left (under a hundredth of a cent) the step fails before spawning, saying so;
+  otherwise the rest goes to the adapter (`ctx.budgets`). An interactive step checks before
+  its session too, so no one works in a session whose harvest cannot run.
+- **Claude** takes the rest as `--max-budget-usd <usd>` on a headless step and on a harvest
+  (rounded down to a hundredth of a cent); the flag works with `-p` only, so the session
+  itself is uncapped. A run that reaches it ends with a `result` whose `subtype` is
+  `error_max_budget_usd` (`is_error: true`, the reason in `errors`, exit 1; checked on
+  2.1.337), and the step fails as `stopped at its max_budget_usd`.
+- **After the step's last spawn**, on every runner, a recorded cost over the budget fails
+  the step (`went over its max_budget_usd`), whatever the exit code. This is the only check
+  opencode gets.
+- **Degradations.** Where the runner itself caps nothing, the step gets a `run:degraded`
+  with capability `budget`: opencode (checked afterwards), copilot (premium requests, not
+  USD, so never checked and never failed for cost), and every interactive session (claude's
+  transcript has tokens but no cost, so only the harvest's spend counts).
+
+Both limits fail the step the ordinary way, so the run is resumable from it. A resumed
+step still counts what its earlier attempts spent: if they used the whole budget, it fails
+again before spawning.
+
+## Fallback model (`fallback_model:`)
+
+An agent step pinned to one `model:` fails outright when that model is overloaded or
+unavailable. `fallback_model: <name>` (agent steps only, validated like `model:`: optional
+text, blank = absent; there is no workflow-level default, as there is none for `model:`)
+names a model the runner may switch to instead. A step without it spawns exactly as before.
+
+- **Claude** gets `--fallback-model <name>` right after `--model`, on every spawn of the
+  step: a headless step, an interactive session and its harvest. claude 2.1.337's `--help`
+  lists the flag without the "only works with --print" note its print-only flags carry, and
+  the interactive session reads the same option. The value goes through as written, so
+  claude's own comma-separated chain (`sonnet,haiku`) works too; claude retries the main
+  model at the start of each turn.
+- **What was used** needs nothing new: a `result`'s `modelUsage` is recorded per model (see
+  "Headless step progress"), so a turn the fallback served shows as a second model there.
+- **Copilot and opencode** have no such flag (neither `--help` lists one). The step runs on
+  its `model` alone and gets a `run:degraded` with capability `fallback-model`, emitted
+  before it spawns.
+
+## Run budget (`budget:`, `--max-cost`, `--extra-budget`)
+
+`budget: { usd: <n> }` at the workflow root caps what a whole run may record spending;
+`whiphand run --max-cost <usd>` (the desktop's New Run "Max cost (USD)") replaces it for one
+run by setting the workflow's `budget` before the run starts, so the run's `workflow.yaml`
+snapshot holds the value it ran with. The engine records that value in the manifest as
+`budgetUsd` when the run starts; a resume reads it from there, never from the workflow file. A
+workflow without `budget:` and a run without `--max-cost` have no `budgetUsd`, check nothing
+and emit nothing extra.
+
+- **What counts.** The run's recorded cost is `row_cost_usd` summed over every manifest row
+  (`RunJournal::run_cost_usd`): every step, loop round and stage, every attempt, a resume's
+  earlier attempts included (`earlierCostUsd`). It is the figure the run total on screen shows.
+- **Before every agent spawn** (headless, interactive session, harvest, a dry run's, and the
+  `on_findings: interactive` triage session) `price_spawn` compares it with the budget. With
+  nothing left (under a hundredth of a cent) the run stops instead of spawning: a `run:error`
+  with `reason: "budget-exhausted"`, blaming the step about to spawn, and `run:done` with
+  `ok: false`. The run is `failed`, as an exhausted loop's is, and resumable; no new run
+  status was added, so the CLI, TUI and desktop treat it as any failed run, while the
+  manifest's `error.reason` tells a budget stop apart (the desktop uses it, below). A step that
+  fails on its own `max_budget_usd` records `reason: "step-budget"` the same way, and a stop
+  where both ran out at once records `reason: "run-and-step-budget"`, its message naming both
+  ("run budget and step 'x''s max_budget_usd exhausted: …").
+- **Claude** gets the run's remainder as `--max-budget-usd`, or the smaller of it and the
+  step's own remainder when the step has `max_budget_usd` (`ctx.budgets`), so one spawn
+  cannot overshoot the run budget by more than claude's own check allows. Other runners take
+  no cap; their spend is counted before the next spawn. In a claude workflow the budget is
+  therefore usually reached by claude stopping itself (`error_max_budget_usd`), not by the
+  check before a spawn. The engine remembers which remainder was the cap it passed
+  (`run_capped`, the run's on a tie or without a step budget), and `over_budget` after the
+  spawn stops the run as `budget-exhausted` when that cap was the run's, or when the run
+  budget is used up now; as `run-and-step-budget` when the step's own budget is used up as
+  well (a tie, or an opencode step going over its budget as the run's runs out); only a stop
+  at the step's own remainder alone, or a recorded cost over `max_budget_usd` with run budget
+  left, is `step-budget`. The label is for people; a resume does not rely on it (below). A spawn that succeeds and merely brings the run to its
+  budget is kept: the next spawn's check stops the run. Every budget failure message ends
+  with the `--extra-budget` resume hint.
+- **Unknown cost.** A copilot spawn (premium requests, not USD) and an interactive session
+  (its cost is not recorded; a claude harvest's is) count $0. The first such spawn of a run
+  with a budget gets one run-level `run:degraded` with capability `run-budget`, never more
+  than once per run, and only for a spawn that passed its price check, so a run stopped
+  before spawning reports nothing.
+- **`--resume --extra-budget <usd>`** (`resumeRun`'s `extraBudget`;
+  `ResumePlan::grant_extra_budget`) raises, by that amount, every budget that is exhausted at
+  the stop, whatever the stop's label: the recorded `budgetUsd` when the run's recorded cost
+  leaves nothing of it, and the allowance of the step the run stopped at (`error.stepId`) when
+  it has `max_budget_usd` and its row's cost leaves nothing of `max_budget_usd +
+  extraBudgetUsd` — that failed row's `extraBudgetUsd` grows, and the engine counts the
+  execution's budget as `max_budget_usd + extraBudgetUsd`. (Resume runs the workflow
+  snapshot, so without this such a step could never be resumed past.) So one grant continues
+  a run whose two budgets ran out together, and a step-only or run-only stop raises only its
+  own limit. When neither is exhausted (the run stopped for another reason), the run budget is
+  raised if there is one, since that is what was asked for. Both live in the manifest the resume reopens, so they
+  persist and a later grant adds to them; a later loop round or stage, which has a row of its
+  own, starts from the plain `max_budget_usd`. The `workflow.yaml` snapshot keeps the
+  `budget.usd` the run started with: after a grant, `run.json`'s `budgetUsd` is the
+  authoritative figure. With no budget to raise, the grant only warns that it had no effect,
+  as `--extra-iterations` does.
+  `--extra-budget` without `--resume`, and `--max-cost` with it, are usage errors. A budget
+  stop resumed without extra budget stops again before its first spawn.
+- **On screen.** The run total, stage rollups and step pills sum each row's cost through the
+  same `row_cost_usd` (`sum_rows` in `run_tree.rs`; the desktop's `spend.ts` uses the same
+  formula), so the total shown is the figure the budget checks.
+- **Desktop.** For a run whose `error.reason` is a budget stop, Resume opens "Resume with
+  more budget" (an amount, sent as `extraBudget`) instead of resuming as is; the menu offers
+  the same for any run with a budget. The TUI has no budget field or extra-budget resume yet.
+- **Not counted:** the auto-naming spawn. It is opt-in (`runs.auto_name`), runs once per run
+  before the first step, and records no cost on any row, so there is nothing to check it
+  against.
+
+## Cost report (`whiphand report`)
+
+`whiphand report [--since <date>] [--workflow <name>] [--csv] [-C <dir>]` answers "which steps
+cost what, across runs" without spending anything: it reads the `run.json` of every run under
+the workspace's runs folder (`runs_dir`, the folder every run reader uses) and nothing else.
+No runner is called, nothing is written, and an abandoned run is not repaired (it reads the
+way `run_history` does, not `list_runs`). It is CLI-only by design: the app shows each run's
+own spend on its run page, and the report is for a terminal or, with `--csv`, a spreadsheet;
+`ui-actions.ts` marks it `exempt:cli-only-cross-run-report`.
+
+Each `run.json` is read with `parse_manifest`, the schema the run readers use. A run folder
+with no `run.json`, or one that cannot be read, is not JSON or is not a manifest, is skipped
+with a `⚠ skipped run <id>: <why>` line on stderr, and the report goes on. Dry runs are left
+out. `--since` keeps runs whose `startedAt` is at or after an ISO date or date-time (a bare
+date is midnight UTC, and so is a date-time without a zone: `date_parse` reads it as UTC, where
+JS's `Date.parse` would read it as local time) or within an age back from now (`12h`, `7d`, `2w`); `--workflow` keeps
+one workflow's runs. A `--since` that is neither is a usage error (exit 2).
+
+There is one line per workflow and step id, folding every run and every execution row of
+that id (each loop round, stage and attempt is its own row). Workflows are sorted by name,
+steps in the order they first appear, oldest run first. `stages` rows add no line of their
+own, since their attempts are counted on their body steps. The columns:
+
+- **runs**: the runs in which the step ran at least once.
+- **spawns**: the step's executions. A row that ran (status not `pending` or `disabled`)
+  counts one, and a row a resume reset after it had run (`attempted`) counts one more. A
+  gate's execution is its ask.
+- **retries**: the spawns that ran something again. That is every execution of a row in a
+  stage's second or later attempt (its own stage, or a stage among its `outerLoops`), plus a
+  row's run after a resume.
+- **rejected**: `manual` and `approval` rows answered *retry* (verdict `fail`) or *abort*
+  (failed with exit code 1). A gate answered *continue* whose `attest:` then failed also ends
+  with exit code 1, so it counts too: `run.json` does not tell the two apart.
+- **fix rounds**: on a `loop` line only, the rounds past the first (`iterations − 1`) summed
+  over the loop's rows. For factory's `ci-loop` these are the CI fix rounds. A loop line
+  leaves spawns, retries and rejected blank, and every other line leaves fix rounds blank.
+- **cost, turns, input, output, cache read, cache write**: `run_tree::sum_rows`, the totals the
+  run page and the TUI show. Cost is `row_cost_usd`, so every attempt counts
+  (`earlierCostUsd`); turns and tokens are the latest attempt's on a reused row, since earlier
+  attempts' tokens are not kept. A figure no execution reported shows `—` in the table and
+  is empty in the CSV, never `0`. That happens with copilot or opencode tokens, a command or
+  gate, or a run recorded before usage. Executions without usage still count in spawns,
+  retries and rejected, and they add nothing to the sums. A figure that only some of the
+  line's rows reported (say, a step run by claude in one run and copilot in another) is marked
+  `*` in the table, under a footnote saying so. The total line marks a figure where some line's
+  own figure is partial, or where a line that reported usage did not report that counter (one
+  step's claude tokens beside another's copilot cost). Gates and commands report nothing and
+  do not mark it.
+- **usage reported** (CSV only, after `spawns`): the executions whose row reported any usage
+  counter, so a consumer can tell a partial sum from a complete one.
+
+The table ends with a total line (matched runs, the column sums). Under it, `—` is explained,
+and two footnotes appear only when they apply: `*` for partial figures, and "turns and tokens:
+latest attempt of a resumed step; cost: every attempt" when a row ran more than once (it was
+resumed, or carries `earlierCostUsd`). `--csv` prints a header row, then one row per workflow
+and step, in the same order, with these columns: `workflow,step,kind,runs,spawns,usage_reported,
+retries,gate_rejections,fix_rounds,cost_usd,turns,input_tokens,output_tokens,cache_read_tokens,
+cache_write_tokens`. Numbers are plain, and costs are rounded to the micro-dollar. Step ids
+and workflow names are free text, so a text cell starting with `=`, `+`, `-`, `@`, a tab or a
+CR, after any leading spaces, which a spreadsheet would run as a formula, gets a leading `'`
+and is quoted. Numeric columns are never prefixed. `usage_reported` counts the executions of
+the rows that reported any usage: a resumed row's two executions both count, though its
+turns and tokens are its latest attempt's, so compare it with `spawns` as an upper bound.
+
+What `run.json` does not hold, the report cannot count. A top-level `on_findings: loop`
+retry and a resume reuse their row, so the report counts one retry for a resumed row however
+many resumes there were, and none for a findings retry (its cost still counts, through
+`earlierCostUsd`). A gate answered more than once on the same row keeps only its last answer,
+and a resume clears a declined gate's row before it is asked again.
+
 ## Disabling a step
 
 `enabled: false` parks a step without deleting it or its prompt. Absent means enabled —
@@ -1045,8 +1603,13 @@ frontend through `Frontend.runManual`:
 - the **CLI** renders it on stderr (so `--json` stdout stays pure NDJSON) and reads the
   answer from the tty. Without a tty it **fails, naming the step**: `whiphand run --yes` is the
   explicit opt-in to taking the step's `default` instead, and it says out loud when it did.
+  A gate with `default: ask` is the exception: `--yes` never answers it. On a tty it is asked
+  as usual; without one the run fails naming the step (resumable), so a human answers it on
+  resume.
 - the **desktop** opens a **review screen** over the run page and answers it with the
-  `resolveManual` RPC. A cancelled run tears down the parked question rather than leaving
+  `resolveManual` RPC. Its "Approve gates automatically" switch is the agent's `--yes`: it
+  takes each gate's default without parking, except a `default: ask` gate (the request
+  carries `alwaysAsk: true`), which parks and waits like any gate. A cancelled run tears down the parked question rather than leaving
   the job waiting on a human who will never come.
 
 A workflow containing manual steps run by a frontend that cannot ask fails at **validation
@@ -1060,6 +1623,25 @@ its implementing agent to leave the work uncommitted — an agent that commits a
 a clean tree and a human approving a blank screen. Nothing in the engine enforces it: a commit
 *removes* porcelain lines rather than adding them, so the write-guard's snapshot cannot see one
 either. Every shipped template says it in its `execute` prompt, and `scaffold.rs` pins that (`executing_templates_keep_their_pins`).
+
+### Recording what was approved (`attest:`)
+
+`attest:` on a `manual` or `approval` step lists files, each a templated path (relative paths
+resolve against the execution tree), whose content the human's answer stands for. When the
+gate is answered *continue*, the engine reads each file and records its path (absolute, forward
+slashes) and SHA-256 on the step's row in `run.json`: `attested: [{ path, sha256 }]`. The
+`step:manual-resolved` event carries the same list. *Retry* and *abort* record nothing, and a
+row that starts again (a later loop iteration, a resume re-running the gate) starts without
+one. A file that cannot be read when the gate is answered fails the step, naming it: an
+approval of nothing must not read as an approval of something. The `step:manual-resolved`
+event still records the human's choice, with an `error` saying why it was not recorded as an
+approval, and no `attested`. `validate` checks the paths'
+placeholders like any templated field.
+
+The point is that the record lives in engine-owned state rather than beside the files: a
+later check compares the file as it is now with what was approved (`whiphand check-stage
+--approved-by`, under *Stages*), so rewriting the file, even consistently with its
+neighbours, fails.
 
 ### Sending work back (`capture: review`)
 
@@ -1105,21 +1687,21 @@ same `⚠` prefix a resumed run's own warnings use.
       kind: loop
       until: review
       steps:
-        - id: test-fix          # repeats until the tests pass, before 'review' ever runs
+        - id: check-fix         # repeats until the checks pass, before 'review' ever runs
           kind: loop
-          until: tests
+          until: checks
           steps:
             - id: execute
-              inputs: [plan, tests, review, sign-off]  # sign-off: the previous ROUND's feedback
+              inputs: [plan, checks, review, sign-off]  # sign-off: the previous ROUND's feedback
               # ...
-            - id: tests
+            - id: checks
               kind: command
               verdict: true
-              output: tests.log
+              output: checks.log
               # ...
         - id: review
           verdict: true
-          inputs: [plan, execute, tests, sign-off]  # FAIL unless every request was addressed
+          inputs: [plan, execute, checks, sign-off]  # FAIL unless every request was addressed
           # ...
     - id: sign-off
       kind: approval
@@ -1130,8 +1712,8 @@ same `⚠` prefix a resumed run's own warnings use.
       output: feedback.md
 ```
 
-`execute` sits one loop deeper than `review` — inside `test-fix`, which `fix-cycle` wraps — so
-it reads three forward references, one per enclosing loop: `tests` (its own loop, `test-fix`),
+`execute` sits one loop deeper than `review` — inside `check-fix`, which `fix-cycle` wraps — so
+it reads three forward references, one per enclosing loop: `checks` (its own loop, `check-fix`),
 `review` (one loop out, `fix-cycle`) and `sign-off` (two loops out, `human-review`). Each is
 dropped exactly when *that* reference's own loop is on its first iteration, whether or not an
 outer loop has gone round before — see "Nested loops" above. `review` reads `sign-off` the same
@@ -1143,6 +1725,158 @@ Only the newest round's feedback carries forward: round 3 sees round 2's, not ro
 though round 1's stays on disk under its own round directory (see "Nested loops" above).
 `human-review` can itself run out of rounds after enough `retry`s, the same as any other
 loop — it stays resumable, and a resume grants one more round by default.
+
+**What each `iterate` step gets** (the shipped template; `whiphand new-workflow` scaffolds from it).
+The workflow sets `plugins: { allow: [] }` and `mcp: { allow: [] }`, so no headless step loads
+a plugin or an MCP server; the interactive `plan` sets both to `{ deny: [] }`, which restricts
+nothing, and leaves `tools:` and `effort:` unset, so the human plans with their own setup.
+
+| Step | Model, effort | `tools:` | `context:` |
+|---|---|---|---|
+| `plan` (interactive) | opus, unset | runner default | none |
+| `execute` | sonnet, `medium` | `read, search, edit, shell` | `{ inputs: inline, tests: tail }` |
+| `checks` (command) | — | — | — |
+| `review` | opus, `high` | `read, search, shell` | `{ inputs: inline, diff: true, tests: tail }` |
+| `commit-message` | haiku, `low` | `read, search, shell` | `{ inputs: inline, diff: true }` |
+
+`checks` replaces the plain test step and runs, for no tokens, `"{{ run.whiphand }}" check-stage
+--report "$WHIPHAND_ARTIFACT_EXECUTE"`, which has no stage file here, so it checks only that the
+diff is not empty and that the report's `## Changed` matches it (scope and Verify need a stage
+file), then the `test_command` and the optional `lint_command` (each skipped when blank).
+check-stage runs first, so files the tests or lint write (coverage, `--fix`) are not held against
+the report, and its output is printed last, so its summary is in the log's tail. Every part
+runs, the failed ones are listed, and the log ends `VERDICT: PASS|FAIL`. `execute` and `review`
+both take the log as `tests: tail`: a noisy suite cannot push the verdict out of a 32 KB cap. The executor therefore lists in
+`## Changed` every changed path outside `.whiphand` (as `git -c core.quotePath=false status
+--porcelain --untracked-files=all` shows them, a path with spaces in backticks), those the
+`baseline` step recorded included.
+The reviewer stays an independent session: it gets the plan, the report, the checks log, the
+baseline and the diff in its prompt, not the executor's reasoning, and its prompt keeps only the
+judgement (each requirement met, the code correct, the report's claims true, scope); it may still
+run read-only commands such as the plan's `## Verify`.
+
+**What each `develop` step gets.** The same lean defaults (`plugins:`/`mcp:` `{ allow: [] }`, the
+interactive `plan` opting back in with `{ deny: [] }`), with the stage file as the plan, so the
+checks can also hold each stage to its `## Files` and its approved `## Verify` commands:
+
+```
+planning (loop, until approve-verify, 5 rounds)
+  plan-check (loop, until collect-verify, 3 rounds)
+    plan            interactive; writes the stage files to {{ run.dir }}/plans/
+    collect-verify  check-stage --collect: verify.md and verify.lock, or the sections it cannot parse
+  approve-verify    approval, default: ask, attest: [verify.md, verify.lock], capture: review
+build (stages, one per plans/*.md)
+  do-review (loop, until review)
+    check-fix (loop, until checks)
+      execute       sonnet, medium; read, search, edit, shell; { inputs: inline, tests: tail }
+      checks        check-stage --approved-by approve-verify --require-stage, tests, lint
+    review          opus, high; read, search, shell; { inputs: inline, diff: true, tests: tail }
+  accept            approval, default: continue
+  stage-changes     git add
+  commit-message    command: the stage's title and ## Goal
+  commit            git commit -F
+push
+```
+
+- **The Verify gate.** The planner's prompt spells out the strict `## Files` and `## Verify`
+  formats (see *Deterministic stage checks*) and has it run `check-stage --collect` itself before
+  it ends. `collect-verify` runs it again as a `verdict: true` command; a stage file it cannot
+  parse fails it, and `plan` opens again with the log (`collect-verify` is a forward reference
+  in `plan-check`). Once it passes, `approve-verify` shows the plan and the log, which holds
+  `verify.md`, to the human: the desktop and the TUI open each input of a gate, and the CLI's
+  prompt prints a gate input that is a command log (`.log`, up to 32 KB) in full under its
+  path list, so the commands themselves are on screen on every frontend. The prompt shows any
+  control character or bidi control in what it prints visibly (ESC as `^[`, a bidi override as
+  `\u{202e}`) rather than passing it to the terminal. The planner is told
+  not to make a Verify command run a script the same stage adds, since that script's content
+  would be written after the approval. It is `default: ask`, so neither `--yes` nor the desktop's
+  auto-approve answers it: the commands it approves run unattended later. *Continue* records
+  the SHA-256 of `verify.md` and `verify.lock` on its row; *retry* reopens `plan` with the
+  comments (`approve-verify` is a forward reference in `planning`), and the new round's
+  `--collect` rewrites both files, so only the latest approval counts.
+- **The checks.** Each stage's `checks` is iterate's script with `check-stage --approved-by
+  approve-verify --require-stage --report "$WHIPHAND_ARTIFACT_EXECUTE"`: on top of the diff and
+  `## Changed` checks, a change outside the stage's `## Files` fails unless the report names it
+  under `## Deviations from the plan`, `verify.lock` must be what the gate attested and the
+  stage file what the lock hashed, and the stage's frozen Verify commands run. The executor's
+  prompt therefore asks for the exact `## Changed` list (both sides of a rename) and an
+  explained deviation for any path outside `## Files`; the reviewer's keeps the judgement:
+  each acceptance criterion, the code, the report's claims, and whether an `[explained]`
+  deviation's reason holds.
+- **The commit message is a command, not a model.** `commit-message` writes the stage's
+  `# title` (`{{ stage.title }}`, cut at the last space within 72 bytes, or else at 72 bytes
+  backed off to a UTF-8 character boundary) as the subject and its `## Goal` section,
+  paragraphs and list items re-wrapped at 72 and fenced blocks kept line for line (a `#` line
+  inside one is not a heading), as the body, to
+  `{{ run.dir }}/commit-messages/<stage id>.txt` (a command's own `output` is a log with a
+  header, so it cannot be the message), and prints it. The planner's template says the title
+  is the commit subject. `commit` passes that file to `git commit --cleanup=whitespace -F`, so
+  a `#` line in a fenced block is kept whatever `commit.cleanup` says. It is plain `awk` under
+  `LC_ALL=C`, so mawk, busybox, gawk and Git for Windows' awk all count bytes alike.
+
+**What `factory` adds to `develop`.** `factory` is `develop` taken to a green pull request on
+GitHub, and needs the `gh` CLI, logged in, and an `origin` remote there (its `description` says
+so; `whiphand doctor` reports `gh` and its login). Planning, the Verify gate and each stage's
+`execute`, `checks` and `review` are `develop`'s; the planner is told that the run may go on
+unattended after the gate, and that `plan.md` becomes the issue and opens the pull request.
+
+```
+planning                  as develop (approve-verify: default: ask)
+issue          command: opens one GitHub issue (or links the `issue` input), records the start commit and the title
+build (stages)
+  do-review               as develop
+  guard        command: fails the run unless the review's first line is VERDICT: PASS
+  accept       approval, default: continue
+  stage-changes, commit-message (develop's + `Refs: #<issue>`), commit
+push           git push -u origin HEAD
+pr-body        command: plan summary, stage titles and goals, commits, Closes #<issue>
+pr             gh pr create, or gh pr edit on the branch's open pull request
+ci-loop (loop, until ci, 4 rounds)
+  ci-fix       sonnet, medium; read, search, edit, shell; inputs [ci]; { inputs: inline, tests: tail }
+  ci-push      commit (subject: the report's first line) and push, when ci-fix changed anything
+  ci           gh pr checks until none is pending; only pass/skipping passes; verdict: true
+```
+
+- **Unattended between the Verify gate and the pull request.** `accept` is `default: continue`,
+  so `--yes` takes every stage. A review loop that runs out still reaches that gate (see
+  *Stages*), so `guard` stands before it and fails the run when the stage's review did not
+  pass; a resume starts the stage's attempt again. The run's state lives in the run folder:
+  `issue-number`, `title.txt` (the feature's first line, cut at 120 bytes on a UTF-8 boundary)
+  and `start-commit` (HEAD after planning, which cannot move it). A resumed run reuses the
+  issue, and `pr` edits the open pull request rather than opening another.
+- **No model writes the pull request.** `pr-body` writes `{{ run.dir }}/pr-body.md`: what
+  `plan.md` says before its first `##` heading (its `#` title left out), each stage as a
+  checked item with its `## Goal` indented under it (a stage with no `#` title shows its id),
+  `git log --reverse --format='- %s' <start-commit>..HEAD`, and `Closes #<issue>`. It is
+  `awk` under `LC_ALL=C`, like the commit message, and the stage files are read in byte
+  order, the order the build took them.
+- **CI.** `ci` sleeps a minute so a fresh push registers its checks, then reads every check's
+  bucket with `gh pr checks --json bucket,name,link` every 30 seconds while any is `pending`,
+  up to `ci_timeout_minutes` (checked to be a whole number by `issue`, before any stage is
+  built; the step's `timeout_ms` caps it at four hours). It passes only when every check is
+  `pass` or `skipping`: a `fail` or a `cancel` (a job that hit its `timeout-minutes` ends
+  cancelled) fails, whatever gh's exit code. The log then holds the last 30 lines of each such
+  GitHub Actions job (`gh run view --job <id> --log-failed`), and the checks, and `ci-fix` gets
+  its tail in its prompt (200 lines, so several jobs fit). A gh error three polls in a row
+  fails the round.
+- **No checks is not a pass.** A broken workflow file, a `paths:` filter, a push-only
+  workflow, a first-time contributor's approval or a slow GitHub all report no checks, and an
+  unreviewed `ci-fix` could make a failing job disappear. So when no check appears within five
+  minutes `ci` fails, saying so, unless the `allow_no_checks` input is `yes` (for a repository
+  without CI); and it fails regardless when the branch changed anything under
+  `.github/workflows` since `start-commit`. `ci-fix` is told to change nothing for such a log,
+  so the loop runs out and the run stops, resumable, for a human.
+  `ci-push` refuses to commit a `ci-fix` change under `.github`, and stops the run for a human:
+  a fix that edits the CI configuration could make a failing check pass by dropping it.
+- **Round 1.** The wait closes the loop's body, since a failing `until` skips the steps after
+  it; so round 1's `ci-fix` runs with no log, reports "Nothing to fix" and changes nothing.
+  Skipping that spawn would need a conditional step, which the engine does not have. There is
+  no background job or `kill`: the poll loop and the deadline are plain `sh`, so Git for
+  Windows' `sh` runs them as dash does.
+- **The guard** reads the review's first line as the engine's `parse_verdict` does
+  (`grep -Eiq '^verdict:[[:space:]]*pass([^[:alnum:]_]|$)'`), and `issue` refuses a blank
+  first line of the feature before it reuses or links an issue, since the pull request takes
+  the same title once every stage is built.
 
 ### The research workflow
 

@@ -74,6 +74,7 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
     let b = base(cx, m);
     let runner = field!(cx, m, "runner", required_text);
     let model = field!(cx, m, "model", optional_text);
+    let fallback_model = field!(cx, m, "fallback_model", optional_text);
     let mode = field!(cx, m, "mode", |cx, v| zod::enumeration(
         cx,
         v,
@@ -105,6 +106,16 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         v,
         |cx, v| zod::uint(cx, v, Bound::Positive)
     ));
+    let timeout_ms = field!(cx, m, "timeout_ms", |cx, v| zod::optional(
+        cx,
+        v,
+        |cx, v| zod::uint(cx, v, Bound::Positive)
+    ));
+    let max_budget_usd = field!(cx, m, "max_budget_usd", |cx, v| zod::optional(
+        cx,
+        v,
+        |cx, v| zod::number(cx, v, Bound::Positive)
+    ));
     let mcp = field!(cx, m, "mcp", |cx, v| zod::optional(cx, v, |cx, v| {
         mcp_settings(cx, v, false)
     }));
@@ -113,6 +124,40 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         v,
         plugin_settings
     ));
+    let context = field!(cx, m, "context", |cx, v| zod::optional(
+        cx,
+        v,
+        context_setting
+    ));
+    let tools = field!(cx, m, "tools", |cx, v| zod::optional(cx, v, |cx, v| {
+        zod::array(cx, v, false, builtin_tool)
+    }));
+    if mode == Some(StepMode::Interactive) && matches!(timeout_ms, Some(Some(_))) {
+        cx.key("timeout_ms", |cx| {
+            cx.push(
+                Code::Custom,
+                "can't be set on an interactive step (harvest_timeout_ms bounds its harvest)",
+                true,
+            )
+        });
+    }
+    if mode == Some(StepMode::Interactive)
+        && let Some(Some(ContextSetting::Pack { diff, tests, .. })) = &context
+    {
+        for (key, set) in [("diff", diff.is_some()), ("tests", tests.is_some())] {
+            if set {
+                cx.key("context", |cx| {
+                    cx.key(key, |cx| {
+                        cx.push(
+                            Code::Custom,
+                            "can't be set on an interactive step (only inputs applies there)",
+                            true,
+                        )
+                    })
+                });
+            }
+        }
+    }
     Some(Step::Agent(AgentStep {
         id: b.id?,
         inputs: b.inputs?,
@@ -120,6 +165,7 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         enabled: b.enabled?,
         runner: runner?,
         model: model?,
+        fallback_model: fallback_model?,
         mode: mode?,
         writes: writes?,
         prompt: prompt?,
@@ -128,9 +174,19 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         allow_commits: allow_commits?,
         effort: effort?,
         harvest_timeout_ms: harvest_timeout_ms?,
+        timeout_ms: timeout_ms?,
+        max_budget_usd: max_budget_usd?,
         mcp: mcp?,
         plugins: plugins?,
+        context: context?,
+        tools: tools?,
     }))
+}
+
+/// One `tools:` name.
+fn builtin_tool(cx: &mut Ctx, v: Option<&Raw>) -> Option<BuiltinTool> {
+    let options = BuiltinTool::ALL.map(|t| (t.as_str(), t));
+    zod::enumeration(cx, v, &options)
 }
 
 /// `expect_exit: 0` and `expect_exit: [0, 1]` both normalize to an array.
@@ -195,9 +251,11 @@ fn manual(cx: &mut Ctx, m: &Record<Raw>) -> Option<ManualStep> {
             &[
                 ("continue", ManualDefault::Continue),
                 ("abort", ManualDefault::Abort),
+                ("ask", ManualDefault::Ask),
             ],
         )
     }));
+    let attest = field!(cx, m, "attest", text_list);
     let output = field!(cx, m, "output", optional_text);
     Some(ManualStep {
         id: b.id?,
@@ -209,6 +267,7 @@ fn manual(cx: &mut Ctx, m: &Record<Raw>) -> Option<ManualStep> {
         capture: capture?,
         show_diff: show_diff?,
         default: default?,
+        attest: attest?,
         output: output?,
     })
 }
@@ -546,6 +605,82 @@ fn mcp_server_def(cx: &mut Ctx, v: Option<&Raw>) -> Option<McpServerDef> {
     }
 }
 
+/// `context:` — `none`, or a map of only `inputs`, `diff` and `tests`.
+fn context_setting(cx: &mut Ctx, v: Option<&Raw>) -> Option<ContextSetting> {
+    match v {
+        Some(Raw::Str(s)) if s == "none" => Some(ContextSetting::None),
+        Some(Raw::Map(m)) => {
+            let keys_ok = only_keys(cx, m, &["inputs", "diff", "tests"]);
+            let inputs = field!(cx, m, "inputs", |cx, v| zod::optional(cx, v, |cx, v| {
+                zod::enumeration(
+                    cx,
+                    v,
+                    &[
+                        ("inline", ContextInputs::Inline),
+                        ("paths", ContextInputs::Paths),
+                    ],
+                )
+            }));
+            let diff = field!(cx, m, "diff", |cx, v| zod::optional(cx, v, context_diff));
+            let tests = field!(cx, m, "tests", |cx, v| zod::optional(cx, v, |cx, v| {
+                zod::enumeration(
+                    cx,
+                    v,
+                    &[
+                        ("tail", ContextTests::Tail),
+                        ("full", ContextTests::Full),
+                        ("none", ContextTests::None),
+                    ],
+                )
+            }));
+            if !keys_ok {
+                return None;
+            }
+            Some(ContextSetting::Pack {
+                inputs: inputs?,
+                diff: diff?,
+                tests: tests?,
+            })
+        }
+        _ => {
+            let received = v.map_or("undefined", Raw::zod_type_name);
+            cx.push(
+                Code::InvalidType,
+                format!("Invalid input: expected 'none' or object, received {received}"),
+                false,
+            );
+            None
+        }
+    }
+}
+
+/// `context.diff:` — `true`, `false`, or `{ max_kb: <positive int> }`.
+fn context_diff(cx: &mut Ctx, v: Option<&Raw>) -> Option<ContextDiff> {
+    match v {
+        Some(Raw::Bool(true)) => Some(ContextDiff::On { max_kb: None }),
+        Some(Raw::Bool(false)) => Some(ContextDiff::Off),
+        Some(Raw::Map(m)) => {
+            let keys_ok = only_keys(cx, m, &["max_kb"]);
+            let max_kb = field!(cx, m, "max_kb", |cx, v| zod::uint(cx, v, Bound::Positive));
+            if !keys_ok {
+                return None;
+            }
+            Some(ContextDiff::On {
+                max_kb: Some(max_kb?),
+            })
+        }
+        _ => {
+            let received = v.map_or("undefined", Raw::zod_type_name);
+            cx.push(
+                Code::InvalidType,
+                format!("Invalid input: expected boolean or object, received {received}"),
+                false,
+            );
+            None
+        }
+    }
+}
+
 /// `workflowSchema`.
 pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
     let m = zod::object(cx, v)?;
@@ -572,6 +707,12 @@ pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
         v,
         plugin_settings
     ));
+    let context = field!(cx, m, "context", |cx, v| zod::optional(
+        cx,
+        v,
+        context_setting
+    ));
+    let budget = field!(cx, m, "budget", |cx, v| zod::optional(cx, v, run_budget));
     let steps = field!(cx, m, "steps", |cx, v| zod::array(cx, v, true, step));
     Some(Workflow {
         name: name?,
@@ -581,6 +722,19 @@ pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
         worktree: worktree?,
         mcp: mcp?,
         plugins: plugins?,
+        context: context?,
+        budget: budget?,
         steps: steps?,
     })
+}
+
+/// `budget:` — `{ usd: <positive number> }`.
+fn run_budget(cx: &mut Ctx, v: Option<&Raw>) -> Option<RunBudget> {
+    let m = zod::object(cx, v)?;
+    let keys_ok = only_keys(cx, m, &["usd"]);
+    let usd = field!(cx, m, "usd", |cx, v| zod::number(cx, v, Bound::Positive));
+    if !keys_ok {
+        return None;
+    }
+    Some(RunBudget { usd: usd? })
 }

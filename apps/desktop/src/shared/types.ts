@@ -72,6 +72,8 @@ export interface AgentStep extends StepCommon {
   kind: 'agent';
   runner: string;
   model?: string;
+  /** The model the runner switches to when `model` is busy or unavailable (claude only). */
+  fallback_model?: string;
   mode: StepMode;
   writes: boolean;
   prompt: string;
@@ -84,11 +86,32 @@ export interface AgentStep extends StepCommon {
   allow_commits?: boolean;
   effort?: EffortLevel;
   harvest_timeout_ms?: number;
+  /** Headless only: past it the runner's process tree is killed and the step fails. */
+  timeout_ms?: number;
+  /** USD cap over every attempt of the step in the run. */
+  max_budget_usd?: number;
   /** Which MCP servers this step may use; replaces the workflow default. */
   mcp?: StepMcp;
   /** Which plugins this step may use; replaces the workflow default. */
   plugins?: PluginSettings;
+  /** What this step's context pack holds; replaces the workflow default. */
+  context?: ContextSetting;
+  /** The built-in tools the runner offers the model. Absent: the runner's default set. */
+  tools?: BuiltinTool[];
 }
+
+/** A runner-neutral family of built-in tools, mapped to each runner's own tool names. */
+export type BuiltinTool = 'read' | 'search' | 'edit' | 'shell' | 'web' | 'task';
+
+/**
+ * `context:` on an agent step or the workflow: `'none'`, or the pack. An absent key
+ * takes its default (`inputs: 'paths'`, `diff: false`, `tests: 'none'`).
+ */
+export type ContextSetting = 'none' | {
+  inputs?: 'inline' | 'paths';
+  diff?: boolean | { max_kb: number };
+  tests?: 'tail' | 'full' | 'none';
+};
 
 /** At most one of `allow` / `deny`. `allow: []` means none; `deny: []` does nothing. */
 export type Restriction = { allow: string[]; deny?: never } | { deny: string[]; allow?: never } | { allow?: never; deny?: never };
@@ -120,6 +143,12 @@ export interface CommandStep extends StepCommon {
 
 export type ManualChoice = 'continue' | 'abort' | 'retry';
 
+/** One file a gate's `attest:` recorded when it was answered *continue*: what the human approved. */
+export interface Attestation {
+  path: string;     // absolute, forward slashes
+  sha256: string;   // lowercase hex
+}
+
 /**
  * A human checkpoint. `approval` is the same machinery under a clearer name.
  *
@@ -134,8 +163,10 @@ export interface ManualStep extends StepCommon {
   instructions: string;              // templated
   capture?: 'note' | 'review';
   show_diff?: boolean;
-  /** What `whiphand run --yes` picks when there is no human to ask. */
-  default?: 'continue' | 'abort';
+  /** What `whiphand run --yes` picks when there is no human to ask; `ask` means it never picks: a human must answer. */
+  default?: 'continue' | 'abort' | 'ask';
+  /** Files (templated paths) whose SHA-256 the run records on this step's row when it is answered *continue*. */
+  attest?: string[];
 }
 
 /** A cycle: run `steps` until the `until` step passes, or the budget runs out. */
@@ -184,6 +215,10 @@ export interface Workflow {
   worktree?: boolean | { base?: string; branch?: string; sync?: boolean };
   mcp?: McpSettings;
   plugins?: PluginSettings;
+  /** The default context pack of every agent step. */
+  context?: ContextSetting;
+  /** What a run may record spending, in USD, before it stops (resumable); `--max-cost` overrides it. */
+  budget?: { usd: number };
   steps: Step[];
 }
 
@@ -257,7 +292,7 @@ export interface SpawnSpec {
   completeWhenArtifactWritten?: boolean;
 }
 
-export type ProgressFormat = 'claude-stream-json' | 'copilot-jsonl' | 'opencode-json';
+export type ProgressFormat = 'claude-stream-json' | 'claude-json' | 'copilot-jsonl' | 'opencode-json';
 
 /**
  * What a headless step is doing right now, normalized across runners.
@@ -270,9 +305,10 @@ export type StepProgress =
   | { kind: 'tool'; tool: string; target?: string }
   /**
    * Counters for the summary. Every field is optional because the runners
-   * report different things: claude gives turns and a dollar cost, copilot
-   * gives turns and `premiumRequests` — it has no dollar figure to give, and
-   * we do not invent one. Elapsed time is deliberately absent: core measures
+   * report different things: claude gives turns, a dollar cost and its token
+   * counts (overall and per model), copilot gives turns and
+   * `premiumRequests` — it has no dollar figure to give, and we do not
+   * invent one. Elapsed time is deliberately absent: core measures
    * it, so the timer works even for a runner that reports nothing at all.
    *
    * Contract: a `usage` report is the running total *for this spawn so far*,
@@ -280,7 +316,29 @@ export type StepProgress =
    * (their own `result`/turn-end events are cumulative); opencode's parser
    * keeps its own running totals across `step_finish` events to match.
    */
-  | { kind: 'usage'; turns?: number; costUsd?: number; premiumRequests?: number };
+  | ({ kind: 'usage' } & UsageReport);
+
+/** One model's share of a claude spawn's spend, from its `result`'s `modelUsage`. */
+export interface ModelUsage {
+  inputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+}
+
+/** What a `usage` report carries, and what a step's summary folds from it. */
+export interface UsageReport {
+  turns?: number;
+  costUsd?: number;
+  premiumRequests?: number;
+  inputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  outputTokens?: number;
+  /** Keyed by model id; replaced whole, like every counter, by a newer report. */
+  modelUsage?: Record<string, ModelUsage>;
+}
 
 /**
  * Where we are inside a loop, when we are inside one. `parent` is the frame
@@ -584,6 +642,8 @@ export interface ManualRequest {
   };
   /** What a non-interactive frontend should pick under `--yes`. */
   defaultChoice: 'continue' | 'abort';
+  /** Set by `default: ask`: `--yes` and auto-approve never answer it; a human must. */
+  alwaysAsk?: true;
   loop?: LoopFrame;
   /** Present when this step runs inside a `stages` body — which stage file, and where it sits among the others. */
   stage?: {
@@ -644,6 +704,8 @@ export type WhiphandEvent =
       outerLoops?: LoopRef[];
       /** The stage file this execution ran under, when `loopId` names a `stages` frame rather than a plain loop. */
       stage?: string;
+      /** An agent step's context pack (`context:`): its size, and each part cut to fit. Not shown yet. */
+      contextPack?: { bytes: number; truncated?: { part: string; originalBytes: number; keptBytes: number }[] };
     }
   /**
    * This execution completed in an earlier attempt, so a resumed run did not
@@ -671,7 +733,7 @@ export type WhiphandEvent =
    * ordinary crash rather than folded into a generic `run:error`.
    */
   | { type: 'step:artifact-missing'; stepId: string; path: string; reason: 'absent' | 'empty' }
-  /** A command step's process was killed for running past its `timeout_ms`, rather than exiting on its own. */
+  /** A command or headless agent step's process was killed for running past its `timeout_ms`, rather than exiting on its own. */
   | { type: 'step:timeout'; stepId: string; timeoutMs: number }
   /**
    * `on_findings: loop` is about to re-run a writes:true step with a
@@ -701,7 +763,7 @@ export type WhiphandEvent =
   | { type: 'step:verdict'; stepId: string; verdict: 'pass' | 'fail' }
   | { type: 'step:done'; stepId: string; exitCode: number }
   | { type: 'step:manual'; stepId: string; request: ManualRequest }
-  | { type: 'step:manual-resolved'; stepId: string; choice: ManualChoice }
+  | { type: 'step:manual-resolved'; stepId: string; choice: ManualChoice; attested?: Attestation[]; /** Set when `attest:` could not record the answer; the step then fails. */ error?: string }
   /**
    * `parentLoopId`/`parentIteration` name the loop this one is nested inside,
    * when it is nested — a second `loopId` field would clash with this loop's

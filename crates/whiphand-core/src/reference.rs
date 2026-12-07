@@ -110,6 +110,9 @@ mod tests {
             "worktree",
             "mcp",
             "plugins",
+            "context",
+            "budget",
+            "usd",
             "steps",
             // workflow inputs
             "required",
@@ -136,6 +139,9 @@ mod tests {
             "allow_commits",
             "effort",
             "harvest_timeout_ms",
+            "tools",
+            "fallback_model",
+            "max_budget_usd",
             // command
             "run",
             "shell",
@@ -148,6 +154,7 @@ mod tests {
             "instructions",
             "capture",
             "show_diff",
+            "attest",
             // loop
             "until",
             "max_iterations",
@@ -164,6 +171,10 @@ mod tests {
             "type",
             "url",
             "headers",
+            // context
+            "diff",
+            "tests",
+            "max_kb",
         ];
         let values = [
             "agent",
@@ -183,11 +194,20 @@ mod tests {
             "review",
             "continue",
             "abort",
+            "ask",
             "report",
             "http",
             "sse",
+            "none",
+            "inline",
+            "paths",
+            "tail",
+            "full",
         ];
-        for word in fields.iter().chain(values.iter()) {
+        let values = values
+            .into_iter()
+            .chain(crate::types::BuiltinTool::ALL.map(|t| t.as_str()));
+        for word in fields.into_iter().chain(values) {
             assert!(
                 text.contains(&format!("`{word}`")),
                 "the reference never names `{word}`"

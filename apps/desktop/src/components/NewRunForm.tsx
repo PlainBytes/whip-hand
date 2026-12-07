@@ -24,7 +24,8 @@ import { useCapabilities } from '../capabilities.tsx';
 import { useOptionalFileSystem } from '../files/fs-context.tsx';
 import { extensionForImageMime, mimeTypeForPath } from '../files/file-kind.ts';
 import { bytesToBase64 } from '../lib/base64.ts';
-import { parsePositiveInt } from '../lib/parse-number.ts';
+import { parsePositiveInt, parsePositiveUsd } from '../lib/parse-number.ts';
+import { formatUsd } from '../shared/format.ts';
 import { flushDraftSave } from '../lib/draft-sync.ts';
 import { releaseThumbnail, rememberThumbnail, thumbnailFor } from '../lib/draft-thumbnails.ts';
 import {
@@ -388,6 +389,12 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
   // Blank means "leave the workflow's own budgets alone" — which is why the
   // field below only flags undefined when something was actually typed.
   const maxIterations = parsePositiveInt(maxIterationsRaw);
+  // Blank means the workflow's own `budget:` (or none). Unlike the iteration
+  // count, a cost that does not parse blocks Start: dropping it would run
+  // without the cap the person meant to set.
+  const maxCostRaw = draft?.maxCostRaw ?? '';
+  const maxCost = parsePositiveUsd(maxCostRaw);
+  const maxCostInvalid = maxCostRaw.trim() !== '' && maxCost === undefined;
 
   // The field only exists where a picker does — a browser has none, and a
   // path from its machine would mean nothing to the agent — and, like every
@@ -406,7 +413,8 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
     !starting &&
     inputEntries.every(([key, input]) => !input.required || (values[key]?.trim().length ?? 0) > 0) &&
     // Core would refuse the run anyway; this says so before the click.
-    (attachments.length === 0 || readsAttachments);
+    (attachments.length === 0 || readsAttachments) &&
+    !maxCostInvalid;
 
   function addPaths(paths: readonly string[]): void {
     updateDraft(draftId, current => {
@@ -543,6 +551,8 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
         ...(continueIn === undefined ? { worktree } : { continueIn }),
         ...(subdir === undefined ? {} : { subdir }),
         ...(maxIterations === undefined ? {} : { maxIterations }),
+        // The CLI's --max-cost: replaces the workflow's budget for this run.
+        ...(maxCost === undefined ? {} : { maxCost }),
         // Core normalizes and drops an empty one; send it only when typed so
         // an untouched field is indistinguishable from not passing --name.
         ...(name.trim() === '' ? {} : { name }),
@@ -735,7 +745,7 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
 
             <Field
               style={fit}
-              hint="Manual and approval steps take their default instead of waiting for you, like whiphand run --yes. Gates inside stages need an explicit default."
+              hint="Manual and approval steps take their default instead of waiting for you, like whiphand run --yes. Gates inside stages need an explicit default. Gates set to default: ask still wait for you."
             >
               <Switch
                 data-testid="auto-approve-switch"
@@ -802,6 +812,25 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
                 />
               </Field>
             )}
+
+            {/* The CLI's `--max-cost`: the run stops before an agent spawn once
+                its recorded cost reaches it, and can be resumed with more. */}
+            <Field
+              style={fit}
+              label="Max cost (USD)"
+              hint={selectedWorkflow?.budget
+                ? `Stops the run once its recorded cost reaches this; resumable. Blank = the workflow's ${formatUsd(selectedWorkflow.budget.usd)}.`
+                : 'Stops the run once its recorded cost reaches this; resumable. Blank = no limit.'}
+              validationState={maxCostInvalid ? 'error' : 'none'}
+              validationMessage={maxCostInvalid ? 'Must be a positive amount, such as 2 or 0.50.' : undefined}
+            >
+              <Input
+                data-testid="max-cost-input"
+                inputMode="decimal"
+                value={maxCostRaw}
+                onChange={(_e, data) => updateDraft(draftId, { maxCostRaw: data.value })}
+              />
+            </Field>
 
             {startError && (
               <PbMessageBar intent="error" style={fit}>{startError}</PbMessageBar>

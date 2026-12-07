@@ -321,15 +321,16 @@ export function StepRail({ step, earlierStepIds, inStages, guardedByLoopId, onUp
             checked={step.show_diff ?? false}
             onChange={(_e, data) => patch({ show_diff: data.checked || undefined } as Partial<Step>)}
           />
-          <Field label="Default without a human">
+          <Field label="Default without a human" hint="ask: always wait for a human, even when gates are approved automatically.">
             <Dropdown
               value={step.default ?? 'continue'}
               selectedOptions={[step.default ?? 'continue']}
               onOptionSelect={(_e, data) =>
-                data.optionValue && patch({ default: data.optionValue as 'continue' | 'abort' } as Partial<Step>)}
+                data.optionValue && patch({ default: data.optionValue as 'continue' | 'abort' | 'ask' } as Partial<Step>)}
             >
               <Option value="continue">continue</Option>
               <Option value="abort">abort</Option>
+              <Option value="ask">ask</Option>
             </Dropdown>
           </Field>
         </>
@@ -402,7 +403,7 @@ export function StepRail({ step, earlierStepIds, inStages, guardedByLoopId, onUp
  * Switching kind keeps the identity and wiring a step already has (id, what it
  * reads, what it writes, whether it is disabled) and drops only the fields
  * the new kind has no place for — so a mis-picked kind costs a click, not the
- * whole step. `capture`, `show_diff` and `default` are carried on the
+ * whole step. `capture`, `show_diff`, `default` and `attest` are carried on the
  * manual/approval branch too: flipping between the two (a pure relabel, both
  * `kind: 'manual' | 'approval'` on the very same interface) must not silently
  * arm or disarm a step's capture.
@@ -434,7 +435,7 @@ export function convertStep(step: Step, kind: StepKind): Step {
         kind,
         title: isManualStep(step) ? step.title : step.id,
         instructions: isManualStep(step) ? step.instructions : '',
-        ...(isManualStep(step) ? { capture: step.capture, show_diff: step.show_diff, default: step.default } : {}),
+        ...(isManualStep(step) ? { capture: step.capture, show_diff: step.show_diff, default: step.default, attest: step.attest } : {}),
         ...carried,
         ...(output !== undefined ? { output } : {}),
       } as ManualStep;

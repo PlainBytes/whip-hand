@@ -36,6 +36,18 @@ pub const DEGRADATIONS: &[(&str, &str)] = &[
         "agent-restrictions",
         "Agent restriction not enforceable for this runner",
     ),
+    ("usage", "Session usage unavailable"),
+    ("context-pack", "Context pack without the diff"),
+    (
+        "tools",
+        "Built-in tool allowlist not enforced for this runner",
+    ),
+    ("budget", "Step budget not enforced by this runner"),
+    ("run-budget", "Run budget counts some spawns as $0"),
+    (
+        "fallback-model",
+        "Fallback model not supported by this runner",
+    ),
 ];
 
 pub fn is_degradation_id(value: &str) -> bool {
@@ -62,6 +74,33 @@ mod tests {
         assert_eq!(
             degradation_line("agent-restrictions", "no flag", Some("plan")),
             "Agent restriction not enforceable for this runner [plan] — no flag"
+        );
+    }
+
+    #[test]
+    fn tools_is_a_degradation_that_renders_its_label() {
+        assert!(is_degradation_id("tools"));
+        assert_eq!(
+            degradation_line("tools", "not listed", Some("review")),
+            "Built-in tool allowlist not enforced for this runner [review] — not listed"
+        );
+    }
+
+    #[test]
+    fn budget_is_a_degradation_that_renders_its_label() {
+        assert!(is_degradation_id("budget"));
+        assert_eq!(
+            degradation_line("budget", "no USD cost", Some("fix")),
+            "Step budget not enforced by this runner [fix] — no USD cost"
+        );
+    }
+
+    #[test]
+    fn fallback_model_is_a_degradation_that_renders_its_label() {
+        assert!(is_degradation_id("fallback-model"));
+        assert_eq!(
+            degradation_line("fallback-model", "no flag", Some("review")),
+            "Fallback model not supported by this runner [review] — no flag"
         );
     }
 }

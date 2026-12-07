@@ -148,6 +148,79 @@ fn resume_with_attach_or_both_budgets_is_a_usage_error() {
 }
 
 #[test]
+fn budget_flags_are_parsed_and_refused_where_they_mean_nothing() {
+    let e = Env::new();
+    for bad in ["0", "-1", "lots", "inf"] {
+        let out = e.run(&["run", "cycle", &format!("--max-cost={bad}")]);
+        assert_ne!(out.code(), 0, "{bad}");
+        assert!(
+            out.stderr().contains("positive number"),
+            "{bad}: {}",
+            out.stderr()
+        );
+    }
+    let out = e.run(&["run", "cycle", "--extra-budget", "2"]);
+    assert_eq!(out.code(), 2);
+    assert!(out.stderr().contains("--extra-budget") && out.stderr().contains("--resume"));
+    let out = e.run(&["run", "--resume", RUN_ID, "--max-cost", "5"]);
+    assert_eq!(out.code(), 2);
+    assert!(out.stderr().contains("--extra-budget"), "{}", out.stderr());
+}
+
+/// A command-only workflow with a run budget whose one step fails until `ok` exists.
+fn budget_workflow(e: &Env) {
+    e.write(
+        ".whiphand/workflows/spend.yaml",
+        "name: spend\nbudget: { usd: 1 }\nsteps:\n  - id: c\n    kind: command\n    run: test -f \"$WHIPHAND_RUN_DIR/ok\" || { touch \"$WHIPHAND_RUN_DIR/ok\"; exit 1; }\n",
+    );
+}
+
+#[test]
+fn an_optional_input_left_out_without_a_default_is_blank() {
+    let e = Env::new();
+    e.write(
+        ".whiphand/workflows/opt.yaml",
+        "name: opt\ninputs:\n  lint:\n    required: false\nsteps:\n  - id: c\n    kind: command\n    \
+         run: '[ -n \"{{ inputs.lint }}\" ] && echo set || echo blank'\n    output: c.log\n",
+    );
+    let out = e.run(&["run", "opt"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    let log = std::fs::read_to_string(e.only_run().join("c.log")).unwrap();
+    assert!(log.contains("blank"), "{log}");
+}
+
+#[test]
+fn max_cost_overrides_the_workflow_budget_and_is_recorded() {
+    let e = Env::new();
+    budget_workflow(&e);
+    let out = e.run(&["run", "spend", "--max-cost", "2.5"]);
+    assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+    let run = e.only_run();
+    assert_eq!(manifest_of(&run)["budgetUsd"], serde_json::json!(2.5));
+    let snapshot = std::fs::read_to_string(run.join("workflow.yaml")).unwrap();
+    assert!(snapshot.contains("usd: 2.5"), "{snapshot}");
+}
+
+#[test]
+fn resume_with_extra_budget_raises_the_recorded_budget() {
+    let e = Env::new();
+    budget_workflow(&e);
+    let out = e.run(&["run", "spend"]);
+    assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+    let run = e.only_run();
+    assert_eq!(manifest_of(&run)["budgetUsd"], serde_json::json!(1));
+    let out = e.run(&["run", "--resume", &run_id(&run), "--extra-budget", "0.5"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert!(
+        out.stderr()
+            .contains("the run budget was $1; this resume allows $1.5"),
+        "{}",
+        out.stderr()
+    );
+    assert_eq!(manifest_of(&run)["budgetUsd"], serde_json::json!(1.5));
+}
+
+#[test]
 fn run_prints_workflow_warnings_to_stderr() {
     let e = Env::new();
     e.write(
@@ -331,6 +404,34 @@ fn a_gate_without_a_terminal_or_yes_fails_the_run() {
     let out = e.run(&["run", "gate"]);
     assert_eq!(out.code(), 1);
     assert!(out.stderr().contains("needs a human"), "{}", out.stderr());
+}
+
+#[test]
+fn yes_without_a_terminal_fails_at_an_ask_gate_and_the_run_resumes() {
+    let e = Env::new();
+    e.write(
+        ".whiphand/workflows/ask.yaml",
+        "name: ask\nsteps:\n  - id: prep\n    kind: command\n    run: \"true\"\n  - id: verify\n    kind: approval\n    title: Run these?\n    instructions: Look.\n    default: ask\n",
+    );
+    let out = e.run(&["run", "ask", "--yes"]);
+    assert_eq!(out.code(), 1, "{}", out.stderr());
+    assert!(
+        out.stderr()
+            .contains("approval step 'verify' needs a human answer ('default: ask'"),
+        "{}",
+        out.stderr()
+    );
+    assert!(!out.stderr().contains("auto-resolving"), "{}", out.stderr());
+    let run = e.only_run();
+    assert_eq!(manifest_of(&run)["status"], "failed");
+    // Resumable: the resume gets past `prep` back to the gate, which still wants a human.
+    let out = e.run(&["run", "--resume", &run_id(&run), "--yes"]);
+    assert_eq!(out.code(), 1, "{}", out.stderr());
+    assert!(
+        out.stderr().contains("'verify' needs a human answer"),
+        "{}",
+        out.stderr()
+    );
 }
 
 // ------------------------------------------------------------------ run: --json
@@ -547,6 +648,7 @@ fn init_without_a_terminal_defaults_to_local_storage_and_workflows() {
         [
             "author-workflow.yaml",
             "develop.yaml",
+            "factory.yaml",
             "iterate.yaml",
             "research.yaml"
         ]
@@ -572,6 +674,7 @@ fn init_user_storage_with_global_workflows() {
         [
             "author-workflow.yaml",
             "develop.yaml",
+            "factory.yaml",
             "iterate.yaml",
             "research.yaml"
         ]
@@ -749,14 +852,16 @@ fn restore_workflows_brings_back_a_deleted_one_and_keeps_the_rest() {
     let out = e.run(&["restore-workflows"]);
     assert_eq!(out.code(), 0, "{}", out.stderr());
     let rows = restore_rows(&out);
-    assert_eq!(rows.len(), 4, "{}", out.stdout());
+    assert_eq!(rows.len(), 5, "{}", out.stdout());
     assert_eq!(rows[0].0, "iterate");
     assert!(rows[0].1.starts_with("kept"), "{}", out.stdout());
     assert_eq!(rows[1], ("develop".into(), "added".into()));
-    assert_eq!(rows[2].0, "research");
+    assert_eq!(rows[2].0, "factory");
     assert!(rows[2].1.starts_with("kept"), "{}", out.stdout());
-    assert_eq!(rows[3].0, "author-workflow");
+    assert_eq!(rows[3].0, "research");
     assert!(rows[3].1.starts_with("kept"), "{}", out.stdout());
+    assert_eq!(rows[4].0, "author-workflow");
+    assert!(rows[4].1.starts_with("kept"), "{}", out.stdout());
     assert_eq!(
         std::fs::read_to_string(wf.join("develop.yaml")).unwrap(),
         STOCK_DEVELOP
@@ -778,6 +883,7 @@ fn restore_workflows_lists_keeps_and_replaces_an_edited_one() {
         [
             ("iterate".into(), "modified".into()),
             ("develop".into(), "stock".into()),
+            ("factory".into(), "stock".into()),
             ("research".into(), "stock".into()),
             ("author-workflow".into(), "stock".into())
         ]
@@ -807,6 +913,7 @@ fn restore_workflows_global_and_workspace_act_on_their_scope_only() {
         [
             "author-workflow.yaml",
             "develop.yaml",
+            "factory.yaml",
             "iterate.yaml",
             "research.yaml"
         ]
@@ -825,12 +932,13 @@ fn restore_workflows_global_and_workspace_act_on_their_scope_only() {
         [
             ("iterate".into(), "missing".into()),
             ("develop".into(), "missing".into()),
+            ("factory".into(), "missing".into()),
             ("research".into(), "stock".into()),
             ("author-workflow".into(), "missing".into())
         ]
     );
     // The global dir still holds only what the first restore wrote.
-    assert_eq!(names(&e.home.path().join("workflows")).len(), 4);
+    assert_eq!(names(&e.home.path().join("workflows")).len(), 5);
 }
 
 #[test]
@@ -841,7 +949,7 @@ fn restore_workflows_refuses_an_unknown_name_and_writes_nothing() {
     assert!(out.stdout().is_empty(), "{}", out.stdout());
     assert!(
         out.stderr().contains(
-            "'nope'; the shipped workflows are: iterate, develop, research, author-workflow"
+            "'nope'; the shipped workflows are: iterate, develop, factory, research, author-workflow"
         ),
         "{}",
         out.stderr()

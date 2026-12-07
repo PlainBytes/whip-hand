@@ -217,6 +217,12 @@ pub struct AppliedRestrictions {
     pub opencode_mcp: Option<Vec<(String, serde_json::Value)>>,
     /// `agent-restrictions` degradation reasons for the step, emitted before it spawns.
     pub degradations: Vec<String>,
+    /// Copilot under `tools:` only: the MCP servers whose tools stay visible, since
+    /// `--available-tools` hides every tool it does not name, MCP tools included.
+    pub copilot_tool_servers: Vec<String>,
+    /// Copilot under `tools:` only: why the allowlist is not applied (the step then gets
+    /// copilot's default tools), reported as a `tools` degradation.
+    pub tools_unenforced: Option<String>,
 }
 
 impl AppliedRestrictions {
@@ -227,6 +233,8 @@ impl AppliedRestrictions {
             && self.copilot_mcp.is_none()
             && self.opencode_mcp.is_none()
             && self.degradations.is_empty()
+            && self.copilot_tool_servers.is_empty()
+            && self.tools_unenforced.is_none()
     }
 
     /// The step's one `agent-restrictions` reason. Journal and desktop keep the first event
@@ -341,6 +349,59 @@ pub fn copilot_mcp(
             Ok(Some((out, None)))
         }
     }
+}
+
+/// The MCP servers a copilot step with `tools:` keeps visible: `--available-tools` names
+/// them too, or their tools would be hidden along with the built-ins the list leaves out.
+/// An allow names its servers; any other policy needs the full listing (`None`, or one
+/// read only from config files, counts as unavailable), so without it the reason is
+/// returned instead and the step runs without the allowlist.
+pub fn copilot_tool_servers(
+    policy: &McpPolicy,
+    listing: Option<&McpList>,
+) -> Result<Vec<String>, String> {
+    use crate::adapters::harness_catalog::{COPILOT_FILES_NOTE, CatalogSource};
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |n: &str| {
+        if !out.iter().any(|x| x == n) {
+            out.push(n.to_string());
+        }
+    };
+    match policy {
+        McpPolicy::Allow(allowed) => allowed.iter().for_each(|a| push(a.name())),
+        McpPolicy::Unrestricted | McpPolicy::Deny(_) => {
+            // A listing read from config files lacks plugin servers, whose tools the
+            // allowlist would hide without notice: it counts as incomplete.
+            let listing = match listing {
+                Some(l)
+                    if l.source != CatalogSource::Unavailable
+                        && l.note.as_deref() != Some(COPILOT_FILES_NOTE) =>
+                {
+                    l
+                }
+                _ => {
+                    let why = listing
+                        .and_then(|l| l.note.as_ref())
+                        .map(|n| format!(": {n}"))
+                        .unwrap_or_default();
+                    return Err(format!(
+                        "tools allowlist not applied: copilot's --available-tools also hides MCP tools, and the servers copilot has configured could not be listed in full{why}"
+                    ));
+                }
+            };
+            let denied: &[String] = match policy {
+                McpPolicy::Deny(names) => names,
+                _ => &[],
+            };
+            COPILOT_BUILTINS
+                .iter()
+                .copied()
+                .chain(listing.servers.iter().map(|s| s.name.as_str()))
+                .filter(|n| !denied.iter().any(|d| d == n))
+                .for_each(&mut push);
+        }
+    }
+    Ok(out)
 }
 
 /// A workflow-defined server in opencode's `mcp` shape: `local` (command array plus
@@ -655,6 +716,8 @@ mod tests {
             worktree: None,
             mcp: None,
             plugins: None,
+            context: None,
+            budget: None,
             steps: Vec::new(),
         }
     }
@@ -1283,5 +1346,56 @@ mod tests {
         assert!(out.is_empty() && d.unwrap().contains("could not be listed"));
         let e = opencode_mcp("s", &r.mcp, &listing(&[("a", Origin::User, true)])).unwrap_err();
         assert!(e.contains("'x'"), "{e}");
+    }
+
+    #[test]
+    fn a_copilot_tools_list_keeps_the_servers_the_step_may_use() {
+        let mut unavailable = listing(&[]);
+        unavailable.source = CatalogSource::Unavailable;
+        unavailable.note = Some("no config".into());
+        // An allow names its servers and needs no listing.
+        let r = resolve(
+            &workflow(Some(mcp(allow(&["docs", "gh"]), &["docs"])), None),
+            &step(),
+        );
+        assert_eq!(copilot_tool_servers(&r.mcp, None).unwrap(), ["docs", "gh"]);
+        assert_eq!(
+            copilot_tool_servers(&McpPolicy::Allow(vec![]), Some(&unavailable)).unwrap(),
+            Vec::<String>::new()
+        );
+        // Otherwise every listed server and copilot's builtins, minus a deny.
+        let l = listing(&[("a", Origin::User, false), ("b", Origin::User, false)]);
+        assert_eq!(
+            copilot_tool_servers(&McpPolicy::Unrestricted, Some(&l)).unwrap(),
+            ["github-mcp-server", "githubiq", "a", "b"]
+        );
+        assert_eq!(
+            copilot_tool_servers(
+                &McpPolicy::Deny(vec!["a".into(), "githubiq".into()]),
+                Some(&l)
+            )
+            .unwrap(),
+            ["github-mcp-server", "b"]
+        );
+        // Without a listing the allowlist can't keep them, so it is not applied.
+        for listed in [None, Some(&unavailable)] {
+            let why = copilot_tool_servers(&McpPolicy::Unrestricted, listed).unwrap_err();
+            assert!(why.contains("could not be listed"), "{why}");
+        }
+        let why = copilot_tool_servers(&McpPolicy::Unrestricted, Some(&unavailable)).unwrap_err();
+        assert!(why.ends_with(": no config"), "{why}");
+        // Read from config files only, the listing lacks plugin servers: not enough either.
+        let mut from_files = listing(&[("a", Origin::User, false)]);
+        from_files.note = Some(crate::adapters::harness_catalog::COPILOT_FILES_NOTE.into());
+        for policy in [McpPolicy::Unrestricted, McpPolicy::Deny(vec!["a".into()])] {
+            let why = copilot_tool_servers(&policy, Some(&from_files)).unwrap_err();
+            assert!(why.contains("in full"), "{why}");
+        }
+        // An allow still needs no listing at all.
+        let allow = McpPolicy::Allow(vec![AllowedServer::Harness { name: "a".into() }]);
+        assert_eq!(
+            copilot_tool_servers(&allow, Some(&from_files)).unwrap(),
+            ["a"]
+        );
     }
 }

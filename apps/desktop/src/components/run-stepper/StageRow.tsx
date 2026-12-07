@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
-import { Button, Text } from '@fluentui/react-components';
+import { Button, Text, Tooltip } from '@fluentui/react-components';
 import { ChevronDownRegular, ChevronRightRegular } from '@fluentui/react-icons';
 import type { StageRollup } from '../../lib/stage-rollup.ts';
 import { StepStatusIcon } from './StepPill.tsx';
 import { Mono } from '../Mono.tsx';
+import { UsageBreakdown } from './UsageBreakdown.tsx';
+import { usageBreakdown } from '../../shared/log-rows.ts';
 
 /**
  * The stage that starts open: the one holding the focused step, else the
@@ -23,8 +25,8 @@ export function defaultExpandedStage(
 
 /**
  * '9 steps · 21m · 20 turns · $1.84', the duration in mono. A part nobody
- * reported is left out rather than shown as a zero, as `spendSummary` does
- * for a pill.
+ * reported is left out rather than shown as a zero, as `spendLine` does for
+ * a pill.
  */
 function summaryLine(rollup: StageRollup): ReactNode {
   const parts: ReactNode[] = [
@@ -53,34 +55,47 @@ export function StageRow({
   onToggle: () => void;
   children: ReactNode;
 }) {
+  const breakdown = usageBreakdown(rollup.usage);
+  const toggle = (
+    <Button
+      appearance="subtle"
+      size="small"
+      aria-expanded={expanded}
+      data-testid={`stage-toggle-${stageKey}`}
+      onClick={onToggle}
+      style={{ width: '100%', justifyContent: 'flex-start', gap: 8 }}
+    >
+      {expanded ? <ChevronDownRegular /> : <ChevronRightRegular />}
+      <StepStatusIcon status={rollup.status} />
+      <Text
+        size={200}
+        data-testid={`stage-label-${stageKey}`}
+        style={{ color: 'var(--colorNeutralForeground2)' }}
+      >
+        {label}
+      </Text>
+      {/* The least important thing on the line, so it sits at the far end and reads quietest. */}
+      <Text
+        size={200}
+        data-testid={`stage-summary-${stageKey}`}
+        style={{ marginLeft: 'auto', color: 'var(--colorNeutralForeground3)' }}
+      >
+        {summaryLine(rollup)}
+      </Text>
+    </Button>
+  );
   return (
     <div data-testid={`stage-group-${stageKey}`} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <Button
-        appearance="subtle"
-        size="small"
-        aria-expanded={expanded}
-        data-testid={`stage-toggle-${stageKey}`}
-        onClick={onToggle}
-        style={{ width: '100%', justifyContent: 'flex-start', gap: 8 }}
-      >
-        {expanded ? <ChevronDownRegular /> : <ChevronRightRegular />}
-        <StepStatusIcon status={rollup.status} />
-        <Text
-          size={200}
-          data-testid={`stage-label-${stageKey}`}
-          style={{ color: 'var(--colorNeutralForeground2)' }}
+      {breakdown.length === 0 ? toggle : (
+        // What the rollup's token figure is made of, on hover or focus: the
+        // line itself keeps to the totals.
+        <Tooltip
+          content={<UsageBreakdown lines={breakdown} data-testid={`stage-usage-breakdown-${stageKey}`} />}
+          relationship="description"
         >
-          {label}
-        </Text>
-        {/* The least important thing on the line, so it sits at the far end and reads quietest. */}
-        <Text
-          size={200}
-          data-testid={`stage-summary-${stageKey}`}
-          style={{ marginLeft: 'auto', color: 'var(--colorNeutralForeground3)' }}
-        >
-          {summaryLine(rollup)}
-        </Text>
-      </Button>
+          {toggle}
+        </Tooltip>
+      )}
       {expanded && (
         // Indented past the chevron so the pills line up under the label.
         <div

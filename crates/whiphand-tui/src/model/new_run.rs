@@ -322,6 +322,8 @@ impl Form {
             inputs: Some(inputs),
             dry_run: Some(self.dry_run),
             max_iterations,
+            // The TUI's form has no budget field; the workflow's `budget:` applies.
+            max_cost: None,
             name,
             attachments: (!attachments.is_empty()).then_some(attachments),
             continue_in: self.continue_in.as_ref().map(|c| c.run_id.clone()),

@@ -11,8 +11,8 @@
  * progressActionText, mergeUsage, usageParts — that the store and the step
  * pills render.
  */
-import type { LoopRef, StepProgress, WhiphandEvent } from './types.ts';
-import { formatBytes, stageLabel } from './format.ts';
+import type { LoopRef, StepProgress, UsageReport, WhiphandEvent } from './types.ts';
+import { formatBytes, formatTokens, formatUsd, stageLabel } from './format.ts';
 import { degradationLine } from './degradations.ts';
 
 /** One line's budget, after which it is truncated with a marker — one giant blob must not own the file. */
@@ -76,10 +76,21 @@ function loopEventLabel(e: {
 }
 
 /** The counters a `usage` report carries — and every summary that accumulates them. */
-export interface UsageCounters {
-  turns?: number;
-  costUsd?: number;
-  premiumRequests?: number;
+export type UsageCounters = UsageReport;
+
+/** The token counters a claude `usage` report carries, all four optional. */
+export const TOKEN_KEYS = ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'outputTokens'] as const;
+
+const USAGE_KEYS = ['turns', 'costUsd', 'premiumRequests', ...TOKEN_KEYS, 'modelUsage'] as const;
+
+/** Every token the report counts, cached or not; undefined when it counts none. */
+export function totalTokens(usage: UsageCounters): number | undefined {
+  let total: number | undefined;
+  for (const key of TOKEN_KEYS) {
+    const n = usage[key];
+    if (n !== undefined) total = (total ?? 0) + n;
+  }
+  return total;
 }
 
 /**
@@ -102,10 +113,88 @@ export function progressActionText(progress: Extract<StepProgress, { kind: 'tool
  */
 export function mergeUsage<T extends UsageCounters>(base: T, usage: UsageCounters): T {
   const next = { ...base };
-  if (usage.turns !== undefined) next.turns = usage.turns;
-  if (usage.costUsd !== undefined) next.costUsd = usage.costUsd;
-  if (usage.premiumRequests !== undefined) next.premiumRequests = usage.premiumRequests;
+  for (const key of USAGE_KEYS) {
+    if (usage[key] !== undefined) Object.assign(next, { [key]: usage[key] });
+  }
   return next;
+}
+
+/**
+ * `base` without any usage counter: what a step's summary keeps of an earlier
+ * execution of the same row once a new one reports (its last action), so two
+ * attempts' figures never mix. Mirrors core's `without_usage`.
+ */
+export function withoutUsage<T extends UsageCounters>(base: T): T {
+  const next = { ...base };
+  for (const key of USAGE_KEYS) delete next[key];
+  return next;
+}
+
+const MODEL_USAGE_KEYS = [...TOKEN_KEYS, 'costUsd'] as const;
+
+function sumCounter(a: number | undefined, b: number | undefined): number | undefined {
+  return a === undefined ? b : b === undefined ? a : a + b;
+}
+
+/**
+ * Two spawns' usage added up: every counter, and `modelUsage` per model and
+ * per field. Only the counters are kept. Mirrors core's `sum_usage`.
+ */
+export function sumUsage(a: UsageCounters, b: UsageCounters): UsageCounters {
+  const out: UsageCounters = {};
+  for (const key of USAGE_KEYS) {
+    if (key === 'modelUsage') continue;
+    const n = sumCounter(a[key], b[key]);
+    if (n !== undefined) out[key] = n;
+  }
+  if (a.modelUsage === undefined || b.modelUsage === undefined) {
+    const models = a.modelUsage ?? b.modelUsage;
+    if (models !== undefined) out.modelUsage = models;
+    return out;
+  }
+  const models: NonNullable<UsageCounters['modelUsage']> = {};
+  for (const model of new Set([...Object.keys(a.modelUsage), ...Object.keys(b.modelUsage)])) {
+    const x = a.modelUsage[model] ?? {};
+    const y = b.modelUsage[model] ?? {};
+    const one: NonNullable<UsageCounters['modelUsage']>[string] = {};
+    for (const key of MODEL_USAGE_KEYS) {
+      const n = sumCounter(x[key], y[key]);
+      if (n !== undefined) one[key] = n;
+    }
+    models[model] = one;
+  }
+  out.modelUsage = models;
+  return out;
+}
+
+/**
+ * One step execution's usage across its spawns (an interactive step's
+ * session, then its harvest): `earlier` is what its finished spawns spent,
+ * added up, and `current` the running total of the spawn in progress. A
+ * later report of the same spawn replaces `current`'s counters; a new spawn
+ * adds to `earlier`. Mirrors core's `SpawnUsage`.
+ */
+export interface SpawnUsage {
+  earlier: UsageCounters;
+  current: UsageCounters;
+}
+
+/** A new spawn begins: the one before it is done counting. */
+export function nextSpawn(spawns: SpawnUsage | undefined): SpawnUsage | undefined {
+  if (spawns === undefined) return undefined;
+  return { earlier: sumUsage(spawns.earlier, spawns.current), current: {} };
+}
+
+/**
+ * Folds one report of the spawn in progress: the new per-spawn state, and
+ * the execution's total so far to lay over the step's summary with mergeUsage.
+ */
+export function reportUsage(
+  spawns: SpawnUsage | undefined, usage: UsageCounters,
+): { spawns: SpawnUsage; total: UsageCounters } {
+  const earlier = spawns?.earlier ?? {};
+  const current = mergeUsage(spawns?.current ?? {}, usage);
+  return { spawns: { earlier, current }, total: sumUsage(earlier, current) };
 }
 
 /**
@@ -119,8 +208,39 @@ export function usageParts(usage: UsageCounters, formatCost: (usd: number) => st
   const parts: string[] = [];
   if (usage.turns !== undefined) parts.push(`${usage.turns} turns`);
   if (usage.costUsd !== undefined) parts.push(formatCost(usage.costUsd));
+  const tokens = totalTokens(usage);
+  if (tokens !== undefined) parts.push(`${formatTokens(tokens)} tokens`);
   if (usage.premiumRequests !== undefined) parts.push(`${usage.premiumRequests} premium requests`);
   return parts;
+}
+
+/** The labels of TOKEN_KEYS in a breakdown, in the same order. */
+const TOKEN_LABELS: Record<(typeof TOKEN_KEYS)[number], string> = {
+  inputTokens: 'input', cacheReadTokens: 'cache read', cacheWriteTokens: 'cache write', outputTokens: 'output',
+};
+
+/**
+ * What an `N tokens` figure is made of, one line each: the four counts (those
+ * reported), then each model's cost and tokens. Empty when the usage counts
+ * no tokens and names no model, so a surface shows no breakdown at all rather
+ * than an empty one. Mirrors core's `usage_breakdown`.
+ */
+export function usageBreakdown(usage: UsageCounters): string[] {
+  const lines: string[] = [];
+  const counts = TOKEN_KEYS.flatMap(key => {
+    const n = usage[key];
+    return n === undefined ? [] : [`${TOKEN_LABELS[key]} ${formatTokens(n)}`];
+  });
+  if (counts.length > 0) lines.push(counts.join(' · '));
+  for (const [model, one] of Object.entries(usage.modelUsage ?? {})) {
+    const tokens = totalTokens(one);
+    const parts = [
+      ...(one.costUsd === undefined ? [] : [formatUsd(one.costUsd)]),
+      ...(tokens === undefined ? [] : [`${formatTokens(tokens)} tokens`]),
+    ];
+    if (parts.length > 0) lines.push([model, ...parts].join(' · '));
+  }
+  return lines;
 }
 
 /**
@@ -231,7 +351,13 @@ export function summarizeEvent(event: WhiphandEvent): Omit<LogRow, 'seq' | 'ts'>
     case 'step:manual':
       return { kind: event.type, stepId: event.stepId, text: `waiting on a human: ${event.request.title}` };
     case 'step:manual-resolved':
-      return { kind: event.type, stepId: event.stepId, text: `human answered: ${event.choice}` };
+      return {
+        kind: event.type,
+        stepId: event.stepId,
+        text: event.error === undefined
+          ? `human answered: ${event.choice}`
+          : `human answered: ${event.choice}, not recorded: ${event.error}`,
+      };
     case 'loop:start':
       return {
         kind: event.type,

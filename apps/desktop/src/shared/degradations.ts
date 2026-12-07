@@ -38,6 +38,18 @@ export const DEGRADATION_IDS = [
   'worktree-sync',
   /** An MCP or plugin restriction the step's runner cannot enforce. */
   'agent-restrictions',
+  /** An interactive session's token usage could not be read; the step keeps its harvest's. */
+  'usage',
+  /** An agent step's context pack could not include the working diff; the pack says so and the step runs. */
+  'context-pack',
+  /** An agent step's `tools:` allowlist could not be applied; the step runs with the runner's default tools. */
+  'tools',
+  /** An agent step's `max_budget_usd` is not capped by its runner: checked after the step, or (no USD cost) not at all. */
+  'budget',
+  /** A run with a budget spawned something with no USD cost (copilot, an interactive session); it counts $0. Reported once per run. */
+  'run-budget',
+  /** An agent step's `fallback_model` has no flag on its runner; the step runs on its model alone. */
+  'fallback-model',
 ] as const;
 
 export type DegradationId = (typeof DEGRADATION_IDS)[number];
@@ -58,6 +70,12 @@ export const DEGRADATION_LABELS: Record<DegradationId, string> = {
   'long-path': 'Workspace path leaves little headroom under 260 characters',
   'worktree-sync': 'Worktree started from the local base, not its upstream',
   'agent-restrictions': 'Agent restriction not enforceable for this runner',
+  usage: 'Session usage unavailable',
+  'context-pack': 'Context pack without the diff',
+  tools: 'Built-in tool allowlist not enforced for this runner',
+  budget: 'Step budget not enforced by this runner',
+  'run-budget': 'Run budget counts some spawns as $0',
+  'fallback-model': 'Fallback model not supported by this runner',
 };
 
 export function isDegradationId(value: string): value is DegradationId {

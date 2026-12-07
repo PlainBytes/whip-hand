@@ -4,9 +4,11 @@
 use std::collections::HashSet;
 
 use serde_json::Value;
+use whiphand_core::log_rows::usage_breakdown;
 use whiphand_core::path_form::to_native;
 use whiphand_core::run_tree::{
-    StageGroup, StagesNode, StepNode, StepRow, build_run_tree, focus_step_index,
+    LeafNode, StageGroup, StagesNode, StepNode, StepRow, build_run_tree, flatten_nodes,
+    focus_step_index, leaf_usage,
 };
 use whiphand_protocol::WorkingDiff;
 
@@ -291,6 +293,35 @@ impl RunDetail {
             Some(p) => to_native(p, &self.workdir),
             None => self.workdir.clone(),
         }
+    }
+
+    /// What the step the log is filtered to spent, broken down (see
+    /// `usage_breakdown`): the step under the cursor when it is that step,
+    /// else the first one by that id. Every execution folded into it, as its
+    /// line in the tree sums them; empty when unfiltered or when it reported
+    /// no tokens.
+    pub fn filtered_breakdown(&self) -> Vec<String> {
+        let Some(id) = self.filter_step.as_deref() else {
+            return Vec::new();
+        };
+        fn leaf_of<'a>(node: &'a StepNode, id: &str) -> Option<&'a LeafNode> {
+            match node {
+                StepNode::Step(leaf) if leaf.id == id => Some(leaf),
+                _ => None,
+            }
+        }
+        let at_cursor = match self.tree_lines().get(self.tree_cursor) {
+            Some(TreeLine::Node { node, .. }) => leaf_of(node, id),
+            _ => None,
+        };
+        at_cursor
+            .or_else(|| {
+                flatten_nodes(&self.tree)
+                    .into_iter()
+                    .find_map(|node| leaf_of(node, id))
+            })
+            .map(|leaf| usage_breakdown(&leaf_usage(leaf)))
+            .unwrap_or_default()
     }
 
     /// The log rows the current tab and filters show, oldest first.

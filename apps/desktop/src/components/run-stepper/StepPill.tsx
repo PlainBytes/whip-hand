@@ -9,8 +9,7 @@ import { AttentionBadge } from '../AttentionBadge.tsx';
 import { GENERATING_ARTIFACT_LABEL, isGeneratingArtifact } from '../../lib/step-phase.ts';
 import type { LeafNode } from '../../lib/run-tree.ts';
 import { metaLine, progressSummary, stepDuration } from './step-facts.ts';
-import { UsageBreakdown } from './UsageBreakdown.tsx';
-import { usageBreakdown, type UsageCounters } from '../../shared/log-rows.ts';
+import type { UsageCounters } from '../../shared/log-rows.ts';
 import type { StepAwaiting } from './types.ts';
 import { StatusMark } from '../StatusMark.tsx';
 import { Mono } from '../Mono.tsx';
@@ -53,9 +52,6 @@ export function StepDetails({ step, usage = step.progress }: {
   usage?: UsageCounters;
 }) {
   const summary = step.progress ? progressSummary(step.progress, usage) : null;
-  // What the pill's token figure is made of: here rather than on the pill,
-  // which keeps to the totals.
-  const breakdown = usage ? usageBreakdown(usage) : [];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <Text>{metaLine(step)}</Text>
@@ -65,7 +61,6 @@ export function StepDetails({ step, usage = step.progress }: {
       {summary !== null && (
         <Text data-testid="step-progress" italic>{summary}</Text>
       )}
-      {breakdown.length > 0 && <UsageBreakdown lines={breakdown} data-testid="step-usage-breakdown" />}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         {step.exitCode !== undefined && <Text>exit {step.exitCode}</Text>}
         {step.verdict && (

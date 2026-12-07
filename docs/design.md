@@ -243,8 +243,8 @@ The strip, the stage line and the header show only the price, `$x.xx`, or nothin
 cost (`spend_line`): a token total that adds cache reads to everything else reads as an alarming
 number, since cache reads re-count the conversation context on every turn. The breakdown
 (turns, the four token counts, premium requests, each model's cost and tokens, each step
-execution's figures) lives only in the Costs tab beside Log, built by `cost_report` in
-`run_tree.rs`; a figure nobody reported shows as `—`, never `0`, and a run without any spend
+execution's figures) lives only in the Costs tab (beside Log in the TUI, after Logs on the
+desktop's run page), built by `cost_report` in `run_tree.rs` (`costReport` in `lib/spend.ts`); a figure nobody reported shows as `—`, never `0`, and a run without any spend
 says so in one line. The CLI's summary line and `run.log` keep the full parts (`usage_parts`).
 A step whose session usage could not be read shows the figure it has (its harvest's), and the
 run's "Session usage unavailable" degradation says the figure is incomplete, in the run page's

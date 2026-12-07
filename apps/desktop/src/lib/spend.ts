@@ -1,20 +1,20 @@
 /**
- * What a run spent, spelled the one way every surface of the run page shows
- * it: a step's pill, a stage's header and the run's total. Pure, like
- * stage-rollup.ts; core's `spend_line` and `run_usage` in run_tree.rs.
+ * What a run spent. A step's pill, a stage's header and the run's total show
+ * only the price (`spendLine`); the Costs tab shows the rest (`costReport`).
+ * Pure, like stage-rollup.ts; core's `spend_line`, `run_usage` and
+ * `cost_report` in run_tree.rs.
  */
 import type { StepState } from '../state/store.ts';
 import type { LeafNode } from './run-tree.ts';
 import { formatUsd } from '../shared/format.ts';
-import { sumUsage, usageParts, type UsageCounters } from '../shared/log-rows.ts';
+import { sumUsage, type UsageCounters } from '../shared/log-rows.ts';
 
 /**
- * `3 turns · $0.75 · 120 tokens`: one usage's reported parts; null when
- * nothing was reported, so a surface shows nothing rather than zeroes.
+ * `$0.75`: one usage's price; null without a USD cost, so a surface shows
+ * nothing rather than a zero. Core's `spend_line`.
  */
 export function spendLine(usage: UsageCounters): string | null {
-  const parts = usageParts(usage, formatUsd);
-  return parts.length === 0 ? null : parts.join(' · ');
+  return usage.costUsd === undefined ? null : formatUsd(usage.costUsd);
 }
 
 /** Every row's usage, and its earlier attempts' cost, added up; empty when none reported any. */
@@ -48,4 +48,63 @@ export function runUsage(steps: readonly StepState[]): UsageCounters {
   const total = sumRows(steps);
   delete total.turns;
   return total;
+}
+
+/** What one model took across the run. A figure nobody reported is absent. */
+export type ModelCost = { model: string } & NonNullable<UsageCounters['modelUsage']>[string];
+
+/** What one step execution took. A figure it did not report is absent. */
+export interface StepCost extends Omit<UsageCounters, 'modelUsage'> {
+  /** The row's execution key, unique among the rows. */
+  key: string;
+  /** The step id, then where it ran: `execute · build 01-a › cycle 2`. */
+  label: string;
+  runner?: string;
+  model?: string;
+}
+
+/** A run's spend in full: what the Costs tab shows. */
+export interface CostReport {
+  /** `runUsage` of the rows. */
+  total: UsageCounters;
+  /** One per model in `total.modelUsage`, first seen first. */
+  models: ModelCost[];
+  /** One per execution that reported any usage, in run order. */
+  steps: StepCost[];
+}
+
+/**
+ * `execute · build 01-a › cycle 2`: the step id, then the loops and stages
+ * around this execution, outermost first. Core's `execution_label`.
+ */
+function executionLabel(row: StepState): string {
+  const frame = (id: string, iteration?: number, stage?: string): string => {
+    // A stage's iteration is its attempt: only a retry says so.
+    if (stage !== undefined) {
+      return iteration !== undefined && iteration > 1 ? `${id} ${stage} attempt ${iteration}` : `${id} ${stage}`;
+    }
+    return iteration === undefined ? id : `${id} ${iteration}`;
+  };
+  const around = (row.outerLoops ?? []).map(l => frame(l.id, l.iteration, l.stage));
+  const parent = row.loopId ?? row.stagesId;
+  if (parent !== undefined) around.push(frame(parent, row.iteration, row.stage));
+  return around.length === 0 ? row.id : `${row.id} · ${around.join(' › ')}`;
+}
+
+/** The run's spend by total, by model and by step execution. Core's `cost_report`. */
+export function costReport(steps: readonly StepState[]): CostReport {
+  const total = runUsage(steps);
+  const models = Object.entries(total.modelUsage ?? {}).map(([model, one]) => ({ ...one, model }));
+  const rows = steps.flatMap((row): StepCost[] => {
+    const { modelUsage, ...usage } = sumRows([row]);
+    if (Object.keys(usage).length === 0 && modelUsage === undefined) return [];
+    return [{
+      ...usage,
+      key: row.key,
+      label: executionLabel(row),
+      ...(row.runner === undefined ? {} : { runner: row.runner }),
+      ...(row.model === undefined ? {} : { model: row.model }),
+    }];
+  });
+  return { total, models, steps: rows };
 }

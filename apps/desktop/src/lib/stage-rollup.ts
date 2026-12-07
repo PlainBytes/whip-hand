@@ -22,8 +22,6 @@ export interface StageRollup {
   steps: number;
   elapsed: string | null;
   spend: string | null;
-  /** The counters `spend` spells, `modelUsage` included, for its breakdown. */
-  usage: UsageCounters;
 }
 
 /** Most urgent first: the first of these any live node is in is the stage's status. */
@@ -56,9 +54,9 @@ export function stageRollup(attempts: readonly StageGroup[], clock: number): Sta
   const status: StepState['status'] =
     PRECEDENCE.find(candidate => statuses.has(candidate)) ?? (nodes.length === 0 ? 'pending' : 'disabled');
 
-  const usage = stageUsage(live);
   return {
-    status, steps: live.length, elapsed: stageElapsed(live, status === 'running', clock), spend: spendLine(usage), usage,
+    status, steps: live.length, elapsed: stageElapsed(live, status === 'running', clock),
+    spend: spendLine(stageUsage(live)),
   };
 }
 

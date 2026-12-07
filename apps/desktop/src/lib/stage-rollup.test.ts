@@ -186,31 +186,18 @@ describe('stageRollup: spend', () => {
       row({ id: 'execute', status: 'failed', progress: { turns: 4, costUsd: 0.5 } }, 1),
       row({ id: 'execute', status: 'done', progress: { turns: 6, costUsd: 0.25 } }, 2),
     );
-    expect(stageRollup(groups, T0).spend).toBe('10 turns · $0.75');
+    expect(stageRollup(groups, T0).spend).toBe('$0.75');
   });
 
-  it('carries premium requests through', () => {
+  it('is null for premium requests alone, which are no price', () => {
     const groups = attemptsOf(
       row({ id: 'execute', status: 'done', progress: { turns: 3, premiumRequests: 2 } }),
       row({ id: 'review', status: 'done', progress: { premiumRequests: 5 } }),
     );
-    expect(stageRollup(groups, T0).spend).toBe('3 turns · 7 premium requests');
+    expect(stageRollup(groups, T0).spend).toBeNull();
   });
 
-  it('adds up tokens, and a step without them adds nothing', () => {
-    const groups = attemptsOf(
-      row({ id: 'execute', status: 'done', progress: { turns: 1, costUsd: 0.5, inputTokens: 2, cacheReadTokens: 90, cacheWriteTokens: 8, outputTokens: 4 } }),
-      row({ id: 'review', status: 'done', progress: { turns: 2, costUsd: 0.25, inputTokens: 10, outputTokens: 6 } }),
-      row({ id: 'check', status: 'done', progress: { turns: 3, premiumRequests: 1 } }),
-    );
-    expect(stageRollup(groups, T0).spend).toBe('6 turns · $0.75 · 120 tokens · 1 premium requests');
-    // The counters behind it, for the header's breakdown.
-    expect(stageRollup(groups, T0).usage).toEqual({
-      turns: 6, costUsd: 0.75, premiumRequests: 1, inputTokens: 12, cacheReadTokens: 90, cacheWriteTokens: 8, outputTokens: 10,
-    });
-  });
-
-  it('leaves a counter absent when no step reported it', () => {
+  it('shows the price of the one step that reported any', () => {
     const groups = attemptsOf(
       row({ id: 'execute', status: 'done', progress: { costUsd: 1 } }),
       row({ id: 'accept', status: 'done' }),
@@ -234,7 +221,7 @@ describe('stageRollup: spend', () => {
       inCycle({ id: 'execute', status: 'done', progress: { turns: 1, costUsd: 0.1 } }, 2),
       inCycle({ id: 'execute', status: 'running', progress: { turns: 2, costUsd: 0.2 } }, 3),
     );
-    expect(stageRollup(groups, T0).spend).toBe('5 turns · $0.40');
+    expect(stageRollup(groups, T0).spend).toBe('$0.40');
   });
 
   it('equals the sum of its pills, and the run total is the same sum', () => {
@@ -248,15 +235,15 @@ describe('stageRollup: spend', () => {
     const leaves = flattenNodes(groups.flatMap(g => g.children)).filter(n => n.kind === 'step');
     // The folded execute pill sums both of its iterations.
     const execute = leaves.find(n => n.id === 'execute');
-    expect(execute && spendLine(leafUsage(execute))).toBe('5 turns · $0.38 · 4.5k tokens');
+    expect(execute && spendLine(leafUsage(execute))).toBe('$0.38');
     const pills = leaves.reduce((acc, leaf) => sumUsage(acc, leafUsage(leaf)), {});
     expect(stageRollup(groups, T0).spend).toBe(spendLine(pills));
-    expect(stageRollup(groups, T0).spend).toBe('6 turns · $0.88 · 5.5k tokens');
-    expect(spendLine(runUsage(rows))).toBe('$0.88 · 5.5k tokens');
+    expect(stageRollup(groups, T0).spend).toBe('$0.88');
+    expect(spendLine(runUsage(rows))).toBe('$0.88');
   });
 
-  it('reads like the pill spelling: cents, turns first, joined by a middle dot', () => {
+  it('reads like the pill spelling: the price to the cent, nothing else', () => {
     const groups = attemptsOf(row({ id: 'execute', status: 'done', progress: { premiumRequests: 1, costUsd: 0.0358, turns: 1 } }));
-    expect(stageRollup(groups, T0).spend).toBe('1 turns · $0.04 · 1 premium requests');
+    expect(stageRollup(groups, T0).spend).toBe('$0.04');
   });
 });

@@ -454,27 +454,23 @@ describe('pill spend', () => {
     // "How long, and how much" is the pair you check on a run you left going —
     // so it sits on the pill, not behind a click and not above the feed.
     render(<RunStepper steps={[step({ turns: 6, costUsd: 0.42 })]} />);
-    const spend = screen.getByTestId('step-spend-impl');
-    expect(spend).toHaveTextContent('6 turns');
-    expect(spend).toHaveTextContent('$0.42');
+    expect(screen.getByTestId('step-spend-impl')).toHaveTextContent(/^\$0\.42$/);
   });
 
   it('leaves what the step is doing to the feed', () => {
     // The Terminal tab's last line already says this. The pill saying it too
     // is the duplication this row was cleaned up to stop.
-    render(<RunStepper steps={[step({ lastAction: 'Edit runner.ts', turns: 6 })]} />);
+    render(<RunStepper steps={[step({ lastAction: 'Edit runner.ts', costUsd: 0.1 })]} />);
     expect(screen.getByTestId('step-spend-impl')).not.toHaveTextContent('Edit runner.ts');
   });
 
-  it('shows a dollar cost for claude and premium requests for copilot', () => {
+  it('shows a dollar cost for claude and nothing for copilot, which has none', () => {
     const { unmount } = render(<RunStepper steps={[step({ turns: 7, costUsd: 0.41 })]} />);
-    expect(screen.getByTestId('step-spend-impl')).toHaveTextContent('$0.41');
+    expect(screen.getByTestId('step-spend-impl')).toHaveTextContent(/^\$0\.41$/);
     unmount();
 
     render(<RunStepper steps={[step({ turns: 2, premiumRequests: 0.33 })]} />);
-    const spend = screen.getByTestId('step-spend-impl');
-    expect(spend).toHaveTextContent('0.33 premium requests');
-    expect(spend).not.toHaveTextContent('$');
+    expect(screen.queryByTestId('step-spend-impl')).not.toBeInTheDocument();
   });
 
   it('shows nothing for a step whose runner reported no counters', () => {
@@ -484,18 +480,14 @@ describe('pill spend', () => {
     expect(screen.queryByTestId('step-spend-impl')).not.toBeInTheDocument();
   });
 
-  it('shows a compact token total beside the cost, and nothing of tokens when none were reported', () => {
-    const { unmount } = render(<RunStepper steps={[step({
+  it('shows the price alone, whatever tokens were reported', () => {
+    render(<RunStepper steps={[step({
       turns: 6, costUsd: 0.42, inputTokens: 12, cacheReadTokens: 30_604, cacheWriteTokens: 21_154, outputTokens: 1_234,
     })]} />);
-    expect(screen.getByTestId('step-spend-impl')).toHaveTextContent(/^6 turns · \$0\.42 · 53k tokens$/);
-    unmount();
-
-    render(<RunStepper steps={[step({ turns: 6, costUsd: 0.42 })]} />);
-    expect(screen.getByTestId('step-spend-impl')).toHaveTextContent(/^6 turns · \$0\.42$/);
+    expect(screen.getByTestId('step-spend-impl')).toHaveTextContent(/^\$0\.42$/);
   });
 
-  it('sums every iteration a folded loop step holds, in the pill and its breakdown', () => {
+  it('sums every iteration a folded loop step holds, in the pill and its popover', () => {
     render(<RunStepper steps={[
       { key: 'fix', id: 'fix', kind: 'loop', status: 'done' },
       { key: executionKey('impl', 1), id: 'impl', kind: 'agent', loopId: 'fix', iteration: 1, status: 'done',
@@ -504,16 +496,15 @@ describe('pill spend', () => {
         progress: { turns: 3, costUsd: 0.5, outputTokens: 500, modelUsage: { opus: { outputTokens: 500, costUsd: 0.5 } } } },
     ] as StepState[]} />);
     const pill = screen.getAllByTestId(/^step-spend-impl/)[0];
-    expect(pill).toHaveTextContent(/^5 turns · \$0\.75 · 1\.5k tokens$/);
+    expect(pill).toHaveTextContent(/^\$0\.75$/);
     fireEvent.click(screen.getAllByTestId(/^step-card-impl/)[0]);
-    expect(screen.getByTestId('step-progress')).toHaveTextContent('5 turns · $0.75 · 1.5k tokens');
-    const lines = within(screen.getByTestId('step-usage-breakdown')).getAllByText(/./).map(el => el.textContent);
-    expect(lines).toEqual(['input 1k · output 500', 'opus · $0.75 · 1.5k tokens']);
+    expect(screen.getByTestId('step-progress')).toHaveTextContent(/^\$0\.75$/);
   });
 
   it('carries the spend into the pill\'s accessible name', () => {
     render(<RunStepper steps={[step({ turns: 6, costUsd: 0.42 })]} />);
-    expect(screen.getByTestId('step-card-impl')).toHaveAccessibleName(/6 turns/);
+    expect(screen.getByTestId('step-card-impl')).toHaveAccessibleName(/\$0\.42/);
+    expect(screen.getByTestId('step-card-impl')).not.toHaveAccessibleName(/turns/);
   });
 });
 
@@ -522,47 +513,23 @@ describe('StepDetails progress summary', () => {
     ({ key: 'impl', id: 'impl', kind: 'agent', status: 'running', mode: 'headless', progress }) as StepState;
 
   it('says what a running headless step is doing right now', () => {
-    render(<StepDetails step={step({ lastAction: 'Edit runner.ts', turns: 7 })} />);
+    render(<StepDetails step={step({ lastAction: 'Edit runner.ts', turns: 7, costUsd: 0.41 })} />);
     expect(screen.getByTestId('step-progress')).toHaveTextContent('Edit runner.ts');
-    expect(screen.getByTestId('step-progress')).toHaveTextContent('7 turns');
+    expect(screen.getByTestId('step-progress')).toHaveTextContent(/^Edit runner\.ts · \$0\.41$/);
   });
 
-  it('shows a dollar cost for claude and premium requests for copilot', () => {
+  it('shows a dollar cost for claude and nothing for copilot, which has none', () => {
     const { unmount } = render(<StepDetails step={step({ turns: 7, costUsd: 0.41 })} />);
-    expect(screen.getByTestId('step-progress')).toHaveTextContent('$0.41');
+    expect(screen.getByTestId('step-progress')).toHaveTextContent(/^\$0\.41$/);
     unmount();
 
     render(<StepDetails step={step({ turns: 2, premiumRequests: 0.33 })} />);
-    const summary = screen.getByTestId('step-progress');
-    expect(summary).toHaveTextContent('0.33 premium requests');
-    expect(summary).not.toHaveTextContent('$');
+    expect(screen.queryByTestId('step-progress')).not.toBeInTheDocument();
   });
 
   it('renders nothing at all for a step that reported no progress', () => {
     render(<StepDetails step={step()} />);
     expect(screen.queryByTestId('step-progress')).not.toBeInTheDocument();
-  });
-
-  it('breaks the token figure down by kind and by model', () => {
-    render(<StepDetails step={step({
-      turns: 3, costUsd: 0.42, inputTokens: 12, cacheReadTokens: 30_604, cacheWriteTokens: 21_154, outputTokens: 1_234,
-      modelUsage: {
-        'claude-opus-4-5': { inputTokens: 10, cacheReadTokens: 30_604, cacheWriteTokens: 21_154, outputTokens: 1_200, costUsd: 0.4 },
-        'claude-haiku-4-5': { inputTokens: 2, outputTokens: 34, costUsd: 0.02 },
-      },
-    })} />);
-    const lines = within(screen.getByTestId('step-usage-breakdown')).getAllByText(/./).map(el => el.textContent);
-    expect(lines).toEqual([
-      'input 12 · cache read 30.6k · cache write 21.2k · output 1.2k',
-      'claude-opus-4-5 · $0.40 · 53k tokens',
-      'claude-haiku-4-5 · $0.02 · 36 tokens',
-    ]);
-  });
-
-  it('has no breakdown for a step without tokens (copilot, an older run)', () => {
-    render(<StepDetails step={step({ turns: 2, premiumRequests: 1, costUsd: 0.1 })} />);
-    expect(screen.getByTestId('step-progress')).toBeInTheDocument();
-    expect(screen.queryByTestId('step-usage-breakdown')).not.toBeInTheDocument();
   });
 });
 
@@ -846,38 +813,19 @@ describe('stages', () => {
       stageRow('two', '01-a', 1, { startedAt: at(600), endedAt: at(1260), progress: { turns: 12, costUsd: 1.34 } }),
       stageRow('three', '01-a', 1, { kind: 'command', startedAt: at(1260), endedAt: at(1290) }),
     ]} now={Date.parse(at(5000))} />);
-    expect(screen.getByTestId('stage-summary-build@01-a')).toHaveTextContent('3 steps · 21m 30s · 20 turns · $1.84');
+    expect(screen.getByTestId('stage-summary-build@01-a')).toHaveTextContent(/^3 steps · 21m 30s · \$1\.84$/);
     expect(within(screen.getByTestId('stage-summary-build@01-a')).getByText('21m 30s').style.fontFamily).toBe('var(--font-mono)');
   });
 
-  it('sums a stage\'s tokens on its header line, and breaks them down on hover', async () => {
+  it('keeps a stage\'s tokens off its header line, with nothing to hover', () => {
     render(<RunStepper steps={[
       stagesRow({ status: 'done', total: 1, currentStage: undefined, completedStages: ['01-a'] }),
       stageRow('one', '01-a', 1, { startedAt: at(0), endedAt: at(600), progress: {
         turns: 8, costUsd: 0.5, inputTokens: 100, outputTokens: 2_000,
         modelUsage: { 'claude-opus-4-5': { inputTokens: 100, outputTokens: 2_000, costUsd: 0.5 } },
       } }),
-      stageRow('two', '01-a', 1, { startedAt: at(600), endedAt: at(1260), progress: {
-        turns: 12, costUsd: 1.34, cacheReadTokens: 40_000,
-        modelUsage: { 'claude-opus-4-5': { cacheReadTokens: 40_000, costUsd: 1.34 } },
-      } }),
     ]} now={Date.parse(at(5000))} />);
-    const toggle = screen.getByTestId('stage-toggle-build@01-a');
-    expect(screen.getByTestId('stage-summary-build@01-a')).toHaveTextContent('2 steps · 21m 0s · 20 turns · $1.84 · 42.1k tokens');
-    fireEvent.mouseEnter(toggle);
-    await waitFor(() => {
-      const id = toggle.getAttribute('aria-describedby');
-      const tip = id ? document.getElementById(id) : null;
-      expect(tip).toHaveTextContent('input 100 · cache read 40k · output 2k');
-      expect(tip).toHaveTextContent('claude-opus-4-5 · $1.84 · 42.1k tokens');
-    });
-  });
-
-  it('gives a stage without tokens no breakdown to hover', () => {
-    render(<RunStepper steps={[
-      stagesRow({ status: 'done', total: 1, currentStage: undefined, completedStages: ['01-a'] }),
-      stageRow('one', '01-a', 1, { startedAt: at(0), endedAt: at(600), progress: { turns: 8, costUsd: 0.5 } }),
-    ]} now={Date.parse(at(5000))} />);
+    expect(screen.getByTestId('stage-summary-build@01-a')).toHaveTextContent(/^1 step · 10m 0s · \$0\.50$/);
     expect(screen.getByTestId('stage-toggle-build@01-a')).not.toHaveAttribute('aria-describedby');
   });
 

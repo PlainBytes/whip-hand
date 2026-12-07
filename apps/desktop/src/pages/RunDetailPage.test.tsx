@@ -1707,7 +1707,7 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect(await screen.findByTestId('run-elapsed')).toHaveTextContent('4m 12s');
   });
 
-  it('shows the run total beside its elapsed time, every iteration added up, its makeup on hover', async () => {
+  it('shows the run total beside its elapsed time, every iteration added up, price only', async () => {
     const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-spend');
     await respondGetRun(transport, {
       runId: 'r-spend', runDir: '/ws/.whiphand/runs/r-spend', status: 'succeeded', artifacts: [],
@@ -1725,15 +1725,20 @@ describe('RunDetailPage: cycles and manual steps', () => {
     });
 
     const total = await screen.findByTestId('run-spend');
-    // Turns are left out: a sum of them across sessions says nothing.
-    expect(total).toHaveTextContent(/^\$1\.58 · 89\.2k tokens$/);
-    fireEvent.mouseEnter(total);
-    await waitFor(() => {
-      const id = total.getAttribute('aria-describedby');
-      const tip = id ? document.getElementById(id) : null;
-      expect(tip).toHaveTextContent('input 120 · cache read 84.2k · output 4.9k');
-      expect(tip).toHaveTextContent('claude-opus-4-5 · $1.20 · 87.7k tokens');
-    });
+    expect(total).toHaveTextContent(/^\$1\.58$/);
+    expect(total).not.toHaveAttribute('tabindex');
+    expect(screen.queryByTestId('run-usage-breakdown')).not.toBeInTheDocument();
+
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(4);
+    ['Terminal', 'Artifacts', 'Logs', 'Costs'].forEach((name, i) => expect(tabs[i]).toHaveAccessibleName(name));
+    expect(screen.getByTestId('run-panel-costs')).not.toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Costs' }));
+    const panel = screen.getByTestId('run-panel-costs');
+    expect(panel).toBeVisible();
+    expect(within(panel).getByTestId('costs-total')).toHaveTextContent('$1.58');
+    expect(within(panel).getByRole('table', { name: 'By model' })).toHaveTextContent('claude-opus-4-5$1.2012084.2k—3.4k');
+    expect(within(panel).getByRole('table', { name: 'By step' })).toHaveTextContent('execute · fix 2');
   });
 
   it('shows no run total for a run that recorded no spend', async () => {
@@ -1747,16 +1752,17 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect(screen.queryByTestId('run-spend')).not.toBeInTheDocument();
   });
 
-  it('shows a run total without tokens, and no breakdown to hover, for copilot', async () => {
+  it('shows no run total for copilot, whose premium requests are in the Costs tab', async () => {
     const { transport } = renderRunDetail(undefined, vi.fn(), vi.fn(), 'r-copilot');
     await respondGetRun(transport, {
       runId: 'r-copilot', runDir: '/ws/.whiphand/runs/r-copilot', status: 'succeeded', artifacts: [],
       startedAt: '2026-01-01T00:00:00Z', endedAt: '2026-01-01T00:04:12Z',
       steps: [{ id: 'plan', kind: 'agent', runner: 'copilot', status: 'done', progress: { turns: 3, premiumRequests: 2 } }],
     });
-    const total = await screen.findByTestId('run-spend');
-    expect(total).toHaveTextContent(/^2 premium requests$/);
-    expect(total).not.toHaveAttribute('tabindex');
+    await screen.findByTestId('run-elapsed');
+    expect(screen.queryByTestId('run-spend')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Costs' }));
+    expect(screen.getByTestId('costs-total')).toHaveTextContent('Premium requests2');
   });
 
   it('bounds an interrupted run at its last sign of life, not at now', async () => {
@@ -1941,8 +1947,7 @@ describe('RunDetailPage: cycles and manual steps', () => {
     // pill beside the clock. Neither is restated above the feed.
     expect(await screen.findByTestId('activity-feed')).toHaveTextContent('Edit runner.ts');
     const spend = screen.getByTestId('step-spend-impl');
-    expect(spend).toHaveTextContent('6 turns');
-    expect(spend).toHaveTextContent('$0.42');
+    expect(spend).toHaveTextContent(/^\$0\.42$/);
     // The one thing the pill deliberately does not repeat from the feed.
     expect(spend).not.toHaveTextContent('Edit runner.ts');
   });
@@ -2035,7 +2040,7 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect(await screen.findByTestId('activity-feed')).toBeInTheDocument();
     expect(screen.queryByTestId('terminal-empty')).not.toBeInTheDocument();
 
-    emitWhiphandEvent(transport, 'job-loopstatus', 'run-loopstatus', { type: 'step:progress', stepId: 'execute', progress: { kind: 'usage', turns: 4 } }, 't3');
+    emitWhiphandEvent(transport, 'job-loopstatus', 'run-loopstatus', { type: 'step:progress', stepId: 'execute', progress: { kind: 'usage', turns: 4, costUsd: 0.2 } }, 't3');
     emitWhiphandEvent(transport, 'job-loopstatus', 'run-loopstatus', { type: 'step:progress', stepId: 'execute', progress: { kind: 'tool', tool: 'Read', target: 'runner.ts' } }, 't4');
 
     const feed = await screen.findByTestId('activity-feed');
@@ -2043,7 +2048,7 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect(feed).toHaveTextContent('execute');
     expect(feed).not.toHaveTextContent('do-review');
     // The counters land on the body step's pill, not the loop's.
-    expect(screen.getByTestId('step-spend-execute')).toHaveTextContent('4 turns');
+    expect(screen.getByTestId('step-spend-execute')).toHaveTextContent('$0.20');
     expect(screen.queryByTestId('step-spend-do-review')).not.toBeInTheDocument();
   });
 
@@ -2110,11 +2115,11 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect(await screen.findByTestId('step-card-execute')).toHaveAttribute('aria-label', expect.stringContaining('running'));
 
     emitWhiphandEvent(transport, 'job-attach-late', 'run-attach',
-      { type: 'step:progress', stepId: 'execute', progress: { kind: 'usage', turns: 2 } }, 't1');
+      { type: 'step:progress', stepId: 'execute', progress: { kind: 'usage', turns: 2, costUsd: 0.1 } }, 't1');
 
     // Still running — the guessed row's default 'pending' status must not
     // have won the merge — and still the focus.
-    await waitFor(() => expect(screen.getByTestId('step-spend-execute')).toHaveTextContent('2 turns'));
+    await waitFor(() => expect(screen.getByTestId('step-spend-execute')).toHaveTextContent('$0.10'));
     expect(screen.getByTestId('step-card-execute')).toHaveAttribute('aria-label', expect.stringContaining('running'));
     expect(screen.getByTestId('step-card-execute')).toHaveAttribute('data-current', 'true');
   });

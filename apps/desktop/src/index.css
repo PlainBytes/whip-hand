@@ -196,3 +196,10 @@ body {
 /* A destructive menu item, last after a divider: label and icon in signal-fail. */
 .pb .fui-MenuItem.wh-menu-danger,
 .pb .fui-MenuItem.wh-menu-danger .fui-MenuItem__icon { color: var(--signal-fail); }
+
+/* The run page's Costs tab: figures right-aligned in tabular mono. */
+.wh-costs th.num { text-align: right; font: 600 13px/1.3 var(--font-sans); }
+.wh-costs td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.wh-costs-total { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.wh-costs-total dt { font-size: 13px; color: var(--ink-muted); }
+.wh-costs-total dd { margin: 0; font: 400 14px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }

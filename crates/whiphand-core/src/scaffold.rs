@@ -1826,6 +1826,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)] // only the Unix-only CI wait test uses it
     fn rand_suffix() -> u32 {
         use std::sync::atomic::{AtomicU32, Ordering};
         static NEXT: AtomicU32 = AtomicU32::new(0);

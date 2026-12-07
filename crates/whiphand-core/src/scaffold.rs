@@ -1589,13 +1589,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&calls).unwrap(), called);
     }
 
-    /// factory's CI wait with a stand-in `gh` (and `sleep` and `date`, so a
-    /// five-minute wait takes no time): pending then green passes; a failed
-    /// or cancelled check fails with its job's log; no checks fails unless
-    /// allow_no_checks is yes, and always when the branch changed a workflow.
+    /// factory's ci-push refuses a ci-fix change under .github, which could
+    /// make a failing check pass by dropping it, and commits nothing.
     #[cfg(unix)]
     #[test]
-    #[cfg(unix)]
     fn factory_ci_push_stops_when_ci_fix_edits_the_ci_configuration() {
         let Some(rig) = ShellRig::new() else {
             eprintln!("skipped: no POSIX shell");
@@ -1650,6 +1647,11 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&head.stdout), "1\n");
     }
 
+    /// factory's CI wait with a stand-in `gh` (and `sleep` and `date`, so a
+    /// five-minute wait takes no time): pending then green passes; a failed
+    /// or cancelled check fails with its job's log; no checks fails unless
+    /// allow_no_checks is yes, and always when the branch changed a workflow.
+    #[cfg(unix)]
     #[test]
     fn factory_waits_for_ci() {
         use std::os::unix::fs::PermissionsExt;

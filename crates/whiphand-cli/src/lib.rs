@@ -9,6 +9,7 @@ pub mod io;
 pub mod prompt;
 pub mod render;
 pub mod report;
+pub mod restriction_flags;
 pub mod tty;
 
 use std::ffi::OsString;
@@ -66,6 +67,8 @@ async fn dispatch(matches: ArgMatches) -> CmdResult {
                 no_worktree: flag(m, "no-worktree"),
                 in_worktree: string(m, "in-worktree"),
                 subdir: string(m, "subdir"),
+                mcp: strings(m, "mcp"),
+                plugins: strings(m, "plugins"),
             })
             .await
         }

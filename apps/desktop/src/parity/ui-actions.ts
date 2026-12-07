@@ -60,6 +60,11 @@ export const uiActions: Record<string, Record<string, string>> = {
     // "Resume with more budget…" (and Resume itself, for a run a budget
     // stopped) — opens a dialog whose Input drives resumeRun's `extraBudget`.
     '--extra-budget': 'run-detail:resumeExtraBudgetInput',
+    // NewRunForm's "MCP servers and plugins" section (`new-run-restrictions`),
+    // driving startRun's `restrictions`. With --resume it is the run detail's
+    // "Resume with different MCP servers and plugins…" dialog (resumeRun).
+    '--mcp': 'new-run-form:restrictionsSection',
+    '--plugins': 'new-run-form:restrictionsSection',
   },
   // `whiphand validate` checks a file from a script or an authoring agent.
   // The workflow editor runs the same checks live (validateWorkflow) as the

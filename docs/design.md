@@ -1287,6 +1287,40 @@ and enabled state only — never a server's `command`, `args`, `env`, `url` or `
 hold tokens. The desktop editor needs names for its pickers and nothing more. Definitions are
 copied from config into the per-step file inside the engine process.
 
+## Per-run restriction overrides
+
+One run can change what `mcp:` and `plugins:` allow without editing the workflow file.
+`engine/run_overrides.rs` holds the types and the patch.
+
+**Four modes**, set per target and per kind (`mcp`, `plugins`): `all` (no restriction, even
+where the workflow has one), `inherit` (steps only: drop the step's own setting, so it uses the
+workflow's), `allow` and `deny` with a list of names. An empty allow list means none. A kind
+that is not set stays as the workflow wrote it.
+
+**Targets.** The workflow target changes the workflow-level setting; a step with its own
+setting still replaces it. A step target changes one agent step, at any depth, loop and stage
+bodies included. An unknown step, or one that is not an agent step, is refused before the run
+starts. `mcp.servers` is never changed, so an `allow` can turn on a server the workflow
+defines but does not allow.
+
+**The snapshot is patched.** The override is applied to the parsed workflow before anything
+reads it, so the run's `workflow.yaml` snapshot holds the result and restriction resolution
+needs no notion of overrides. The workflow file is not touched.
+
+**Record and resume.** `run.json` keeps what was set in `restrictionOverrides`. A resume
+without overrides keeps the patched snapshot. A resume with some applies them to that
+snapshot and merges them into the record: per target and kind the later value replaces the
+earlier one, and the rest is kept.
+
+**Desktop.** The New run form has an "MCP servers and plugins" section, and the run detail
+offers "Resume with different MCP servers and plugins…".
+
+**CLI.** `whiphand run` takes `--mcp <[STEP=]SPEC>` and `--plugins <[STEP=]SPEC>`, for a new
+run and with `--resume`; both repeat. Without `STEP=` the target is the workflow. `SPEC` is
+`all`, `inherit`, `none` (an empty allow list), `allow:a,b` or `deny:a,b`, for example
+`--mcp implement=allow:playwright`. A malformed value, an empty name, or the same target and
+kind given twice is a usage error. The TUI has no equivalent.
+
 ## Built-in tool allowlists (`tools:`)
 
 Every spawn pays for the tool definitions and system prompt sections its runner loads,

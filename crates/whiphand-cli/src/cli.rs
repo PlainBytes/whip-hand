@@ -76,6 +76,11 @@ fn variadic(long: &'static str, name: &'static str, help: &'static str) -> Arg {
         .action(ArgAction::Append)
 }
 
+/// A repeatable `--mcp` / `--plugins` override, one value per occurrence.
+fn restriction(long: &'static str, help: &'static str) -> Arg {
+    value(long, "[STEP=]SPEC", help).action(ArgAction::Append)
+}
+
 fn extra() -> Arg {
     Arg::new(EXTRA)
         .num_args(0..)
@@ -204,6 +209,18 @@ pub fn build_cli() -> Command {
                     )
                     .value_parser(positive_usd),
                 )
+                .arg(restriction(
+                    "mcp",
+                    "override which MCP servers may be used: all, inherit (steps only), none, allow:a,b or \
+                     deny:a,b, for the workflow, or with STEP= for that agent step (--mcp implement=allow:playwright); \
+                     repeatable; applies to this run only and is kept when the run is resumed",
+                ))
+                .arg(restriction(
+                    "plugins",
+                    "override which plugins may be used, with the same syntax as --mcp \
+                     (--plugins implement=none); repeatable; applies to this run only and is kept when \
+                     the run is resumed",
+                ))
                 .arg(extra()),
         )
         .subcommand(

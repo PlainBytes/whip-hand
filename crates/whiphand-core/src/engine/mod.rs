@@ -15,6 +15,7 @@ pub mod manual;
 pub mod progress;
 pub mod restrictions;
 pub mod resume;
+pub mod run_overrides;
 pub mod runner;
 pub mod session_usage;
 pub mod spec;

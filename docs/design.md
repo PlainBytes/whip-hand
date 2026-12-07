@@ -1744,6 +1744,70 @@ push
   a `#` line in a fenced block is kept whatever `commit.cleanup` says. It is plain `awk` under
   `LC_ALL=C`, so mawk, busybox, gawk and Git for Windows' awk all count bytes alike.
 
+**What `factory` adds to `develop`.** `factory` is `develop` taken to a green pull request on
+GitHub, and needs the `gh` CLI, logged in, and an `origin` remote there (its `description` says
+so; `whiphand doctor` reports `gh` and its login). Planning, the Verify gate and each stage's
+`execute`, `checks` and `review` are `develop`'s; the planner is told that the run may go on
+unattended after the gate, and that `plan.md` becomes the issue and opens the pull request.
+
+```
+planning                  as develop (approve-verify: default: ask)
+issue          command: opens one GitHub issue (or links the `issue` input), records the start commit and the title
+build (stages)
+  do-review               as develop
+  guard        command: fails the run unless the review's first line is VERDICT: PASS
+  accept       approval, default: continue
+  stage-changes, commit-message (develop's + `Refs: #<issue>`), commit
+push           git push -u origin HEAD
+pr-body        command: plan summary, stage titles and goals, commits, Closes #<issue>
+pr             gh pr create, or gh pr edit on the branch's open pull request
+ci-loop (loop, until ci, 4 rounds)
+  ci-fix       sonnet, medium; read, search, edit, shell; inputs [ci]; { inputs: inline, tests: tail }
+  ci-push      commit (subject: the report's first line) and push, when ci-fix changed anything
+  ci           gh pr checks until none is pending; only pass/skipping passes; verdict: true
+```
+
+- **Unattended between the Verify gate and the pull request.** `accept` is `default: continue`,
+  so `--yes` takes every stage. A review loop that runs out still reaches that gate (see
+  *Stages*), so `guard` stands before it and fails the run when the stage's review did not
+  pass; a resume starts the stage's attempt again. The run's state lives in the run folder:
+  `issue-number`, `title.txt` (the feature's first line, cut at 120 bytes on a UTF-8 boundary)
+  and `start-commit` (HEAD after planning, which cannot move it). A resumed run reuses the
+  issue, and `pr` edits the open pull request rather than opening another.
+- **No model writes the pull request.** `pr-body` writes `{{ run.dir }}/pr-body.md`: what
+  `plan.md` says before its first `##` heading (its `#` title left out), each stage as a
+  checked item with its `## Goal` indented under it (a stage with no `#` title shows its id),
+  `git log --reverse --format='- %s' <start-commit>..HEAD`, and `Closes #<issue>`. It is
+  `awk` under `LC_ALL=C`, like the commit message, and the stage files are read in byte
+  order, the order the build took them.
+- **CI.** `ci` sleeps a minute so a fresh push registers its checks, then reads every check's
+  bucket with `gh pr checks --json bucket,name,link` every 30 seconds while any is `pending`,
+  up to `ci_timeout_minutes` (checked to be a whole number by `issue`, before any stage is
+  built; the step's `timeout_ms` caps it at four hours). It passes only when every check is
+  `pass` or `skipping`: a `fail` or a `cancel` (a job that hit its `timeout-minutes` ends
+  cancelled) fails, whatever gh's exit code. The log then holds the last 30 lines of each such
+  GitHub Actions job (`gh run view --job <id> --log-failed`), and the checks, and `ci-fix` gets
+  its tail in its prompt (200 lines, so several jobs fit). A gh error three polls in a row
+  fails the round.
+- **No checks is not a pass.** A broken workflow file, a `paths:` filter, a push-only
+  workflow, a first-time contributor's approval or a slow GitHub all report no checks, and an
+  unreviewed `ci-fix` could make a failing job disappear. So when no check appears within five
+  minutes `ci` fails, saying so, unless the `allow_no_checks` input is `yes` (for a repository
+  without CI); and it fails regardless when the branch changed anything under
+  `.github/workflows` since `start-commit`. `ci-fix` is told to change nothing for such a log,
+  so the loop runs out and the run stops, resumable, for a human.
+  `ci-push` refuses to commit a `ci-fix` change under `.github`, and stops the run for a human:
+  a fix that edits the CI configuration could make a failing check pass by dropping it.
+- **Round 1.** The wait closes the loop's body, since a failing `until` skips the steps after
+  it; so round 1's `ci-fix` runs with no log, reports "Nothing to fix" and changes nothing.
+  Skipping that spawn would need a conditional step, which the engine does not have. There is
+  no background job or `kill`: the poll loop and the deadline are plain `sh`, so Git for
+  Windows' `sh` runs them as dash does.
+- **The guard** reads the review's first line as the engine's `parse_verdict` does
+  (`grep -Eiq '^verdict:[[:space:]]*pass([^[:alnum:]_]|$)'`), and `issue` refuses a blank
+  first line of the feature before it reuses or links an issue, since the pull request takes
+  the same title once every stage is built.
+
 ### The research workflow
 
 `whiphand init` also ships `research`, which answers a question instead of building anything, so

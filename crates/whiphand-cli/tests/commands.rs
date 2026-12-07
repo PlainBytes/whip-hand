@@ -648,6 +648,7 @@ fn init_without_a_terminal_defaults_to_local_storage_and_workflows() {
         [
             "author-workflow.yaml",
             "develop.yaml",
+            "factory.yaml",
             "iterate.yaml",
             "research.yaml"
         ]
@@ -673,6 +674,7 @@ fn init_user_storage_with_global_workflows() {
         [
             "author-workflow.yaml",
             "develop.yaml",
+            "factory.yaml",
             "iterate.yaml",
             "research.yaml"
         ]
@@ -850,14 +852,16 @@ fn restore_workflows_brings_back_a_deleted_one_and_keeps_the_rest() {
     let out = e.run(&["restore-workflows"]);
     assert_eq!(out.code(), 0, "{}", out.stderr());
     let rows = restore_rows(&out);
-    assert_eq!(rows.len(), 4, "{}", out.stdout());
+    assert_eq!(rows.len(), 5, "{}", out.stdout());
     assert_eq!(rows[0].0, "iterate");
     assert!(rows[0].1.starts_with("kept"), "{}", out.stdout());
     assert_eq!(rows[1], ("develop".into(), "added".into()));
-    assert_eq!(rows[2].0, "research");
+    assert_eq!(rows[2].0, "factory");
     assert!(rows[2].1.starts_with("kept"), "{}", out.stdout());
-    assert_eq!(rows[3].0, "author-workflow");
+    assert_eq!(rows[3].0, "research");
     assert!(rows[3].1.starts_with("kept"), "{}", out.stdout());
+    assert_eq!(rows[4].0, "author-workflow");
+    assert!(rows[4].1.starts_with("kept"), "{}", out.stdout());
     assert_eq!(
         std::fs::read_to_string(wf.join("develop.yaml")).unwrap(),
         STOCK_DEVELOP
@@ -879,6 +883,7 @@ fn restore_workflows_lists_keeps_and_replaces_an_edited_one() {
         [
             ("iterate".into(), "modified".into()),
             ("develop".into(), "stock".into()),
+            ("factory".into(), "stock".into()),
             ("research".into(), "stock".into()),
             ("author-workflow".into(), "stock".into())
         ]
@@ -908,6 +913,7 @@ fn restore_workflows_global_and_workspace_act_on_their_scope_only() {
         [
             "author-workflow.yaml",
             "develop.yaml",
+            "factory.yaml",
             "iterate.yaml",
             "research.yaml"
         ]
@@ -926,12 +932,13 @@ fn restore_workflows_global_and_workspace_act_on_their_scope_only() {
         [
             ("iterate".into(), "missing".into()),
             ("develop".into(), "missing".into()),
+            ("factory".into(), "missing".into()),
             ("research".into(), "stock".into()),
             ("author-workflow".into(), "missing".into())
         ]
     );
     // The global dir still holds only what the first restore wrote.
-    assert_eq!(names(&e.home.path().join("workflows")).len(), 4);
+    assert_eq!(names(&e.home.path().join("workflows")).len(), 5);
 }
 
 #[test]
@@ -942,7 +949,7 @@ fn restore_workflows_refuses_an_unknown_name_and_writes_nothing() {
     assert!(out.stdout().is_empty(), "{}", out.stdout());
     assert!(
         out.stderr().contains(
-            "'nope'; the shipped workflows are: iterate, develop, research, author-workflow"
+            "'nope'; the shipped workflows are: iterate, develop, factory, research, author-workflow"
         ),
         "{}",
         out.stderr()

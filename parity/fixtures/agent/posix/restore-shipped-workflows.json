@@ -16,6 +16,11 @@
               "status": "missing"
             },
             {
+              "name": "factory",
+              "description": "GitHub only (needs the gh CLI, logged in): plan stages, open an issue, build and commit AI-reviewed stages, open the pull request and fix CI until it passes.",
+              "status": "missing"
+            },
+            {
               "name": "research",
               "description": "Settle a question with a human, then research and check it in a cycle until the report holds up.",
               "status": "modified"
@@ -42,6 +47,11 @@
             {
               "name": "develop",
               "description": "Cut a large feature into stages, then build, review, accept and commit one stage at a time.",
+              "status": "missing"
+            },
+            {
+              "name": "factory",
+              "description": "GitHub only (needs the gh CLI, logged in): plan stages, open an issue, build and commit AI-reviewed stages, open the pull request and fix CI until it passes.",
               "status": "missing"
             },
             {
@@ -72,6 +82,10 @@
               "outcome": "added"
             },
             {
+              "name": "factory",
+              "outcome": "added"
+            },
+            {
               "name": "research",
               "outcome": "kept"
             },
@@ -96,6 +110,11 @@
             {
               "name": "develop",
               "description": "Cut a large feature into stages, then build, review, accept and commit one stage at a time.",
+              "status": "stock"
+            },
+            {
+              "name": "factory",
+              "description": "GitHub only (needs the gh CLI, logged in): plan stages, open an issue, build and commit AI-reviewed stages, open the pull request and fix CI until it passes.",
               "status": "stock"
             },
             {
@@ -141,6 +160,11 @@
               "status": "stock"
             },
             {
+              "name": "factory",
+              "description": "GitHub only (needs the gh CLI, logged in): plan stages, open an issue, build and commit AI-reviewed stages, open the pull request and fix CI until it passes.",
+              "status": "stock"
+            },
+            {
               "name": "research",
               "description": "Settle a question with a human, then research and check it in a cycle until the report holds up.",
               "status": "modified"
@@ -159,7 +183,7 @@
       "response": {
         "error": {
           "code": -32000,
-          "message": "no shipped workflow named 'nope'; the shipped workflows are: iterate, develop, research, author-workflow"
+          "message": "no shipped workflow named 'nope'; the shipped workflows are: iterate, develop, factory, research, author-workflow"
         }
       }
     },
@@ -176,6 +200,11 @@
             {
               "name": "develop",
               "description": "Cut a large feature into stages, then build, review, accept and commit one stage at a time.",
+              "status": "missing"
+            },
+            {
+              "name": "factory",
+              "description": "GitHub only (needs the gh CLI, logged in): plan stages, open an issue, build and commit AI-reviewed stages, open the pull request and fix CI until it passes.",
               "status": "missing"
             },
             {
@@ -537,6 +566,346 @@
                   "kind": "command",
                   "run": "eval \"{{ inputs.push_command }}\"",
                   "output": "push.log"
+                }
+              ]
+            }
+          },
+          {
+            "name": "factory",
+            "path": "<WS>/ws/.whiphand/workflows/factory.yaml",
+            "source": "project",
+            "workflow": {
+              "name": "factory",
+              "description": "GitHub only (needs the gh CLI, logged in): plan stages, open an issue, build and commit AI-reviewed stages, open the pull request and fix CI until it passes.",
+              "inputs": {
+                "feature": {
+                  "required": true,
+                  "prompt": "What are we building? (its first line becomes the issue and pull request title)"
+                },
+                "base": {
+                  "required": false,
+                  "prompt": "Branch to start from and to open the pull request against",
+                  "default": "main",
+                  "multiline": false
+                },
+                "issue": {
+                  "required": false,
+                  "prompt": "Existing GitHub issue number to link (leave blank to open one from the plan)",
+                  "multiline": false
+                },
+                "test_command": {
+                  "required": false,
+                  "prompt": "Test command (leave blank to skip tests)",
+                  "remember": true,
+                  "multiline": false
+                },
+                "lint_command": {
+                  "required": false,
+                  "prompt": "Lint command (leave blank to skip linting)",
+                  "remember": true,
+                  "multiline": false
+                },
+                "ci_timeout_minutes": {
+                  "required": false,
+                  "prompt": "Minutes to wait for CI on each round",
+                  "default": "60",
+                  "remember": true,
+                  "multiline": false
+                },
+                "allow_no_checks": {
+                  "required": false,
+                  "prompt": "Pass CI when the pull request reports no checks at all (yes or no)",
+                  "default": "no",
+                  "remember": true,
+                  "multiline": false
+                }
+              },
+              "worktree": {
+                "base": "{{ inputs.base }}",
+                "branch": "feature/{{ run.slug }}"
+              },
+              "mcp": {
+                "allow": []
+              },
+              "plugins": {
+                "allow": []
+              },
+              "steps": [
+                {
+                  "kind": "loop",
+                  "id": "planning",
+                  "steps": [
+                    {
+                      "kind": "loop",
+                      "id": "plan-check",
+                      "steps": [
+                        {
+                          "id": "plan",
+                          "inputs": [
+                            "attachments",
+                            "collect-verify",
+                            "approve-verify"
+                          ],
+                          "kind": "agent",
+                          "runner": "claude",
+                          "model": "opus",
+                          "mode": "interactive",
+                          "writes": true,
+                          "prompt": "We are planning: {{ inputs.feature }}.\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me on a plan, then cut the work into stages. Order them so each builds on\nthe earlier ones, which the workflow will already have committed by the time it is\nbuilt, and keep each small enough to review in one sitting.\nOnce you approve the Verify commands at the end of planning, the workflow can run\nunattended: it opens a GitHub issue from the plan, builds and AI-reviews every\nstage, commits it, opens a pull request and fixes CI. A stage may be committed\nwithout a human reading it, so make each stage's acceptance criteria precise\nenough for an AI reviewer to judge.\nWrite one file per stage into {{ run.dir }}/plans/, named NN-slug.md, and nowhere\nelse. The build turns every .md file in that folder into a stage, so put nothing\nelse there. Each stage file follows this template, and a command reads its\n`## Files` and `## Verify` sections, so keep to their formats exactly:\n# <Stage title>\nThe commit subject: imperative mood, at most 72 characters.\n## Goal\nWhat this stage achieves, and why, in plain sentences. It becomes the commit\nmessage's body.\n## Scope\nWhat to build or change.\n## Out of scope\nWhat this stage must leave alone, including work that belongs to a later stage.\n## Files\nEvery file the stage may add, change or delete: one path or glob per line, relative\nto the repository root, a `- ` bullet allowed, and nothing else on the line (no\nnotes, no prose, no code block). Put a path that holds spaces in backticks. A\nrename needs both the old and the new path. A change outside this list fails the\nstage's checks unless the executor explains it.\n## Acceptance criteria\nCheckable statements a reviewer can walk through one by one.\n## Verify\nExactly one fenced ```sh block and nothing else in the section: the exact commands\nthat exercise this stage, because the workflow's test command may not cover it. One\ncommand per line, run from the repository root (a trailing \\ continues a command\nonto the next line), no heredocs (<<). An empty block means none. The human approves\nthese exact lines, so do not rely on a script this same stage adds (its content\nwould be written after the approval): prefer commands that already exist (the test\nrunner, a linter, `grep`, `test -f <path>`), or a script an earlier stage adds.\nA human approves every stage's Verify commands when planning ends; the workflow\nthen runs them, exactly as approved, after every attempt at the stage.\nChange nothing in the repository. The artifact you write is the agreed plan as it\nnow stands, not a transcript of our conversation. It becomes the GitHub issue's\nbody, and what it says before its first ## heading opens the pull request's\ndescription, so start it with a short summary of the change.\nIf a collect-verify log marked VERDICT: FAIL is attached, fix every section it\nnames. If Verify feedback is attached, the human asked for changes: make every one.\nBefore you tell me the plan is done, list {{ run.dir }}/plans/ and confirm that every\nstage file is there and that nothing was written elsewhere, then run\n    \"{{ run.whiphand }}\" check-stage --collect\nand fix every section it names until it prints VERDICT: PASS.\n",
+                          "output": "plan.md",
+                          "allow_paths": [
+                            "{{ run.dir }}/**"
+                          ],
+                          "mcp": {
+                            "deny": []
+                          },
+                          "plugins": {
+                            "deny": []
+                          }
+                        },
+                        {
+                          "id": "collect-verify",
+                          "verdict": true,
+                          "kind": "command",
+                          "run": "\"{{ run.whiphand }}\" check-stage --collect",
+                          "output": "collect-verify.log"
+                        }
+                      ],
+                      "until": "collect-verify",
+                      "max_iterations": 3
+                    },
+                    {
+                      "id": "approve-verify",
+                      "inputs": [
+                        "plan",
+                        "collect-verify"
+                      ],
+                      "verdict": true,
+                      "kind": "approval",
+                      "title": "Approve the Verify commands",
+                      "instructions": "The collect-verify log lists, stage by stage, the commands each stage's checks\nwill run in the work tree after every attempt, unattended. Approve to freeze\nthem, or request changes with comments: the planning session reopens with them\nattached.\n",
+                      "capture": "review",
+                      "default": "ask",
+                      "attest": [
+                        "{{ run.dir }}/verify.md",
+                        "{{ run.dir }}/verify.lock"
+                      ],
+                      "output": "verify-feedback.md"
+                    }
+                  ],
+                  "until": "approve-verify",
+                  "max_iterations": 5
+                },
+                {
+                  "id": "issue",
+                  "inputs": [
+                    "plan"
+                  ],
+                  "kind": "command",
+                  "run": "LC_ALL=C; export LC_ALL   # stage files in byte order, as the build takes them\n# The CI inputs are checked here, before any stage is built, rather than\n# in 'ci', whose failure would only send ci-fix round.\ncase \"{{ inputs.ci_timeout_minutes }}\" in\n  ''|*[!0-9]*) printf 'ci_timeout_minutes is not a whole number of minutes: %s\\n' \"{{ inputs.ci_timeout_minutes }}\" >&2; exit 1 ;;\nesac\ncase \"{{ inputs.allow_no_checks }}\" in\n  yes|no) ;;\n  *) printf 'allow_no_checks is neither yes nor no: %s\\n' \"{{ inputs.allow_no_checks }}\" >&2; exit 1 ;;\nesac\ndir=\"{{ run.dir }}\"\n[ -s \"$dir/start-commit\" ] || git rev-parse HEAD > \"$dir/start-commit\" || exit 1\nprintf '%s\\n' \"{{ inputs.feature }}\" | LC_ALL=C awk '\n  BEGIN { for (i = 128; i < 192; i++) cont = cont sprintf(\"%c\", i) }\n  {\n    sub(/\\r$/, \"\"); s = $0\n    if (length(s) > 120) {\n      n = 120\n      while (n > 0 && index(cont, substr(s, n + 1, 1))) n--\n      s = substr(s, 1, n)\n    }\n    print s; exit\n  }' > \"$dir/title.txt\" || exit 1\n# The pull request takes this title too, after every stage is built.\nif [ -z \"$(tr -d ' \\t' < \"$dir/title.txt\")\" ]; then\n  echo \"the feature's first line is empty: nothing to title the issue and pull request with\" >&2\n  exit 1\nfi\nif [ -s \"$dir/issue-number\" ]; then\n  printf 'reusing issue #%s\\n' \"$(cat \"$dir/issue-number\")\"\n  exit 0\nfi\ngiven=\"{{ inputs.issue }}\"\ngiven=${given#\\#}\nif [ -n \"$given\" ]; then\n  case \"$given\" in\n    *[!0-9]*) printf 'the issue input is not an issue number: %s\\n' \"$given\" >&2; exit 1 ;;\n  esac\n  printf '%s\\n' \"$given\" > \"$dir/issue-number\" || exit 1\n  printf 'linking issue #%s\\n' \"$given\"\n  exit 0\nfi\nbody=\"$dir/issue-body.md\"\n{\n  cat \"$WHIPHAND_ARTIFACT_PLAN\" || exit 1\n  printf '\\n## Stages\\n\\n'\n  for f in \"$dir\"/plans/*.md; do\n    [ -f \"$f\" ] || continue\n    LC_ALL=C awk -v id=\"$(basename \"$f\" .md)\" '\n      /^# / { t = $0; sub(/^# +/, \"\", t); sub(/[ \\t#\\r]*$/, \"\", t); if (t != \"\") { print \"- [ ] \" t; found = 1; exit } }\n      END { if (!found) print \"- [ ] \" id }' \"$f\"\n  done\n} > \"$body\" || exit 1\nurl=$(gh issue create --title \"$(cat \"$dir/title.txt\")\" --body-file \"$body\") || exit 1\nprintf '%s\\n' \"$url\"\nn=${url##*/}\ncase \"$n\" in\n  ''|*[!0-9]*) printf 'could not read an issue number from: %s\\n' \"$url\" >&2; exit 1 ;;\nesac\nprintf '%s\\n' \"$n\" > \"$dir/issue-number\"\n",
+                  "output": "issue.log"
+                },
+                {
+                  "kind": "stages",
+                  "id": "build",
+                  "items": "{{ run.dir }}/plans/*.md",
+                  "steps": [
+                    {
+                      "kind": "loop",
+                      "id": "do-review",
+                      "steps": [
+                        {
+                          "kind": "loop",
+                          "id": "check-fix",
+                          "steps": [
+                            {
+                              "id": "execute",
+                              "inputs": [
+                                "stage",
+                                "checks",
+                                "review"
+                              ],
+                              "kind": "agent",
+                              "runner": "claude",
+                              "model": "sonnet",
+                              "mode": "headless",
+                              "writes": true,
+                              "prompt": "Implement stage {{ stage.index }} of {{ stage.total }}: {{ stage.title }}.\nEarlier stages are implemented and already committed by the workflow —\nread the tree or `git log` if you need them. Implement only this stage,\nand leave it uncommitted: committing is the workflow's job, not yours. An\nindependent reviewer reads the working tree, and the workflow commits it\nonce the stage is accepted. If a checks log marked VERDICT: FAIL is\nincluded, fix every failure it shows before anything else; if review\nfindings are included, address every point.\nImplement everything the stage asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nEvery path outside `.whiphand` that `git -c core.quotePath=false status\n--porcelain --untracked-files=all` shows when you are done, one path per\nline and nothing else on the line (a `- ` prefix is allowed; put a path\nholding spaces in backticks, not quotes). A rename lists both the old and\nthe new path. A check compares this list with the working tree.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, including the stage's `## Verify` commands, not only the\nworkflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the stage, with the reason. Name here, each with\nits reason, every changed path the stage's `## Files` does not cover: a\ncheck fails any such path this section does not name.\n## Findings addressed\nOnly when a checks log, review findings or rejection feedback were\nincluded: one line per point, and how you addressed it.\n",
+                              "output": "execute-report.md",
+                              "effort": "medium",
+                              "context": {
+                                "inputs": "inline",
+                                "tests": "tail"
+                              },
+                              "tools": [
+                                "read",
+                                "search",
+                                "edit",
+                                "shell"
+                              ]
+                            },
+                            {
+                              "id": "checks",
+                              "inputs": [
+                                "execute"
+                              ],
+                              "verdict": true,
+                              "kind": "command",
+                              "run": "failed=\nreport=$(\"{{ run.whiphand }}\" check-stage --approved-by approve-verify --require-stage --report \"$WHIPHAND_ARTIFACT_EXECUTE\" 2>&1) || failed=\" check-stage\"\nif [ -n \"{{ inputs.test_command }}\" ]; then\n  printf '== tests: %s\\n' \"{{ inputs.test_command }}\"\n  ( eval \"{{ inputs.test_command }}\" ) || failed=\"$failed tests\"\nelse\n  printf '== tests: [skipped] no test command\\n'\nfi\necho\nif [ -n \"{{ inputs.lint_command }}\" ]; then\n  printf '== lint: %s\\n' \"{{ inputs.lint_command }}\"\n  ( eval \"{{ inputs.lint_command }}\" ) || failed=\"$failed lint\"\nelse\n  printf '== lint: [skipped] no lint command\\n'\nfi\necho\nprintf '== stage checks and Verify commands (run before the tests and lint)\\n'\nprintf '%s\\n\\n' \"$report\" | sed '/^VERDICT:/d'\nif [ -n \"$failed\" ]; then\n  printf 'Failed:%s\\nVERDICT: FAIL\\n' \"$failed\"\n  exit 1\nfi\nprintf 'VERDICT: PASS\\n'\n",
+                              "timeout_ms": 1800000,
+                              "output": "checks.log"
+                            }
+                          ],
+                          "until": "checks",
+                          "max_iterations": 3
+                        },
+                        {
+                          "id": "review",
+                          "inputs": [
+                            "stage",
+                            "execute",
+                            "checks"
+                          ],
+                          "verdict": true,
+                          "kind": "agent",
+                          "runner": "claude",
+                          "model": "opus",
+                          "mode": "headless",
+                          "writes": false,
+                          "prompt": "Review the uncommitted change in this prompt against this stage only. The\nchecks log shows the tests, the lint command and the mechanical checks (a\nnon-empty diff, every changed path in the stage's ## Files or explained, the\nreport's ## Changed matching the diff, the approved Verify commands) already\npassed; do not redo them.\nWalk the stage's acceptance criteria one by one and state for each whether it\nis met and the code is correct. If the report says review findings or a\nprevious rejection's feedback were addressed, check that every point it names\nwas actually addressed.\nCheck every claim in the execute report about what the code does against the\ndiff. A false claim is blocking. Also blocking:\n- a path the checks log lists as [explained] whose reason does not hold\n- work that belongs to another stage or the stage's out of scope\n- a review or rejection point that was not addressed\nIf neither the checks log nor the report's ## Verified shows the changed code\nexercised, say so; you may run other read-only commands to check a claim.\nAn improvement outside the stage is non-blocking at most.\nAn unattended run commits the stage on your PASS without a human reading it.\n",
+                          "output": "review.md",
+                          "effort": "high",
+                          "context": {
+                            "inputs": "inline",
+                            "diff": true,
+                            "tests": "tail"
+                          },
+                          "tools": [
+                            "read",
+                            "search",
+                            "shell"
+                          ]
+                        }
+                      ],
+                      "until": "review",
+                      "max_iterations": 10
+                    },
+                    {
+                      "id": "guard",
+                      "inputs": [
+                        "review"
+                      ],
+                      "kind": "command",
+                      "run": "if [ -n \"$WHIPHAND_ARTIFACT_REVIEW\" ] && head -n 1 \"$WHIPHAND_ARTIFACT_REVIEW\" | LC_ALL=C grep -Eiq '^verdict:[[:space:]]*pass([^[:alnum:]_]|$)'; then\n  echo \"review passed\"\nelse\n  printf 'stage %s did not pass review; stopping before it is accepted\\n' \"{{ stage.id }}\" >&2\n  exit 1\nfi\n",
+                      "output": "guard.log"
+                    },
+                    {
+                      "id": "accept",
+                      "inputs": [
+                        "stage",
+                        "review"
+                      ],
+                      "kind": "approval",
+                      "title": "Stage {{ stage.index }}/{{ stage.total }}: {{ stage.title }}",
+                      "instructions": "The AI review passed. Accept this stage, or send it back with comments.",
+                      "capture": "review",
+                      "show_diff": true,
+                      "default": "continue",
+                      "output": "accept.md"
+                    },
+                    {
+                      "id": "stage-changes",
+                      "kind": "command",
+                      "run": "git add -A -- . \":![.]whiphand/runs/*\"",
+                      "output": "stage-changes.log"
+                    },
+                    {
+                      "id": "commit-message",
+                      "kind": "command",
+                      "run": "msg=\"{{ run.dir }}/commit-messages/{{ stage.id }}.txt\"\nmkdir -p \"{{ run.dir }}/commit-messages\" || exit 1\n{\n  printf '%s\\n' \"{{ stage.title }}\" | LC_ALL=C awk '\n    BEGIN { for (i = 128; i < 248; i++) byte[i] = sprintf(\"%c\", i) }\n    # The number of bytes that follow lead byte c in UTF-8; -1 for a\n    # continuation byte; 0 for ASCII.\n    function follows(c,  i) {\n      for (i = 128; i < 248; i++) if (byte[i] == c) break\n      if (i < 192) return i < 128 ? 0 : -1\n      return i < 224 ? 1 : i < 240 ? 2 : 3\n    }\n    {\n      s = $0\n      if (length(s) > 72) {\n        t = substr(s, 1, 73)\n        if (sub(/ +[^ ]*$/, \"\", t) && t != \"\") s = t\n        else {\n          n = 72; k = 0\n          while (n > 0 && follows(substr(s, n, 1)) < 0) { n--; k++ }\n          if (n > 0 && follows(substr(s, n, 1)) > k) n--; else n += k\n          s = substr(s, 1, n)\n        }\n      }\n      print s; exit\n    }'\n  LC_ALL=C awk '\n    function emit(line) { if (gap) print \"\"; gap = 0; print line }\n    function flush(  n, i, w, line) {\n      if (para == \"\") return\n      n = split(para, w, /[ \\t]+/); line = \"\"\n      for (i = 1; i <= n; i++) {\n        if (w[i] == \"\") continue\n        if (line == \"\") line = w[i]\n        else if (length(line) + 1 + length(w[i]) <= 72) line = line \" \" w[i]\n        else { emit(line); line = cont w[i] }\n      }\n      emit(line); para = \"\"; cont = \"\"\n    }\n    { sub(/\\r$/, \"\"); t = $0; sub(/^ */, \"\", t) }\n    fence != \"\" { if (goal) emit($0); if (substr(t, 1, 3) == fence) fence = \"\"; next }\n    /^ *(```|~~~)/ { if (goal) { flush(); emit($0) }; fence = substr(t, 1, 3); next }\n    /^ *##?([ \\t]|$)/ { if (goal) exit; goal = (tolower($0) ~ /^ *## +goal[ \\t#]*$/); gap = 1; next }\n    !goal { next }\n    /^[ \\t]*$/ { flush(); gap = 1; next }\n    /^[ \\t]*([-*+]|[0-9]+[.)])[ \\t]/ { flush(); para = t; cont = \"  \"; next }\n    { para = para \" \" $0 }\n    END { flush() }\n  ' \"$WHIPHAND_STAGE_PATH\"\n  n=$(cat \"{{ run.dir }}/issue-number\") || exit 1\n  printf '\\nRefs: #%s\\n' \"$n\"\n} > \"$msg\" || exit 1\ncat \"$msg\"\n",
+                      "output": "commit-message.log"
+                    },
+                    {
+                      "id": "commit",
+                      "inputs": [
+                        "commit-message"
+                      ],
+                      "kind": "command",
+                      "run": "git diff --cached --quiet && echo \"nothing to commit for this stage\" || git commit --cleanup=whitespace -F \"{{ run.dir }}/commit-messages/{{ stage.id }}.txt\"",
+                      "output": "commit.log"
+                    }
+                  ],
+                  "max_retries": 2
+                },
+                {
+                  "id": "push",
+                  "kind": "command",
+                  "run": "git push -u origin HEAD",
+                  "output": "push.log"
+                },
+                {
+                  "id": "pr-body",
+                  "inputs": [
+                    "plan"
+                  ],
+                  "kind": "command",
+                  "run": "LC_ALL=C; export LC_ALL\ndir=\"{{ run.dir }}\"\nn=$(cat \"$dir/issue-number\") || exit 1\nstart=$(cat \"$dir/start-commit\") || exit 1\nsummary=$(awk '\n  { sub(/\\r$/, \"\"); t = $0; sub(/^ */, \"\", t) }\n  fence != \"\" { if (substr(t, 1, 3) == fence) fence = \"\"; keep($0); next }\n  /^ *(```|~~~)/ { fence = substr(t, 1, 3); keep($0); next }\n  /^ *## / { exit }\n  /^ *# / && !seen { next }\n  { keep($0) }\n  function keep(line) {\n    if (line ~ /^[ \\t]*$/) { if (seen) gap = gap \"\\n\"; return }\n    printf \"%s%s\\n\", gap, line; gap = \"\"; seen = 1\n  }' \"$WHIPHAND_ARTIFACT_PLAN\") || exit 1\n{\n  if [ -n \"$summary\" ]; then printf '%s\\n\\n' \"$summary\"; fi\n  printf '## Stages\\n'\n  for f in \"$dir\"/plans/*.md; do\n    [ -f \"$f\" ] || continue\n    awk -v id=\"$(basename \"$f\" .md)\" '\n      function keep(line) {\n        if (line ~ /^[ \\t]*$/) { if (seen) gap = gap \"\\n\"; return }\n        printf \"%s  %s\\n\", gap, line; gap = \"\"; seen = 1\n      }\n      { sub(/\\r$/, \"\"); t = $0; sub(/^ */, \"\", t) }\n      fence != \"\" { if (goal) keep($0); if (substr(t, 1, 3) == fence) fence = \"\"; next }\n      /^ *(```|~~~)/ { if (goal) keep($0); fence = substr(t, 1, 3); next }\n      /^# / && title == \"\" { title = $0; sub(/^# +/, \"\", title); sub(/[ \\t#]*$/, \"\", title)\n        if (title != \"\") { printf \"\\n- [x] %s\\n\", title; gap = \"\\n\" }; next }\n      /^ *##?([ \\t]|$)/ {\n        if (title == \"\") { title = id; printf \"\\n- [x] %s\\n\", id; gap = \"\\n\" }\n        if (goal) exit\n        goal = (tolower($0) ~ /^ *## +goal[ \\t#]*$/); next\n      }\n      goal { keep($0) }\n      END { if (title == \"\") printf \"\\n- [x] %s\\n\", id }' \"$f\" || exit 1\n  done\n  printf '\\n## Commits\\n\\n'\n  git log --reverse --format='- %s' \"$start..HEAD\" || exit 1\n  printf '\\nCloses #%s\\n' \"$n\"\n} > \"$dir/pr-body.md\" || exit 1\ncat \"$dir/pr-body.md\"\n",
+                  "output": "pr-body.log"
+                },
+                {
+                  "id": "pr",
+                  "kind": "command",
+                  "run": "dir=\"{{ run.dir }}\"\nif gh pr view --json state -q .state 2>/dev/null | grep -q '^OPEN$'; then\n  gh pr edit --body-file \"$dir/pr-body.md\" || exit 1\n  gh pr view --json url -q .url\nelse\n  gh pr create --base \"{{ inputs.base }}\" --title \"$(cat \"$dir/title.txt\")\" --body-file \"$dir/pr-body.md\"\nfi\n",
+                  "output": "pr.log"
+                },
+                {
+                  "kind": "loop",
+                  "id": "ci-loop",
+                  "steps": [
+                    {
+                      "id": "ci-fix",
+                      "inputs": [
+                        "ci"
+                      ],
+                      "kind": "agent",
+                      "runner": "claude",
+                      "model": "sonnet",
+                      "mode": "headless",
+                      "writes": true,
+                      "prompt": "This is CI round {{ loop.iteration }} of {{ loop.max_iterations }} for this branch's\npull request.\nIf no CI log marked VERDICT: FAIL is included, change nothing and write a report\nwhose first line is \"Nothing to fix\". If the log says no checks were reported,\nor that gh could not read them, change nothing either: write a report whose first\nline is \"Nothing to fix\" and say a human must look (never touch the CI\nconfiguration to make checks pass or disappear).\nOtherwise CI failed. The log's tail shows the checks and the failed jobs' log\ntails; for more, `gh pr checks` and `gh run view <run-id> --log-failed`. CI may run\non other operating systems than this machine, so a failure you cannot reproduce\nlocally is still real: fix the cause, not the test. Fix every failure, run the\nrelevant tests locally, and leave the fix uncommitted; the workflow commits and\npushes it. If a failure is unrelated to this branch (flaky infrastructure, an\noutage), say so and change nothing for it.\nThe first line of your report is the commit subject for your fix: imperative,\nat most 72 characters, no trailing period. Then the failures you found, what\nyou changed for each, and what you verified.\n",
+                      "output": "ci-fix.md",
+                      "effort": "medium",
+                      "context": {
+                        "inputs": "inline",
+                        "tests": "tail"
+                      },
+                      "tools": [
+                        "read",
+                        "search",
+                        "edit",
+                        "shell"
+                      ]
+                    },
+                    {
+                      "id": "ci-push",
+                      "inputs": [
+                        "ci-fix"
+                      ],
+                      "kind": "command",
+                      "run": "git add -A -- . \":![.]whiphand/runs/*\" || exit 1\nif git diff --cached --quiet; then echo \"no fix to push\"; exit 0; fi\n# A fix that edits the CI configuration could make checks pass by\n# dropping them: stop for a human instead of pushing it.\nci_config=$(git diff --cached --name-only -- .github)\nif [ -n \"$ci_config\" ]; then\n  printf 'ci-fix changed the CI configuration; a human must review it:\\n%s\\n' \"$ci_config\"\n  git reset -q\n  exit 1\nfi\nn=$(cat \"{{ run.dir }}/issue-number\") || exit 1\nsubject=$(LC_ALL=C awk '\n  BEGIN { for (i = 128; i < 192; i++) cont = cont sprintf(\"%c\", i) }\n  {\n    sub(/\\r$/, \"\"); s = $0; sub(/^[ \\t#]+/, \"\", s); sub(/[ \\t]+$/, \"\", s)\n    if (length(s) > 72) {\n      n = 72\n      while (n > 0 && index(cont, substr(s, n + 1, 1))) n--\n      s = substr(s, 1, n)\n    }\n    print s; exit\n  }' \"$WHIPHAND_ARTIFACT_CI_FIX\")\ncase \"$subject\" in ''|'Nothing to fix'*) subject=\"Fix CI failures\" ;; esac\ngit commit -m \"$subject\" -m \"Refs: #$n\" || exit 1\ngit push\n",
+                      "output": "ci-push.log"
+                    },
+                    {
+                      "id": "ci",
+                      "verdict": true,
+                      "kind": "command",
+                      "run": "minutes=\"{{ inputs.ci_timeout_minutes }}\"\nrows=\"{{ run.dir }}/ci-checks.tsv\"\nerrors=\"{{ run.dir }}/ci-checks.err\"\nbegin=$(date +%s)\nsleep 60\ntries=0\nwhile :; do\n  gh pr checks --json bucket,name,link --jq '.[] | [.bucket, .name, .link] | @tsv' > \"$rows\" 2> \"$errors\"\n  status=$?\n  now=$(date +%s)\n  if [ -s \"$rows\" ]; then\n    none=\n    awk -F '\\t' '$1 == \"pending\" { found = 1 } END { exit !found }' \"$rows\" || break\n  elif [ \"$status\" -eq 0 ] || grep -q 'no checks reported' \"$errors\"; then\n    none=1\n    [ $((now - begin)) -lt 300 ] || break\n  else\n    # gh itself failed (network, auth): three in a row fail the round.\n    tries=$((tries + 1))\n    if [ \"$tries\" -ge 3 ]; then\n      cat \"$errors\"\n      printf 'gh could not read the checks\\nVERDICT: FAIL\\n'\n      exit 1\n    fi\n  fi\n  [ -s \"$rows\" ] && tries=0\n  if [ $((now - begin)) -ge $((minutes * 60)) ]; then\n    cat \"$rows\" \"$errors\"\n    printf 'CI still pending after %s minutes\\nVERDICT: FAIL\\n' \"$minutes\"\n    exit 1\n  fi\n  sleep 30\ndone\nif [ -n \"$none\" ]; then\n  cat \"$errors\"\n  workflows=$(git diff --name-only \"$(cat \"{{ run.dir }}/start-commit\")..HEAD\" -- .github/workflows)\n  if [ -n \"$workflows\" ]; then\n    printf 'No checks were reported, and this branch changed:\\n%s\\n' \"$workflows\"\n    printf 'A human must find out why no check runs.\\nVERDICT: FAIL\\n'\n    exit 1\n  fi\n  if [ \"{{ inputs.allow_no_checks }}\" = yes ]; then\n    printf 'No checks were reported for this pull request, and allow_no_checks is yes.\\nVERDICT: PASS\\n'\n    exit 0\n  fi\n  printf 'No checks were reported for this pull request after five minutes. A human must\\n'\n  printf 'find out why (or run with allow_no_checks=yes for a repository without CI).\\nVERDICT: FAIL\\n'\n  exit 1\nfi\nawk -F '\\t' '$1 == \"fail\" || $1 == \"cancel\" { print $3 }' \"$rows\" |\n  sed -n 's#.*/actions/runs/[0-9][0-9]*/job/\\([0-9][0-9]*\\).*#\\1#p' |\n  while read -r job; do\n    printf '== failed job %s (last 30 lines)\\n' \"$job\"\n    gh run view --job \"$job\" --log-failed 2>&1 | tail -n 30\n    echo\n  done\nprintf '== checks (bucket, name, link)\\n'\ncat \"$rows\"\necho\nif awk -F '\\t' '$1 != \"pass\" && $1 != \"skipping\" { bad = 1 } END { exit !bad }' \"$rows\"; then\n  printf 'CI did not pass\\nVERDICT: FAIL\\n'\n  exit 1\nfi\nprintf 'CI passed\\nVERDICT: PASS\\n'\n",
+                      "timeout_ms": 14400000,
+                      "output": "ci.log"
+                    }
+                  ],
+                  "until": "ci",
+                  "max_iterations": 4
                 }
               ]
             }

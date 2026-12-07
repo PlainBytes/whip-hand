@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### New starter workflow: `factory`, from plan to a green pull request on GitHub
+
+- `factory` is `develop` taken to a pull request. It is GitHub only: it needs the `gh` CLI,
+  logged in, and an `origin` remote on GitHub. Planning and the `default: ask` Verify gate are
+  `develop`'s. Then an `issue` step opens one GitHub issue from the approved plan and its stage
+  list (or links the one the new `issue` input names; a resumed run reuses it), and each stage
+  is built, checked and reviewed as in `develop`. A `guard` step stops the run (resumable) when
+  a stage's review never passed, so the stage gate, `default: continue`, only ever accepts a
+  stage an AI review passed; with `--yes` the run goes on unattended from the Verify gate.
+  Each commit message is `develop`'s with a `Refs: #<issue>` trailer.
+- After the stages it pushes, writes the pull request body with a command (no model): the
+  plan's summary, every stage's title and `## Goal`, the commits, and `Closes #<issue>`, then
+  opens the pull request against `base`, or updates the body of the branch's open one.
+- A `ci-loop` of up to four rounds waits for the pull request's checks (`gh pr checks --json`,
+  polled while any is pending, for up to the `ci_timeout_minutes` input, capped at four hours).
+  Only `pass` and `skipping` pass: a failed or cancelled check fails, and its GitHub Actions
+  job's last 30 log lines go, with the checks, to a `ci-fix` agent in its prompt
+  (`context: { inputs: inline, tests: tail }`), which fixes it; the fix is committed and pushed,
+  and the wait runs again. The first round's `ci-fix` has no log yet and changes nothing.
+- No checks after five minutes fails the wait, and `ci-fix` is told to change nothing for it, so
+  the run stops for a human, unless the new `allow_no_checks` input is `yes` (a repository
+  without CI). It fails regardless when the branch changed `.github/workflows`.
+- `factory` stops the run, without pushing, when `ci-fix` changes anything under `.github`.
+- `whiphand init` writes it with the others; an existing workspace gets it with
+  `whiphand restore-workflows factory`.
+
 ### `develop` approves its Verify commands and writes commit messages without a model
 
 - Planning in the `develop` starter workflow is now a loop: the interactive `plan` writes the

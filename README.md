@@ -129,8 +129,8 @@ path-length problems that deep repository paths can cause. `~/.whiphand` is repl
 **Terminal UI.** `whiphand` on its own (or `whiphand tui`) drives runs from a terminal, tmux or an
 SSH session, beside the desktop app. See [Terminal UI](#terminal-ui).
 
-`whiphand init` ships four starter workflows: `iterate`, `develop`, `research` and
-`author-workflow`. The two that build something end the same way: a
+`whiphand init` ships five starter workflows: `iterate`, `develop`, `factory`, `research` and
+`author-workflow`. The three that build something end the same way: a
 human gate that can send the work back with comments for another cycle, not just ship it or kill
 it. `iterate` works on the branch you are on, in your own checkout: it plans once, interactively,
 then implements and reviews in a cycle until the sign-off approves it, and commits the signed-off
@@ -149,7 +149,18 @@ the planner wrote for every stage; each stage's `checks` then runs exactly those
 and lint commands and `whiphand check-stage`, which also fails a change outside the stage's
 `## Files` that the executor does not explain. Its headless steps get the same lean defaults as
 `iterate`'s, and each stage's commit message is the stage's title and `## Goal`, written by a
-command rather than a model.
+command rather than a model. `factory` is `develop` taken all the way to a pull request, and is
+GitHub only: it needs the `gh` CLI, logged in, and an `origin` remote on GitHub. After the same
+planning and Verify gate it opens one GitHub issue for the run (or links the one its `issue` input
+names), builds the stages with each commit referring to that issue, stops the run if a stage's AI
+review never passed, pushes, opens the pull request (or updates the branch's open one) with a body
+a command writes from the plan's summary, the stages' titles and goals and the commits, and then
+waits for CI, handing a failed or cancelled check's log to a fixing agent, up to four rounds.
+A pull request that reports no checks fails that wait, so the run stops for you, unless you set
+`allow_no_checks` to `yes` for a repository without CI (never when the branch changed
+`.github/workflows`). Its stage gate
+defaults to `continue`, so `whiphand run factory --yes` runs unattended from the Verify gate to a
+green pull request.
 `whiphand new-workflow` scaffolds from `iterate`. With `--from <file>` (or `--from -` for stdin) it
 saves that workflow file instead: it is validated first, and a file with problems prints them and
 writes nothing; its `name:` becomes the given name, its comments and layout are kept. An existing
@@ -163,8 +174,8 @@ missing from the project's `.whiphand/workflows/` (`--workspace`: the workspace'
 named (or all) existing ones to stock, discarding your edits to them; `--list` prints each one's
 status — `missing`, `stock` or `modified` — and writes nothing. An unknown name is refused, with the
 valid names listed, before anything is written. Restoring is also how a workspace set up by an
-earlier version picks up a starter workflow added since, such as `author-workflow`
-(`whiphand restore-workflows author-workflow`).
+earlier version picks up a starter workflow added since, such as `factory`
+(`whiphand restore-workflows factory`).
 
 **Running workflows side by side.** `develop` declares `worktree:`, so each run gets its own checkout
 under `<data dir>/wt/<suffix>-<short-slug>` (`<suffix>` is the run id's random tail; just that for an unnamed run) on a new branch, and your main checkout is never touched: start
@@ -380,7 +391,7 @@ steps:
 `execute` reads `tests`, `review` and `sign-off` as forward references, each resolving to its
 own loop's previous pass and dropped when that loop has none yet — so a round that requests
 changes, or a run that just failed its tests, sends fresh feedback back into the next attempt.
-That's the shape the starter workflows ship with (`iterate` and `develop` name the step `checks`
+That's the shape the starter workflows ship with (`iterate`, `develop` and `factory` name the step `checks`
 and run more than the tests in it) — see `docs/design.md`'s "Sending work back" section for the
 nested-loop details.
 
@@ -422,12 +433,13 @@ Rejecting at the gate re-runs the whole stage, with the rejection handed to the 
 stage to you in a live session. `allow_paths` on a `writes: true` step fails it, naming the
 file, if it touched anything outside the given globs. See the shipped
 `develop` workflow and `docs/design.md`'s "Stages" section for the rest.
-The shipped `develop` workflow's stage gate defaults to `continue`, so `whiphand run --yes` or
-the desktop's "Approve gates automatically" switch accepts every stage without asking.
-Its Verify gate (`approve-verify`) is `default: ask`, so a run waits there for a human, and an
+The shipped `develop` and `factory` workflows' stage gate defaults to `continue`, so `whiphand
+run --yes` or the desktop's "Approve gates automatically" switch accepts every stage without
+asking (`factory` first stops the run at a stage whose AI review never passed).
+Their Verify gate (`approve-verify`) is `default: ask`, so a run waits there for a human, and an
 unattended `--yes` run without a terminal fails there, resumable.
-That workflow's commit steps are POSIX shell lines; command steps run through a POSIX shell on every
-OS (see *Windows* below), so it runs unchanged on Linux, macOS and Windows.
+Their command steps are POSIX shell lines; command steps run through a POSIX shell on every
+OS (see *Windows* below), so they run unchanged on Linux, macOS and Windows.
 
 **Restricting MCP servers and plugins.** An agent step normally gets whatever MCP servers
 and plugins its runner has configured. `mcp:` and `plugins:` narrow that, per workflow and

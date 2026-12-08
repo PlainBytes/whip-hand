@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Resuming with a fresh session no longer fails with "session exited with code 1": the step
+  now starts under a new session id.
+
 ### `whiphand report`
 
 - `whiphand report [--since <date|age>] [--workflow <name>] [--csv] [-C <dir>]` sums every

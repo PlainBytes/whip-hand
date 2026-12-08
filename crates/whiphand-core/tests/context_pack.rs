@@ -43,6 +43,7 @@ fn the_pack_goes_into_the_prompt_and_its_size_into_step_start() {
                 subdir: None,
                 degradations: Vec::new(),
                 whiphand_bin: None,
+                restriction_overrides: None,
             },
             &Plain,
         )

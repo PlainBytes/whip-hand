@@ -49,6 +49,7 @@ fn options(ws: &Path, worktree: Option<bool>, dry_run: bool) -> RunOptions {
         subdir: None,
         degradations: Vec::new(),
         whiphand_bin: None,
+        restriction_overrides: None,
     }
 }
 

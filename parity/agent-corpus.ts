@@ -266,6 +266,8 @@ export const SCENARIOS: Scenario[] = [
       },
       { call: 'getRun', params: (c: Ctx) => ({ workdir: c.ws, runId: c.vars.runId }) },
       { call: 'getRun', params: (c: Ctx) => ({ workdir: c.ws, runId: 'nope' }), label: 'getRun unknown' },
+      { call: 'getRunWorkflow', params: (c: Ctx) => ({ workdir: c.ws, runId: c.vars.runId }) },
+      { call: 'getRunWorkflow', params: (c: Ctx) => ({ workdir: c.ws, runId: 'nope' }), label: 'getRunWorkflow unknown' },
       // Stops before run:env's line, whose place in run.log is a race.
       { call: 'readRunLog', params: (c: Ctx) => ({ workdir: c.ws, runId: c.vars.runId, limit: 2 }) },
       { call: 'readRunLog', params: (c: Ctx) => ({ workdir: c.ws, runId: c.vars.runId, fromEnd: true, limit: 2 }), label: 'readRunLog tail' },

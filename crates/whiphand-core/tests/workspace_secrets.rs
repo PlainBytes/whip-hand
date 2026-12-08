@@ -62,6 +62,7 @@ fn options(yaml: &str, workdir: &Path) -> RunOptions {
         subdir: None,
         degradations: Vec::new(),
         whiphand_bin: None,
+        restriction_overrides: None,
     }
 }
 

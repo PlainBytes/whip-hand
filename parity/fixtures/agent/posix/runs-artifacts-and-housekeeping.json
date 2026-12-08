@@ -331,6 +331,37 @@
       }
     },
     {
+      "step": "getRunWorkflow",
+      "response": {
+        "result": {
+          "name": "build",
+          "steps": [
+            {
+              "id": "one",
+              "kind": "command",
+              "run": "node -e \"console.log(\\\"one out\\\"); console.error(\\\"one err\\\")\"",
+              "output": "one.log"
+            },
+            {
+              "id": "two",
+              "kind": "command",
+              "run": "node -e \"require(\\\"fs\\\").writeFileSync(\\\".whiphand/two.txt\\\", \\\"x\\\"); console.log(\\\"two\\\")\"",
+              "output": "two.log"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "step": "getRunWorkflow unknown",
+      "response": {
+        "error": {
+          "code": -32000,
+          "message": "unknown run 'nope'"
+        }
+      }
+    },
+    {
       "step": "readRunLog",
       "response": {
         "result": {

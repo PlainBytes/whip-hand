@@ -122,6 +122,18 @@
           "required": true,
           "hasDefault": false,
           "long": "--extra-budget"
+        },
+        {
+          "flags": "--mcp <[STEP=]SPEC>",
+          "required": true,
+          "hasDefault": true,
+          "long": "--mcp"
+        },
+        {
+          "flags": "--plugins <[STEP=]SPEC>",
+          "required": true,
+          "hasDefault": true,
+          "long": "--plugins"
         }
       ]
     },

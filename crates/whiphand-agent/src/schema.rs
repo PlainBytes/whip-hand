@@ -350,6 +350,29 @@ fn recent_workspace() -> S {
     }
 }
 
+/// One kind's override. Whether `names` goes with `mode` is checked when the
+/// call converts it (`job_handlers::restriction_overrides`).
+fn restriction_override() -> S {
+    object!(Strictness::Strict;
+        "mode" => Enum(&["all", "inherit", "allow", "deny"]),
+        "names" => o(Arr(b(StrMin1))),
+    )
+}
+
+fn target_restriction_override() -> S {
+    object!(Strictness::Strict;
+        "mcp" => o(restriction_override()),
+        "plugins" => o(restriction_override()),
+    )
+}
+
+fn restrictions() -> S {
+    object!(Strictness::Strict;
+        "workflow" => o(target_restriction_override()),
+        "steps" => o(Rec(b(target_restriction_override()))),
+    )
+}
+
 fn run_draft() -> S {
     object! {
         "id" => StrMin1,
@@ -365,6 +388,7 @@ fn run_draft() -> S {
         "maxIterations" => o(Str),
         "maxCost" => o(Str),
         "yes" => o(Bool),
+        "restrictions" => o(restrictions()),
         "attachments" => Arr(b(object! { "path" => StrMin1, "pasted" => o(Bool) })),
         "createdAt" => Str,
         "updatedAt" => Str,
@@ -481,6 +505,7 @@ pub fn remote_params(method: &str) -> Option<S> {
         "continueIn" => o(StrMin1),
         "subdir" => o(Str),
         "yes" => o(Bool),
+        "restrictions" => o(restrictions()),
     })
 }
 
@@ -548,6 +573,7 @@ pub fn params(method: &str) -> Option<S> {
             "continueIn" => o(StrMin1),
             "subdir" => o(Str),
             "yes" => o(Bool),
+            "restrictions" => o(restrictions()),
         },
         "resumeRun" => object! {
             "workdir" => StrMin1,
@@ -555,10 +581,11 @@ pub fn params(method: &str) -> Option<S> {
             "freshSession" => o(Bool),
             "extraIterations" => o(Num(Num::POSITIVE_INT)),
             "extraBudget" => o(Num(Num::POSITIVE)),
+            "restrictions" => o(restrictions()),
         },
         "cancelRun" => Union(b(job()), b(run_ref())),
         "deleteRun" => object! { "workdir" => StrMin1, "runId" => StrMin1, "force" => o(Bool) },
-        "getRun" => run_ref(),
+        "getRun" | "getRunWorkflow" => run_ref(),
         "setRunLocked" => object! { "workdir" => StrMin1, "runId" => StrMin1, "locked" => Bool },
         "renameRun" => object! {
             "workdir" => StrMin1, "runId" => StrMin1, "name" => Nullable(b(Str)),
@@ -820,5 +847,51 @@ mod tests {
         );
         assert!(draft(serde_json::Value::Null).is_ok());
         assert!(draft(serde_json::json!(1)).is_err());
+    }
+
+    #[test]
+    fn restrictions_are_accepted_and_strict() {
+        let valid = serde_json::json!({
+            "workflow": { "mcp": { "mode": "all" } },
+            "steps": { "plan": {
+                "mcp": { "mode": "allow", "names": ["github"] },
+                "plugins": { "mode": "inherit" },
+            } },
+        });
+        let bad = [
+            serde_json::json!({ "extra": 1 }),
+            serde_json::json!({ "workflow": { "extra": 1 } }),
+            serde_json::json!({ "steps": { "plan": { "mcp": { "mode": "all", "extra": 1 } } } }),
+            serde_json::json!({ "workflow": { "mcp": { "mode": "none" } } }),
+            serde_json::json!({ "workflow": { "mcp": {} } }),
+            serde_json::json!({ "workflow": { "mcp": { "mode": "deny", "names": [""] } } }),
+            serde_json::json!({ "workflow": { "mcp": { "mode": "deny", "names": "github" } } }),
+        ];
+        let start = |r: &serde_json::Value| serde_json::json!({ "workdir": "/w", "workflow": "f", "restrictions": r });
+        let resume = |r: &serde_json::Value| serde_json::json!({ "workdir": "/w", "runId": "r", "restrictions": r });
+        let draft = |r: &serde_json::Value| {
+            serde_json::json!({ "draft": {
+                "id": "d1", "workdir": "/w", "inputs": {}, "dryRun": false,
+                "restrictions": r, "attachments": [], "createdAt": "", "updatedAt": "",
+            } })
+        };
+        let remote = |params: serde_json::Value| {
+            validate(
+                &super::remote_params("startRun").unwrap(),
+                Some(&Raw::from_json(&params)),
+            )
+            .map(|r| r.to_json())
+        };
+
+        assert_eq!(check("startRun", start(&valid)), Ok(start(&valid)));
+        assert_eq!(remote(start(&valid)), Ok(start(&valid)));
+        assert_eq!(check("resumeRun", resume(&valid)), Ok(resume(&valid)));
+        assert_eq!(check("saveRunDraft", draft(&valid)), Ok(draft(&valid)));
+        for r in &bad {
+            assert!(check("startRun", start(r)).is_err(), "{r}");
+            assert!(remote(start(r)).is_err(), "{r}");
+            assert!(check("resumeRun", resume(r)).is_err(), "{r}");
+            assert!(check("saveRunDraft", draft(r)).is_err(), "{r}");
+        }
     }
 }

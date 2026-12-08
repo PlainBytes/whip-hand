@@ -6,6 +6,7 @@
 //! One run is one task: the engine awaits each spawn in turn, and lines a
 //! spawn prints are turned into events on the way, through the same `emit`.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -43,6 +44,7 @@ use crate::engine::restrictions;
 use crate::engine::resume::{
     BUDGET_EXHAUSTED, DoneExecution, RUN_AND_STEP_BUDGET, ResumePlan, STEP_BUDGET, stage_budget_key,
 };
+use crate::engine::run_overrides::{RunRestrictionOverrides, apply_restriction_overrides};
 use crate::engine::session_usage::{self, SessionMark, UsageHomes};
 use crate::engine::spec::{self, redact_spawn_event, write_spec_files};
 use crate::engine::stages::{DEFAULT_STAGE_RETRIES, discover_stages, next_stage, odd_stage_names};
@@ -123,6 +125,12 @@ pub struct RunOptions {
     /// The `whiphand` CLI steps see as `{{ run.whiphand }}` / `WHIPHAND_BIN`, native;
     /// a frontend passes `whiphand_bin::resolve()`. `None` when there is none.
     pub whiphand_bin: Option<String>,
+    /// This run's overrides of the workflow's `mcp:` / `plugins:` restrictions. They are
+    /// patched onto `workflow` before it is validated, so the patched one is what runs and
+    /// what the run's `workflow.yaml` holds, and are recorded in the manifest
+    /// (`restrictionOverrides`). On a resume they add to the recorded ones and rewrite the
+    /// snapshot. `None`, or nothing set, changes nothing.
+    pub restriction_overrides: Option<RunRestrictionOverrides>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -380,7 +388,15 @@ pub async fn run_workflow<F: Frontend>(
     opts: &RunOptions,
     frontend: &F,
 ) -> Result<RunResult, RunError> {
-    let workflow = &opts.workflow;
+    let overrides = opts
+        .restriction_overrides
+        .as_ref()
+        .filter(|o| !o.is_empty());
+    let mut workflow = Cow::Borrowed(&opts.workflow);
+    if let Some(overrides) = overrides {
+        apply_restriction_overrides(workflow.to_mut(), overrides).map_err(RunError::Workflow)?;
+    }
+    let workflow: &Workflow = &workflow;
     let config = &opts.config;
     let disabled = disabled_ids(&workflow.steps);
     let effective = prune_disabled(workflow);
@@ -551,7 +567,9 @@ pub async fn run_workflow<F: Frontend>(
         let _ = set_run_name(Path::new(&run_dir), Some(name));
     }
     let run_name = read_run_name(Path::new(&run_dir));
-    if opts.resume.is_none() {
+    // A resume keeps its snapshot unless it brings overrides, which every later resume
+    // must find in it.
+    if opts.resume.is_none() || overrides.is_some() {
         // Owner-only: a credential written directly in the workflow is still in it. A
         // redacted copy would leave a resumed run without the real definition.
         crate::durable_fs::write_file_private_atomic(
@@ -695,6 +713,13 @@ pub async fn run_workflow<F: Frontend>(
         && let Some(usd) = run_budget
     {
         journal.note_budget(usd);
+    }
+    if let Some(overrides) = overrides {
+        let mut recorded = opts.resume.as_ref().map_or_else(Default::default, |plan| {
+            RunRestrictionOverrides::from_js(plan.manifest.prop("restrictionOverrides"))
+        });
+        recorded.merge(overrides);
+        journal.note_restriction_overrides(recorded.to_js());
     }
 
     let run = Run {

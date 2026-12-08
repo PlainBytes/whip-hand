@@ -11,6 +11,9 @@ use whiphand_core::config_home::host_config_home;
 use whiphand_core::engine::attachments::{AttachmentSource, validate_attachments};
 use whiphand_core::engine::manual::ManualResponse;
 use whiphand_core::engine::resume::plan_resume;
+use whiphand_core::engine::run_overrides::{
+    RestrictionOverride, RunRestrictionOverrides, TargetOverride, apply_restriction_overrides,
+};
 use whiphand_core::js::Record;
 use whiphand_core::node_path;
 use whiphand_core::schema::{parse_workflow, unattended_problems};
@@ -208,6 +211,64 @@ fn inputs_of(p: &Value) -> Record<String> {
     out
 }
 
+/// A call's `restrictions` as core's overrides; `None` when it has none.
+fn restriction_overrides(value: &Value) -> Result<Option<RunRestrictionOverrides>, String> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    let mut overrides = RunRestrictionOverrides::default();
+    if !value["workflow"].is_null() {
+        overrides.workflow = Some(target_override(
+            "restrictions.workflow",
+            &value["workflow"],
+        )?);
+    }
+    for (id, target) in value["steps"].as_object().into_iter().flatten() {
+        let target = target_override(&format!("restrictions.steps.{id}"), target)?;
+        overrides.steps.insert(id.clone(), target);
+    }
+    Ok(Some(overrides))
+}
+
+fn target_override(path: &str, value: &Value) -> Result<TargetOverride, String> {
+    let kind = |name: &str| {
+        let value = &value[name];
+        (!value.is_null())
+            .then(|| kind_override(&format!("{path}.{name}"), value))
+            .transpose()
+    };
+    Ok(TargetOverride {
+        mcp: kind("mcp")?,
+        plugins: kind("plugins")?,
+    })
+}
+
+fn kind_override(path: &str, value: &Value) -> Result<RestrictionOverride, String> {
+    let mode = s(value, "mode");
+    let names = match &value["names"] {
+        Value::Null => None,
+        names => Some(
+            names
+                .as_array()
+                .and_then(|list| {
+                    list.iter()
+                        .map(|n| n.as_str().filter(|n| !n.is_empty()).map(str::to_string))
+                        .collect::<Option<Vec<_>>>()
+                })
+                .ok_or_else(|| format!("{path}: `names` must be a list of non-empty strings"))?,
+        ),
+    };
+    match (mode, names) {
+        ("all", None) => Ok(RestrictionOverride::All),
+        ("inherit", None) => Ok(RestrictionOverride::Inherit),
+        ("allow", Some(names)) => Ok(RestrictionOverride::Allow(names)),
+        ("deny", Some(names)) => Ok(RestrictionOverride::Deny(names)),
+        ("all" | "inherit", Some(_)) => Err(format!("{path}: `{mode}` takes no `names`")),
+        ("allow" | "deny", None) => Err(format!("{path}: `{mode}` needs `names`")),
+        _ => Err(format!("{path}: unknown mode '{mode}'")),
+    }
+}
+
 fn start_run(agent: &Rc<Agent>, p: &Value) -> R {
     // Opened once, here: a refused (UNC) workspace is this call's error, and
     // the job and the remembered inputs share one identity.
@@ -249,6 +310,7 @@ fn start_run(agent: &Rc<Agent>, p: &Value) -> R {
     }
     // Refused here, before a job exists, like an unusable attachment.
     let subdir = validate_subdir(&workdir, p["subdir"].as_str())?;
+    let restriction_overrides = restriction_overrides(&p["restrictions"])?;
     let inputs = inputs_of(p);
     let job = agent
         .jobs
@@ -268,6 +330,7 @@ fn start_run(agent: &Rc<Agent>, p: &Value) -> R {
         continue_in: p["continueIn"].as_str().map(str::to_string),
         subdir: subdir.clone(),
         yes,
+        restriction_overrides,
     };
     let identity = opened.identity_key.clone();
     tokio::task::spawn_local(run_job(agent.clone(), job.clone(), params, opened));
@@ -332,7 +395,14 @@ async fn resume_run(agent: &Rc<Agent>, p: &Value) -> R {
     // rather than a job that dies a moment later.
     let config = load_workspace_config(Path::new(&workdir), &host_config_home())
         .map_err(|e| e.to_string())?;
-    plan_resume(&workdir, &config, &run_id, extra).await?;
+    let plan = plan_resume(&workdir, &config, &run_id, extra).await?;
+    let restriction_overrides = restriction_overrides(&p["restrictions"])?;
+    if let Some(overrides) = &restriction_overrides {
+        // The engine applies them; this only refuses ones that do not fit the
+        // run's snapshot while the call can still answer.
+        apply_restriction_overrides(&mut plan.workflow.clone(), overrides)
+            .map_err(|problems| problems.join("\n"))?;
+    }
     let job = agent
         .jobs
         .create(workdir, Some(opened.identity_key.clone()));
@@ -341,6 +411,7 @@ async fn resume_run(agent: &Rc<Agent>, p: &Value) -> R {
         fresh_session: p["freshSession"] == true,
         extra_iterations: extra,
         extra_budget: p["extraBudget"].as_f64(),
+        restriction_overrides,
     };
     tokio::task::spawn_local(resume_job(agent.clone(), job.clone(), params, opened));
     Ok(json!({ "jobId": job.job_id }))
@@ -392,5 +463,60 @@ fn terminate(pid: u32) -> bool {
         let ok = TerminateProcess(handle, 1) != 0;
         CloseHandle(handle);
         ok
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restrictions_convert_to_core_overrides() {
+        let converted = restriction_overrides(&json!({
+            "workflow": { "mcp": { "mode": "all" } },
+            "steps": { "plan": {
+                "mcp": { "mode": "allow", "names": ["github"] },
+                "plugins": { "mode": "inherit" },
+            }, "build": { "plugins": { "mode": "deny", "names": [] } } },
+        }));
+        let mut expected = RunRestrictionOverrides {
+            workflow: Some(TargetOverride {
+                mcp: Some(RestrictionOverride::All),
+                plugins: None,
+            }),
+            ..Default::default()
+        };
+        expected.steps.insert(
+            "plan".into(),
+            TargetOverride {
+                mcp: Some(RestrictionOverride::Allow(vec!["github".into()])),
+                plugins: Some(RestrictionOverride::Inherit),
+            },
+        );
+        expected.steps.insert(
+            "build".into(),
+            TargetOverride {
+                mcp: None,
+                plugins: Some(RestrictionOverride::Deny(Vec::new())),
+            },
+        );
+        assert_eq!(converted, Ok(Some(expected)));
+        assert_eq!(restriction_overrides(&Value::Null), Ok(None));
+    }
+
+    #[test]
+    fn malformed_restrictions_are_refused() {
+        for kind in [
+            json!({ "mode": "none" }),
+            json!({ "mode": "allow", "names": [""] }),
+            json!({ "mode": "all", "names": [] }),
+            json!({ "mode": "inherit", "names": ["a"] }),
+            json!({ "mode": "allow" }),
+            json!({ "mode": "deny" }),
+        ] {
+            let value = json!({ "steps": { "plan": { "mcp": kind } } });
+            let err = restriction_overrides(&value).expect_err(&value.to_string());
+            assert!(err.starts_with("restrictions.steps.plan.mcp: "), "{err}");
+        }
     }
 }

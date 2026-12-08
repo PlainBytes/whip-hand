@@ -44,6 +44,7 @@ fn options(ws: &Path, continue_in: Option<&str>, worktree: Option<bool>) -> RunO
         subdir: None,
         degradations: Vec::new(),
         whiphand_bin: None,
+        restriction_overrides: None,
     }
 }
 

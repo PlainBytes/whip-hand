@@ -43,6 +43,7 @@ use whiphand_core::yaml_emit::stringify_yaml;
 use crate::io::{err_line, out_line, out_raw};
 use crate::prompt::Prompter;
 use crate::render::{RenderOptions, Renderer, Sinks};
+use crate::restriction_flags::parse_restriction_flags;
 use crate::tty::{Echo, EventSink, Tty};
 
 /// Usage errors exit 2, a failed run 1.
@@ -674,6 +675,9 @@ pub struct RunArgs {
     pub in_worktree: Option<String>,
     /// `--subdir`: the work directory below the workspace.
     pub subdir: Option<String>,
+    /// `--mcp` / `--plugins`: `[STEP=]SPEC` values (`restriction_flags`).
+    pub mcp: Vec<String>,
+    pub plugins: Vec<String>,
 }
 
 fn attachment_refusal(problems: &[String]) -> i32 {
@@ -803,6 +807,13 @@ pub async fn run(a: RunArgs) -> CmdResult {
         err_line(problem);
         return Ok(USAGE_ERROR);
     }
+    let restriction_overrides = match parse_restriction_flags(&a.mcp, &a.plugins) {
+        Ok(o) => o,
+        Err(message) => {
+            err_line(&message);
+            return Ok(USAGE_ERROR);
+        }
+    };
 
     let config = workspace_config(&workdir)?;
 
@@ -986,6 +997,7 @@ pub async fn run(a: RunArgs) -> CmdResult {
         subdir: a.subdir.clone(),
         degradations: opened.degradations.clone(),
         whiphand_bin: whiphand_core::whiphand_bin::resolve(),
+        restriction_overrides,
     };
     let result = run_workflow(&opts, &tty).await;
     signals.abort();

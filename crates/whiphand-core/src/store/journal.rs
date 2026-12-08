@@ -1095,6 +1095,14 @@ impl RunJournal {
         inner.persist();
     }
 
+    /// Records everything the run has overridden of its workflow's restrictions
+    /// (`restrictionOverrides`).
+    pub fn note_restriction_overrides(&self, overrides: JsValue) {
+        let mut inner = self.lock();
+        inner.manifest.set("restrictionOverrides", overrides);
+        inner.persist();
+    }
+
     /// The manifest as it stands, resolved paths and all.
     pub fn manifest(&self) -> JsObject {
         self.lock().manifest.clone()

@@ -57,6 +57,7 @@ fn an_unlisted_copilot_allowlist_is_left_off_and_reported() {
                 subdir: None,
                 degradations: Vec::new(),
                 whiphand_bin: None,
+                restriction_overrides: None,
             },
             &Plain,
         )

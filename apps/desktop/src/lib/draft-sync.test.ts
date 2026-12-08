@@ -46,6 +46,18 @@ describe('draft and tab wire conversion', () => {
     expect(draftFromWire(draftToWire(draft))).toEqual(draft);
   });
 
+  it('round-trips restriction overrides, and leaves the key out when there are none', () => {
+    const restrictions = {
+      workflow: { plugins: { mode: 'all' as const } },
+      steps: { plan: { mcp: { mode: 'allow' as const, names: ['gh'] } } },
+    };
+    const saved = draftToWire(draftFromWire(wire('d1', { restrictions })));
+    expect(saved.restrictions).toEqual(restrictions);
+    expect(draftFromWire(saved).restrictions).toEqual(restrictions);
+    expect(draftFromWire(wire('d1'))).not.toHaveProperty('restrictions');
+    expect(draftToWire(draftFromWire(wire('d1')))).not.toHaveProperty('restrictions');
+  });
+
   it('leaves out what is unset, so absence means the workflow default', () => {
     const saved = draftToWire(draftFromWire(wire('d1')));
     expect(saved).not.toHaveProperty('workflow');

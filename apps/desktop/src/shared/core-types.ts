@@ -4,6 +4,7 @@
  * keeps its own description of them here.
  */
 export type { ManualRequest, WhiphandEvent, Workflow, WorkspaceConfig } from './types.ts';
+import type { RunRestrictionOverrides } from './protocol.gen.ts';
 
 /**
  * A run as listRuns reports it. Deliberately loose: core owns the run shape
@@ -30,6 +31,11 @@ export interface RunSummary {
   waitingSince?: string;
   /** The run budget in USD it runs with (`budget:` or `--max-cost`, raised by each extra-budget resume); absent without one. */
   budgetUsd?: number;
+  /**
+   * The MCP and plugin restrictions this run used instead of its workflow's, merged over its
+   * start and every resume; absent when it ran with the workflow's settings as written.
+   */
+  restrictionOverrides?: RunRestrictionOverrides;
   [key: string]: unknown;
 }
 

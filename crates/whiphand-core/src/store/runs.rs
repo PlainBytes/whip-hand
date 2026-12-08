@@ -407,3 +407,37 @@ pub fn rename_run(
     let _ = set_run_name(Path::new(&run_dir), name);
     (true, read_run_name(Path::new(&run_dir)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::default_config;
+    use crate::engine::worktree::summary_for_protocol;
+
+    #[test]
+    fn a_summary_carries_the_manifests_restriction_overrides() {
+        let overrides = r#"{"workflow":{"mcp":{"mode":"allow","names":[]}},
+            "steps":{"review":{"plugins":{"mode":"deny","names":["a"]}},
+            "build":{"mcp":{"mode":"inherit"},"plugins":{"mode":"all"}}}}"#;
+        let tmp = tempfile::tempdir().unwrap();
+        let workdir = tmp.path().to_str().unwrap();
+        let config = default_config();
+        let dir = format!("{}/r1", runs_dir(workdir, &config));
+        fs::create_dir_all(&dir).unwrap();
+        let manifest = format!(
+            r#"{{"version":1,"runId":"r1","workflow":"w","workdir":"/w","dryRun":false,
+            "startedAt":"2026-01-01T10:00:00.000Z","updatedAt":"2026-01-01T10:02:00.000Z",
+            "endedAt":"2026-01-01T10:02:00.000Z","status":"succeeded","inputs":{{}},
+            "sessionIds":{{}},"steps":[],"restrictionOverrides":{overrides}}}"#
+        );
+        fs::write(format!("{dir}/run.json"), manifest).unwrap();
+        let expected = jsval::parse(overrides).unwrap();
+
+        let listed = list_runs(workdir, &config);
+        let got = get_run(workdir, &config, "r1").unwrap();
+        for summary in [&listed[0], &got] {
+            let exposed = summary_for_protocol(&summary.obj, workdir);
+            assert_eq!(exposed.prop("restrictionOverrides"), &expected);
+        }
+    }
+}

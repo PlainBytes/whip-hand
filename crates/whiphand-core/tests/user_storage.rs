@@ -58,6 +58,7 @@ fn options_for(
         subdir: None,
         degradations: Vec::new(),
         whiphand_bin: None,
+        restriction_overrides: None,
     }
 }
 

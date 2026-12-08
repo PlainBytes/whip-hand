@@ -75,6 +75,8 @@ whiphand run examples/cycle.yaml --input feature=x --max-iterations 5 --yes  # o
 whiphand run --resume 20260907-141233-a3f1 --extra-iterations 2              # continue a stopped run; grant 2 more iterations to any exhausted loop
 whiphand run examples/cycle.yaml --input feature=x --max-cost 5              # stop before an agent spawn once the run has recorded $5
 whiphand run --resume 20260907-141233-a3f1 --extra-budget 2                  # continue a run a budget stopped, with $2 more
+whiphand run iterate --input feature=x --mcp execute=allow:playwright        # this run only: [STEP=]all|inherit|none|allow:a,b|deny:a,b; kept on resume
+whiphand run --resume 20260907-141233-a3f1 --plugins none                    # resume with different plugins (--mcp and --plugins repeat)
 whiphand run iterate --input feature="oauth support" --name "OAuth support"  # label the run
 whiphand run iterate --input feature="fix login" --attach ./bug.png --attach ./server.log  # hand files to the plan step
 whiphand rename-run 20260907-141233-a3f1 "Something better"                  # relabel it later ('' clears)

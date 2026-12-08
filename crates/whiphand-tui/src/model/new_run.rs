@@ -333,6 +333,7 @@ impl Form {
             },
             subdir: self.subdir.clone(),
             yes: None,
+            restrictions: None,
         })
     }
 

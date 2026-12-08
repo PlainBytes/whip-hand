@@ -2329,3 +2329,121 @@ fn author_workflow_save_writes_the_draft_under_the_name_in_the_scope() {
     assert!(e.home.path().join("workflows/demo.yaml").is_file());
     assert!(!e.ws().join(".whiphand/workflows").exists());
 }
+
+// ------------------------------------------------------------------ run: --mcp / --plugins
+
+/// Two headless claude steps, `a` and `b`, and a workflow-defined server `srv` that
+/// the workflow allows only when `allow` says so.
+fn mcp_workflow(e: &Env, allow: &str) {
+    e.write(
+        ".whiphand/workflows/tools.yaml",
+        &format!(
+            "name: tools\nmcp:\n  allow: [{allow}]\n  servers:\n    srv: {{ command: srv-server }}\nsteps:\n  \
+             - id: a\n    runner: claude\n    mode: headless\n    writes: false\n    output: a.md\n    prompt: hi\n  \
+             - id: b\n    runner: claude\n    mode: headless\n    writes: false\n    output: b.md\n    prompt: hi\n"
+        ),
+    );
+}
+
+/// Whether each of `a`'s and `b`'s dry-run spawns grants the server `srv`.
+fn spawns_with_srv(e: &Env, flags: &[&str]) -> [bool; 2] {
+    let mut args = vec!["run", "tools", "--dry-run", "--json"];
+    args.extend(flags);
+    let out = e.run(&args);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    let events = events(&out);
+    ["a", "b"].map(|id| {
+        let spawn = events
+            .iter()
+            .find(|v| v["type"] == "step:spawn" && v["stepId"] == id)
+            .unwrap_or_else(|| panic!("no spawn of {id}"));
+        spawn["spec"]["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|arg| arg.as_str().unwrap().contains("mcp__srv"))
+    })
+}
+
+#[test]
+fn mcp_flag_allows_a_defined_server_for_the_whole_workflow() {
+    let e = Env::new();
+    mcp_workflow(&e, "");
+    assert_eq!(spawns_with_srv(&e, &[]), [false, false]);
+    assert_eq!(spawns_with_srv(&e, &["--mcp", "allow:srv"]), [true, true]);
+}
+
+#[test]
+fn mcp_flag_with_a_step_removes_a_server_from_that_step_only() {
+    let e = Env::new();
+    mcp_workflow(&e, "srv");
+    assert_eq!(spawns_with_srv(&e, &[]), [true, true]);
+    assert_eq!(spawns_with_srv(&e, &["--mcp", "b=none"]), [true, false]);
+}
+
+#[test]
+fn restriction_flag_usage_errors_exit_before_anything_runs() {
+    let e = Env::new();
+    mcp_workflow(&e, "srv");
+    for flag in ["--mcp", "--plugins"] {
+        for (value, why) in [
+            ("some", "unknown SPEC 'some'"),
+            ("allow:x,", "empty name"),
+            ("allow:", "use none"),
+            ("a=deny:", "use none"),
+        ] {
+            let out = e.run(&["run", "tools", flag, value]);
+            assert_eq!(out.code(), 2, "{flag} {value}");
+            let err = out.stderr();
+            assert!(
+                err.contains(&format!("{flag} '{value}'")) && err.contains(why),
+                "{err}"
+            );
+        }
+        let out = e.run(&["run", "tools", flag, "a=all", flag, "a=none"]);
+        assert_eq!(out.code(), 2);
+        assert!(
+            out.stderr()
+                .contains(&format!("{flag} 'a=none': step 'a' is already overridden")),
+            "{}",
+            out.stderr()
+        );
+    }
+    assert!(!e.runs_dir().exists());
+}
+
+#[test]
+fn core_refuses_an_unknown_step_and_a_workflow_inherit() {
+    let e = Env::new();
+    mcp_workflow(&e, "srv");
+    for (value, why) in [
+        (
+            "nope=all",
+            "step 'nope': mcp: the workflow has no such step",
+        ),
+        ("inherit", "workflow: mcp: `inherit` applies to steps only"),
+    ] {
+        let out = e.run(&["run", "tools", "--dry-run", "--mcp", value]);
+        assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+        assert!(out.stderr().contains(why), "{}", out.stderr());
+    }
+}
+
+#[test]
+fn restriction_flags_are_applied_and_recorded_on_resume() {
+    let e = Env::new();
+    budget_workflow(&e);
+    let out = e.run(&["run", "spend", "--plugins", "none"]);
+    assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+    let run = e.only_run();
+    let id = run.file_name().unwrap().to_string_lossy().into_owned();
+    let out = e.run(&["run", "--resume", &id, "--mcp", "deny:x"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert_eq!(
+        manifest_of(&run)["restrictionOverrides"],
+        serde_json::json!({ "workflow": {
+            "mcp": { "mode": "deny", "names": ["x"] },
+            "plugins": { "mode": "allow", "names": [] },
+        } })
+    );
+}

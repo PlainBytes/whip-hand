@@ -94,6 +94,8 @@ pub const DESKTOP_ONLY: &[&str] = &[
     "remoteAccessRotateToken",
     // `listWorkflows` already carries each workflow.
     "getWorkflow",
+    // The desktop's Resume with different MCP servers and plugins dialog.
+    "getRunWorkflow",
     // The desktop's New-run tabs: the TUI has one form, never saved.
     "saveRunDraft",
     "deleteRunDraft",

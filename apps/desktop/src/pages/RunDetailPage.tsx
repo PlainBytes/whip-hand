@@ -30,6 +30,7 @@ import {
   PlayCircle20Regular, PlugDisconnected20Regular, PlugDisconnected48Regular, Prompt48Regular,
   MoreHorizontal20Regular, Open20Regular, Rename20Regular, Stop20Regular, Replay20Regular, TextBulletListSquare48Regular,
 } from '@fluentui/react-icons';
+import type { RunRestrictionOverrides } from '../shared/protocol.gen.ts';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore, executionKey, type JobState, type StepState } from '../state/store.ts';
 import type { RunDetail as RunDetailResult } from '../agent/client.ts';
@@ -38,6 +39,7 @@ import { StatusMark } from '../components/StatusMark.tsx';
 import { DangerButton } from '../components/DangerButton.tsx';
 import { OpenInEditorButton } from '../components/OpenInEditorButton.tsx';
 import { WorktreeInfoButton } from '../components/WorktreeInfoButton.tsx';
+import { RestrictionOverridesInfoButton } from '../components/RestrictionOverridesInfoButton.tsx';
 import { Page } from '../components/Page.tsx';
 import { DismissibleWarning } from '../components/DismissibleWarning.tsx';
 import { AWAIT_LABEL } from '../lib/await-copy.ts';
@@ -45,6 +47,7 @@ import { TerminalPanel, type TerminalPanelHandle } from '../components/TerminalP
 import { RunStepper } from '../components/RunStepper.tsx';
 import { PendingDecisionBar } from '../components/PendingDecisionBar.tsx';
 import { DeleteRunDialog } from '../components/DeleteRunDialog.tsx';
+import { ResumeRestrictionsDialog } from '../components/ResumeRestrictionsDialog.tsx';
 import { ReviewOverlay } from '../review/ReviewOverlay.tsx';
 import { fromManualRequest } from '../review/from-manual.ts';
 import type { WorkingDiff } from '../diff/types.ts';
@@ -367,6 +370,7 @@ export function RunDetailPage({
   const [extraIterationsRaw, setExtraIterationsRaw] = useState('1');
   const [extraBudgetOpen, setExtraBudgetOpen] = useState(false);
   const [extraBudgetRaw, setExtraBudgetRaw] = useState('1');
+  const [restrictionsOpen, setRestrictionsOpen] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   /**
@@ -930,7 +934,9 @@ export function RunDetailPage({
    * escape hatch for an interactive step whose recorded agent session no
    * longer exists — resuming it would fail every time otherwise.
    */
-  async function handleResume(freshSession = false, extraIterations?: number, extraBudget?: number): Promise<void> {
+  async function handleResume(
+    freshSession = false, extraIterations?: number, extraBudget?: number, restrictions?: RunRestrictionOverrides,
+  ): Promise<void> {
     if (!workspacePath || !effectiveRunId) return;
     setResuming(true);
     try {
@@ -940,6 +946,7 @@ export function RunDetailPage({
         ...(freshSession ? { freshSession: true } : {}),
         ...(extraIterations === undefined ? {} : { extraIterations }),
         ...(extraBudget === undefined ? {} : { extraBudget }),
+        ...(restrictions === undefined ? {} : { restrictions }),
       });
       // Tag the job before any of its notifications can land, the way
       // NewRunDialog does — otherwise the store has no entry for it for a
@@ -1274,6 +1281,7 @@ export function RunDetailPage({
           {/* Narrow: the info and the actions take a second line. */}
           {narrow && <div aria-hidden style={{ flexBasis: '100%', height: 0 }} />}
           {manifest?.worktree && <WorktreeInfoButton worktree={manifest.worktree} />}
+          {manifest?.restrictionOverrides && <RestrictionOverridesInfoButton overrides={manifest.restrictionOverrides} />}
           {manifest?.subdir && (
             <Tooltip content="Work directory" relationship="description">
               <Text data-testid="run-detail-subdir" font="monospace" style={{ color: 'var(--colorNeutralForeground3)', flexShrink: 0 }}>
@@ -1367,6 +1375,9 @@ export function RunDetailPage({
                         Resume with more budget…
                       </MenuItem>
                     )}
+                    <MenuItem data-testid="resume-restrictions-menu-item" onClick={() => setRestrictionsOpen(true)}>
+                      Resume with different MCP servers and plugins…
+                    </MenuItem>
                   </MenuList>
                 </MenuPopover>
               </Menu>
@@ -1460,6 +1471,17 @@ export function RunDetailPage({
                   </DialogBody>
                 </DialogSurface>
               </Dialog>
+            )}
+            {canResume && restrictionsOpen && workspacePath && effectiveRunId && (
+              <ResumeRestrictionsDialog
+                workdir={workspacePath}
+                runId={effectiveRunId}
+                onResume={restrictions => {
+                  setRestrictionsOpen(false);
+                  void handleResume(false, undefined, undefined, restrictions);
+                }}
+                onDismiss={() => setRestrictionsOpen(false)}
+              />
             )}
             {saved && savedExists && onOpenWorkflow && (
               <Tooltip content={`Open ${saved.name} in the workflow editor`} relationship="description">

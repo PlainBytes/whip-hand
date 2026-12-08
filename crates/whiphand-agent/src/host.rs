@@ -263,10 +263,7 @@ impl Agent {
     /// which records it and stamps `seq` where one belongs.
     pub fn notify(&self, method: &str, mut params: Value) {
         self.scrollback.borrow_mut().record(method, &mut params);
-        let mut msg = serde_json::Map::new();
-        msg.insert("method".into(), Value::String(method.into()));
-        msg.insert("params".into(), params);
-        let line = jsval::stringify_compact(&jsval::from_json(&Value::Object(msg)));
+        let line = notification_line(method, params);
         for client in self.clients.borrow().values() {
             (client.sink)(line.clone());
         }
@@ -289,6 +286,15 @@ impl Agent {
     fn kind_of(&self, id: u64) -> Option<ClientKind> {
         self.clients.borrow().get(&id).map(|c| c.kind)
     }
+}
+
+/// The protocol line of one notification. `method` comes first, which
+/// [`crate::batch::is_notification`] relies on.
+pub fn notification_line(method: &str, params: Value) -> String {
+    let mut msg = serde_json::Map::new();
+    msg.insert("method".into(), Value::String(method.into()));
+    msg.insert("params".into(), params);
+    jsval::stringify_compact(&jsval::from_json(&Value::Object(msg)))
 }
 
 fn run(

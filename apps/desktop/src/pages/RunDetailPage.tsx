@@ -35,6 +35,7 @@ import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore, executionKey, type JobState, type StepState } from '../state/store.ts';
 import type { RunDetail as RunDetailResult } from '../agent/client.ts';
 import { summarizeEvent, parseLogLine, type LogRow } from '../shared/log-rows.ts';
+import { mergeLogRows } from '../lib/merge-log-rows.ts';
 import { StatusMark } from '../components/StatusMark.tsx';
 import { DangerButton } from '../components/DangerButton.tsx';
 import { OpenInEditorButton } from '../components/OpenInEditorButton.tsx';
@@ -294,6 +295,10 @@ const ERROR_LOG_KINDS: ReadonlySet<string> = new Set(['run:error', 'step:timeout
  * initial "open on the end" fetch, and each subsequent "Load earlier" page.
  */
 const TAIL_LOG_PAGE_SIZE = 2000;
+
+/** What the Logs tab's derived arrays hold while it is hidden: stable, so nothing downstream recomputes. */
+const NO_LOG_ROWS: LogRow[] = [];
+const NO_LOG_STRINGS: string[] = [];
 
 /** Kinds whose text is real transcript content (tool calls, assistant prose), not a structured audit event. */
 function isContentLogRow(row: LogRow): boolean {
@@ -687,15 +692,20 @@ export function RunDetailPage({
   // the same rows back from run.log through readRunLog. Same LogRow shape
   // either way, so the rendering below never has to know which source it got.
   // ---------------------------------------------------------------------
+  //
+  // Built only while the tab shows: a live run flushes the store ten times a
+  // second, usually with the terminal in front.
+  const logsShown = activeTab === 'logs';
   const auditLogRows: LogRow[] = useMemo(
-    () => (job?.events ?? []).map(p => ({ seq: p.seq ?? 0, ts: p.ts, ...summarizeEvent(p.event) })),
-    [job?.events],
+    () => (logsShown
+      ? (job?.events ?? []).map(p => ({ seq: p.seq ?? 0, ts: p.ts, ...summarizeEvent(p.event) }))
+      : NO_LOG_ROWS),
+    [logsShown, job?.events],
   );
-  const liveLogRows: LogRow[] = useMemo(() => {
-    const merged = [...auditLogRows, ...(job?.logRows ?? [])];
-    merged.sort((a, b) => a.seq - b.seq);
-    return merged;
-  }, [auditLogRows, job?.logRows]);
+  const liveLogRows: LogRow[] = useMemo(
+    () => (logsShown ? mergeLogRows(auditLogRows, job?.logRows ?? []) : NO_LOG_ROWS),
+    [logsShown, auditLogRows, job?.logRows],
+  );
 
   // A job this window actually watched live carries rows, richer than a
   // re-read of the file could be (it has the manifest-independent audit trail
@@ -799,12 +809,13 @@ export function RunDetailPage({
   // on the row's own content instead makes the merge correct whether or not
   // `seq` happens to be comparable across the two sources.
   const logRows = useMemo(() => {
+    if (!logsShown) return NO_LOG_ROWS;
     if (finishedLogRows === null) return liveLogRows;
     if (liveLogRows.length === 0) return finishedLogRows;
     const fetchedKeys = new Set(finishedLogRows.map(logRowKey));
     const newLiveRows = liveLogRows.filter(r => !fetchedKeys.has(logRowKey(r)));
     return newLiveRows.length === 0 ? finishedLogRows : [...finishedLogRows, ...newLiveRows];
-  }, [finishedLogRows, liveLogRows]);
+  }, [logsShown, finishedLogRows, liveLogRows]);
   const logRunPredatesRunLog = finishedLogRows !== null
     && finishedLogRows.length === 0 && finishedAtStart;
 
@@ -814,11 +825,14 @@ export function RunDetailPage({
   const [followLogs, setFollowLogs] = useState(true);
 
   const logStepIds = useMemo(
-    () => [...new Set(logRows.map(r => r.stepId).filter((s): s is string => s !== undefined))],
-    [logRows],
+    () => (logsShown
+      ? [...new Set(logRows.map(r => r.stepId).filter((s): s is string => s !== undefined))]
+      : NO_LOG_STRINGS),
+    [logsShown, logRows],
   );
 
   const filteredLogRows = useMemo(() => {
+    if (!logsShown) return NO_LOG_ROWS;
     const find = logFind.trim().toLowerCase();
     return logRows.filter(row => {
       if (logView === 'audit' && isContentLogRow(row)) return false;
@@ -827,7 +841,7 @@ export function RunDetailPage({
       if (find && !row.text.toLowerCase().includes(find)) return false;
       return true;
     });
-  }, [logRows, logView, logStepFilter, logFind]);
+  }, [logsShown, logRows, logView, logStepFilter, logFind]);
 
   const logFiltersActive = logView !== 'all' || logStepFilter !== '' || logFind.trim() !== '';
 
@@ -851,6 +865,7 @@ export function RunDetailPage({
    * the row's React key below), so a repeat gets its occurrence appended.
    */
   const filteredLogRowKeys = useMemo(() => {
+    if (!logsShown) return NO_LOG_STRINGS;
     const seen = new Map<string, number>();
     return filteredLogRows.map(row => {
       const key = logRowKey(row);
@@ -858,7 +873,7 @@ export function RunDetailPage({
       seen.set(key, n + 1);
       return n === 0 ? key : `${key}#${n}`;
     });
-  }, [filteredLogRows]);
+  }, [logsShown, filteredLogRows]);
   /** "Load earlier" rides at the top of the list as its first virtual row. */
   const showLoadEarlier = finishedLogRows !== null && !finishedAtStart;
   const logHeaderRows = showLoadEarlier && filteredLogRows.length > 0 ? 1 : 0;

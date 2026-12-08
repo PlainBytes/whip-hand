@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { setVirtualViewportHeight, triggerResize, VIRTUAL_ROW_HEIGHT } from '../test/setup.ts';
 import { RunDetailPage } from './RunDetailPage.tsx';
+import { mergeLogRows } from '../lib/merge-log-rows.ts';
 import { AgentClient } from '../agent/client.ts';
 import { MockTransport } from '../agent/transport.ts';
 import { AgentClientProvider } from '../agent/agent-context.tsx';
@@ -39,6 +40,12 @@ vi.mock('../components/TerminalPanel.tsx', async () => {
     );
   }),
   };
+});
+
+// The real merge, counted: how the tests below see whether a hidden Logs tab did any work.
+vi.mock('../lib/merge-log-rows.ts', async importOriginal => {
+  const actual = await importOriginal<typeof import('../lib/merge-log-rows.ts')>();
+  return { mergeLogRows: vi.fn(actual.mergeLogRows) };
 });
 
 function renderRunDetail(
@@ -2818,6 +2825,8 @@ describe('RunDetailPage: Logs tab (run audit)', () => {
       transport, 'job-logs2', 'r-logs2',
       { type: 'step:progress', stepId: 'a', progress: { kind: 'text', text: 'thinking out loud' } }, 't3', 3,
     );
+    // The progress line pulled the view to the terminal.
+    fireEvent.click(screen.getByRole('tab', { name: /logs/i }));
     await screen.findAllByTestId('log-row');
     const logTail = screen.getByTestId('log-tail');
 
@@ -2863,6 +2872,7 @@ describe('RunDetailPage: Logs tab (run audit)', () => {
       transport, 'job-logs-progress', 'r-logs-progress',
       { type: 'step:progress', stepId: 'a', progress: { kind: 'text', text: 'looking at the file' } }, 't2', 2,
     );
+    fireEvent.click(screen.getByRole('tab', { name: /logs/i }));
 
     const logTail = await screen.findByTestId('log-tail');
     expect(await within(logTail).findByText('Read foo.ts')).toBeInTheDocument();
@@ -3155,6 +3165,49 @@ describe('RunDetailPage: Logs tab (run audit)', () => {
     // jsdom doesn't lay out) — what matters is the effect ran without throwing
     // and the earlier row rendered above the original one.
     expect(screen.queryByTestId('log-load-earlier')).not.toBeInTheDocument();
+  });
+});
+
+describe('RunDetailPage: a hidden Logs tab', () => {
+  beforeEach(() => {
+    useAppStore.setState({ workspacePath: '/ws', jobs: {} });
+  });
+
+  /** A live job whose narration lands the page on the terminal tab. */
+  function renderOnTerminal(jobId: string) {
+    const { transport } = renderRunDetail(jobId);
+    const emit = (event: WhiphandEvent, seq: number) => act(() => {
+      transport.emitLine({ method: 'whiphandEvent', params: { jobId, runId: 'r-hidden', event, ts: `t${seq}`, seq } });
+    });
+    emit({ type: 'run:start', runId: 'r-hidden', workflow: 'w' }, 1);
+    emit({ type: 'step:progress', stepId: 'a', progress: { kind: 'text', text: 'narrating' } }, 2);
+    expect(screen.getByRole('tab', { name: /terminal/i })).toHaveAttribute('aria-selected', 'true');
+    return { emit };
+  }
+
+  async function emitOutput(jobId: string, emit: (event: WhiphandEvent, seq: number) => void) {
+    for (let i = 0; i < 3; i++) emit({ type: 'step:log', stepId: 'a', stream: 'stdout', line: `hidden line ${i}` }, i + 3);
+    await waitFor(() => expect(useAppStore.getState().jobs[jobId].logRows.map(r => r.text)).toContain('hidden line 2'));
+  }
+
+  it('does not merge log rows that arrive while it is hidden', async () => {
+    const { emit } = renderOnTerminal('job-hidden');
+    vi.mocked(mergeLogRows).mockClear();
+
+    await emitOutput('job-hidden', emit);
+
+    expect(mergeLogRows).not.toHaveBeenCalled();
+  });
+
+  it('shows every row that arrived while it was hidden once selected, and counts them', async () => {
+    const { emit } = renderOnTerminal('job-shown');
+    await emitOutput('job-shown', emit);
+
+    fireEvent.click(screen.getByRole('tab', { name: /logs/i }));
+
+    expect(screen.getByTestId('log-filter-count')).toHaveTextContent('5 of 5 rows');
+    await waitFor(() => expect(screen.getAllByTestId('log-row')).toHaveLength(5));
+    for (let i = 0; i < 3; i++) expect(screen.getByText(`hidden line ${i}`)).toBeInTheDocument();
   });
 });
 

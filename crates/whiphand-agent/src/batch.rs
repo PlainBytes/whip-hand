@@ -35,6 +35,17 @@ where
     })
 }
 
+/// Whether `line` is a notification of exactly `method`, for a sink that drops
+/// some. Only the start of a [`notification_line`] is compared, so a line is
+/// never parsed.
+///
+/// [`notification_line`]: crate::host::notification_line
+pub fn is_notification(line: &str, method: &str) -> bool {
+    line.strip_prefix(r#"{"method":""#)
+        .and_then(|rest| rest.strip_prefix(method))
+        .is_some_and(|rest| rest.starts_with(r#"","#))
+}
+
 fn run(
     rx: Receiver<String>,
     window: Duration,
@@ -62,7 +73,10 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::thread::ThreadId;
 
+    use serde_json::json;
+
     use super::*;
+    use crate::host::notification_line;
 
     /// Far longer than any test takes to push its lines.
     const LONG: Duration = Duration::from_secs(2);
@@ -172,6 +186,28 @@ mod tests {
         drop(sink);
         dropped_rx.recv_timeout(PATIENCE).unwrap();
         assert_eq!(*log.lock().unwrap(), ["a", "b", "dropped"]);
+    }
+
+    #[test]
+    fn is_notification_matches_its_method() {
+        let params = json!({"jobId": "j1", "stepId": "check", "line": "ok \"quoted\"", "seq": 3});
+        let line = notification_line("stepLog", params);
+        assert!(is_notification(&line, "stepLog"));
+    }
+
+    #[test]
+    fn is_notification_rejects_other_lines() {
+        let step_log_event =
+            json!({"jobId": "j1", "event": {"type": "step:log", "line": "stepLog"}});
+        let others = [
+            notification_line("whiphandEvent", step_log_event),
+            notification_line("stepLogX", json!({})),
+            notification_line("ptyData", json!({"data": "stepLog"})),
+            r#"{"id":1,"result":{}}"#.to_string(),
+        ];
+        for line in others {
+            assert!(!is_notification(&line, "stepLog"), "{line}");
+        }
     }
 
     #[test]

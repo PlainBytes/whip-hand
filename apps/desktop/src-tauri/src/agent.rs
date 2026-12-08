@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex};
 
 use tauri::ipc::Channel;
 use tauri::Manager;
-use whiphand_agent::batch::{batched_sink, WEBVIEW_BATCH_MAX_LINES, WEBVIEW_BATCH_WINDOW};
+use whiphand_agent::batch::{
+    batched_sink, is_notification, WEBVIEW_BATCH_MAX_LINES, WEBVIEW_BATCH_WINDOW,
+};
 use whiphand_agent::{Client, ClientKind, Host, HostConfig};
 
 #[derive(Default)]
@@ -107,16 +109,23 @@ pub fn agent_attach(
         armed: armed.clone(),
         on_exit,
     };
+    let batched = batched_sink(
+        WEBVIEW_BATCH_WINDOW,
+        WEBVIEW_BATCH_MAX_LINES,
+        move |lines| {
+            let _ = &guard;
+            let _ = on_line.send(lines);
+        },
+    );
     let client = inner.host.as_ref().unwrap().connect(
         ClientKind::Desktop,
-        batched_sink(
-            WEBVIEW_BATCH_WINDOW,
-            WEBVIEW_BATCH_MAX_LINES,
-            move |lines| {
-                let _ = &guard;
-                let _ = on_line.send(lines);
-            },
-        ),
+        // The desktop UI reads step output from `whiphandEvent`'s `step:log`,
+        // so the `stepLog` copy of each line never needs to cross the bridge.
+        Box::new(move |line| {
+            if !is_notification(&line, "stepLog") {
+                batched(line);
+            }
+        }),
     );
     inner.client = Some((client, armed));
     Ok(())

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { pruneOverrides, RestrictionOverridesEditor, toOverride } from './RestrictionOverridesEditor.tsx';
+import { countRestrictionOverrides, pruneOverrides, RestrictionOverridesEditor, toOverride } from './RestrictionOverridesEditor.tsx';
 import type { Workflow } from '../shared/types.ts';
 import type { RunRestrictionOverrides } from '../shared/protocol.gen.ts';
 
@@ -67,6 +67,20 @@ describe('pruneOverrides', () => {
     const off = { mcp: { mode: 'all' as const } };
     expect(pruneOverrides({ steps: { plan: off, test: off, gone: off } }, WORKFLOW)).toEqual({ steps: { plan: off } });
     expect(pruneOverrides({ steps: { gone: off } }, WORKFLOW)).toBeUndefined();
+  });
+});
+
+describe('countRestrictionOverrides', () => {
+  const all = { mode: 'all' as const };
+
+  it('counts nothing for undefined', () => {
+    expect(countRestrictionOverrides(undefined)).toBe(0);
+  });
+
+  it('counts one per kind set per target', () => {
+    expect(countRestrictionOverrides({ workflow: { mcp: all } })).toBe(1);
+    expect(countRestrictionOverrides({ workflow: { mcp: all }, steps: { plan: { plugins: all } } })).toBe(2);
+    expect(countRestrictionOverrides({ steps: { plan: { mcp: all, plugins: all } } })).toBe(2);
   });
 });
 

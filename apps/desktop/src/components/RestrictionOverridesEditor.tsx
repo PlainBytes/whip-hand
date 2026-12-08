@@ -84,6 +84,14 @@ export function pruneOverrides(
   return assemble(value.workflow, Object.entries(value.steps ?? {}).filter(([id]) => ids.has(id)));
 }
 
+/** How many `whiphand run` flags the overrides add: one per kind set per target. */
+export function countRestrictionOverrides(overrides: RunRestrictionOverrides | undefined): number {
+  const targets = [overrides?.workflow, ...Object.values(overrides?.steps ?? {})];
+  return targets.reduce(
+    (total, target) => total + (target?.mcp ? 1 : 0) + (target?.plugins ? 1 : 0), 0,
+  );
+}
+
 interface RowProps {
   /** `workflow` or `step-<id>`, for test ids. */
   target: string;

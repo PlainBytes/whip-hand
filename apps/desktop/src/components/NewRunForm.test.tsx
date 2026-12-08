@@ -514,6 +514,10 @@ const LOOPING_WORKFLOW = {
   },
 };
 
+function openAdvanced(): void {
+  fireEvent.click(screen.getByRole('tab', { name: /Advanced/ }));
+}
+
 describe('NewRunForm max iterations', () => {
   beforeEach(() => {
     useAppStore.setState({ workspacePath: '/ws', workflows: [], appState: null, drafts: {}, tabs: [], activeTabKey: null });
@@ -530,6 +534,8 @@ describe('NewRunForm max iterations', () => {
 
     await selectWorkflow(transport, 'ship-feature');
     await screen.findByLabelText('Ticket ID', { exact: false });
+    openAdvanced();
+    expect(screen.getByTestId('max-cost-input')).toBeInTheDocument();
     expect(screen.queryByTestId('max-iterations-input')).toBeNull();
   });
 
@@ -539,6 +545,7 @@ describe('NewRunForm max iterations', () => {
     await respond(transport, 'listRuns', []);
     await selectWorkflow(transport, 'cycle');
 
+    openAdvanced();
     const field = await screen.findByTestId('max-iterations-input');
     fireEvent.change(field, { target: { value: '5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
@@ -557,6 +564,7 @@ describe('NewRunForm max iterations', () => {
     await respond(transport, 'listRuns', []);
     await selectWorkflow(transport, 'cycle');
 
+    openAdvanced();
     const field = await screen.findByTestId('max-iterations-input');
     fireEvent.change(field, { target: { value: '0' } });
     expect(await screen.findByText('Must be a positive whole number.')).toBeInTheDocument();
@@ -587,6 +595,7 @@ describe('NewRunForm max cost', () => {
     await respond(transport, 'listRuns', []);
     await selectWorkflow(transport, 'cycle');
 
+    openAdvanced();
     fireEvent.change(await screen.findByTestId('max-cost-input'), { target: { value: '2.50' } });
     const req = await startRequest(transport);
     expect((req.params as { maxCost?: number }).maxCost).toBe(2.5);
@@ -599,6 +608,7 @@ describe('NewRunForm max cost', () => {
     await respond(transport, 'listRuns', []);
     await selectWorkflow(transport, 'cycle');
 
+    openAdvanced();
     expect(await screen.findByText(/Blank = the workflow's \$3\.00\./)).toBeInTheDocument();
     const req = await startRequest(transport);
     expect(req.params as object).not.toHaveProperty('maxCost');
@@ -610,6 +620,7 @@ describe('NewRunForm max cost', () => {
     await respond(transport, 'listRuns', []);
     await selectWorkflow(transport, 'cycle');
 
+    openAdvanced();
     fireEvent.change(await screen.findByTestId('max-cost-input'), { target: { value: 'lots' } });
     expect(await screen.findByText('Must be a positive amount, such as 2 or 0.50.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
@@ -1326,9 +1337,24 @@ describe('NewRunForm as a draft tab', () => {
     await respond(transport, 'listWorkflows', [SCRIPTED_WORKFLOW]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('page-header')).toHaveTextContent('New run');
-    expect(screen.getByRole('button', { name: 'Start' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    const header = within(screen.getByTestId('page-header'));
+    expect(header.getByRole('button', { name: 'Start' })).toBeInTheDocument();
+    expect(header.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    const body = within(screen.getByTestId('page-body'));
+    expect(body.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+    expect(body.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('shows Starting… on a disabled Start while the start is pending', async () => {
+    const { transport } = renderNewRunForm();
+    await respond(transport, 'listWorkflows', [SCRIPTED_WORKFLOW]);
+    await respond(transport, 'listRuns', []);
+    await selectWorkflow(transport, 'ship-feature');
+    fireEvent.change(await screen.findByLabelText('Ticket ID', { exact: false }), { target: { value: 'TICK-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await startRunRequest(transport);
+    expect(screen.getByRole('button', { name: 'Starting…' })).toBeDisabled();
   });
 
   it('starts on Ctrl+Enter', async () => {
@@ -1733,7 +1759,7 @@ describe('NewRunForm MCP servers and plugins', () => {
   }
 
   async function overridePlanMcp(): Promise<void> {
-    fireEvent.click(screen.getByRole('button', { name: 'MCP servers and plugins' }));
+    openAdvanced();
     fireEvent.click(await screen.findByTestId('restriction-override-step-plan-mcp-switch'));
     const picker = screen.getByTestId('restriction-override-step-plan-mcp-picker');
     fireEvent.click(within(picker).getByRole('combobox'));
@@ -1742,16 +1768,19 @@ describe('NewRunForm MCP servers and plugins', () => {
     fireEvent.click(within(picker).getByRole('button', { name: 'Add MCP servers entry' }));
   }
 
-  it('is hidden without a workflow and for one with no agent step, and collapsed otherwise', async () => {
+  it('is absent without a workflow and with no agent step, and shown on Advanced otherwise', async () => {
     const { transport } = await setup();
     expect(screen.queryByTestId('new-run-restrictions')).toBeNull();
 
     await selectWorkflow(transport, 'only-commands');
+    openAdvanced();
     expect(screen.queryByTestId('new-run-restrictions')).toBeNull();
 
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
     await selectWorkflow(transport, 'agentic');
-    expect(screen.getByTestId('new-run-restrictions')).toBeInTheDocument();
-    expect(screen.queryByTestId('restriction-overrides')).toBeNull();
+    openAdvanced();
+    expect(screen.getByText('MCP servers and plugins')).toBeInTheDocument();
+    expect(within(screen.getByTestId('new-run-restrictions')).getByTestId('restriction-overrides')).toBeVisible();
   });
 
   it("sends a step's override with startRun", async () => {
@@ -1779,11 +1808,111 @@ describe('NewRunForm MCP servers and plugins', () => {
     await overridePlanMcp();
     expect(useAppStore.getState().drafts[draftId]?.restrictions).toBeDefined();
 
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
     await selectWorkflow(transport, 'only-commands');
     expect(useAppStore.getState().drafts[draftId]?.restrictions).toBeUndefined();
     await selectWorkflow(transport, 'agentic');
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 
     expect(await startParams(transport)).not.toHaveProperty('restrictions');
+  });
+});
+
+describe('NewRunForm tabs', () => {
+  beforeEach(() => {
+    useAppStore.setState({ workspacePath: '/ws', workflows: [], appState: null, drafts: {}, tabs: [], activeTabKey: null });
+  });
+
+  afterEach(() => {
+    useAppStore.setState({ workspacePath: null, workflows: [], appState: null, drafts: {}, tabs: [], activeTabKey: null });
+  });
+
+  async function setup(workflow: { name: string } = SCRIPTED_WORKFLOW) {
+    const rendered = renderNewRunForm();
+    await respond(rendered.transport, 'listWorkflows', [workflow]);
+    await respond(rendered.transport, 'listRuns', []);
+    await selectWorkflow(rendered.transport, workflow.name);
+    return rendered;
+  }
+
+  const advancedTab = () => screen.getByRole('tab', { name: /Advanced/ });
+  const typeMaxCost = (value: string) =>
+    fireEvent.change(screen.getByTestId('max-cost-input'), { target: { value } });
+
+  it('disables Advanced until a workflow is chosen', async () => {
+    const { transport } = renderNewRunForm();
+    await respond(transport, 'listWorkflows', [SCRIPTED_WORKFLOW]);
+    await respond(transport, 'listRuns', []);
+    expect(advancedTab()).toBeDisabled();
+
+    await selectWorkflow(transport, 'ship-feature');
+    expect(advancedTab()).toBeEnabled();
+  });
+
+  it('opens on General, with the advanced fields only on Advanced', async () => {
+    await setup();
+    expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('run-name-input')).toBeInTheDocument();
+    expect(screen.getByLabelText('Ticket ID', { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /dry run/i })).toBeInTheDocument();
+    expect(screen.getByTestId('auto-approve-switch')).toBeInTheDocument();
+    expect(screen.getByTestId('worktree-switch')).toBeInTheDocument();
+    expect(screen.queryByTestId('max-cost-input')).toBeNull();
+
+    openAdvanced();
+    expect(screen.getByTestId('max-cost-input')).toBeInTheDocument();
+    expect(screen.queryByTestId('run-name-input')).toBeNull();
+    expect(screen.queryByTestId('worktree-switch')).toBeNull();
+  });
+
+  it('counts the advanced settings that are set', async () => {
+    await setup();
+    openAdvanced();
+    expect(screen.queryByTestId('advanced-tab-count')).toBeNull();
+
+    typeMaxCost('2');
+    expect(screen.getByTestId('advanced-tab-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('advanced-tab-count')).toHaveAttribute('aria-label', '1 set');
+
+    fireEvent.click(screen.getByTestId('restriction-override-step-plan-mcp-switch'));
+    expect(screen.getByTestId('advanced-tab-count')).toHaveTextContent('2');
+  });
+
+  it('marks an invalid max cost instead of counting', async () => {
+    await setup();
+    fireEvent.change(screen.getByLabelText('Ticket ID', { exact: false }), { target: { value: 'T-1' } });
+    openAdvanced();
+    fireEvent.click(screen.getByTestId('restriction-override-step-plan-mcp-switch'));
+    typeMaxCost('lots');
+
+    expect(screen.getByTestId('advanced-tab-error')).toHaveAttribute('aria-label', 'Has errors');
+    expect(screen.queryByTestId('advanced-tab-count')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled();
+
+    typeMaxCost('');
+    expect(screen.queryByTestId('advanced-tab-error')).toBeNull();
+  });
+
+  it('marks an invalid max iterations value', async () => {
+    await setup(LOOPING_WORKFLOW);
+    openAdvanced();
+    fireEvent.change(screen.getByTestId('max-iterations-input'), { target: { value: '0' } });
+    expect(screen.getByTestId('advanced-tab-error')).toBeInTheDocument();
+  });
+
+  it('shows the start error, and starts with Ctrl+Enter, while Advanced is open', async () => {
+    const { transport } = await setup(LOOPING_WORKFLOW);
+    openAdvanced();
+    fireEvent.keyDown(screen.getByTestId('max-cost-input'), { key: 'Enter', ctrlKey: true });
+
+    const req = await waitFor(() => {
+      const index = transport.sent.findIndex(l => (JSON.parse(l) as { method: string }).method === 'startRun');
+      if (index === -1) throw new Error('startRun not sent yet');
+      return transport.sentRequest(index);
+    });
+    act(() => transport.emitLine({ id: req.id, error: { code: -32000, message: 'core said no' } }));
+
+    expect(await screen.findByText('core said no')).toBeInTheDocument();
+    expect(advancedTab()).toHaveAttribute('aria-selected', 'true');
   });
 });

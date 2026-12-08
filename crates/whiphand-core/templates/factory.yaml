@@ -12,7 +12,7 @@ description: "GitHub only (needs the gh CLI, logged in): plan stages, open an is
 inputs:
   feature:
     required: true
-    prompt: What are we building? (its first line becomes the issue and pull request title)
+    prompt: What are we building? (the plan sets the issue and pull request title)
   base:
     required: false
     default: main
@@ -134,7 +134,10 @@ steps:
               Change nothing in the repository. The artifact you write is the agreed plan as it
               now stands, not a transcript of our conversation. It becomes the GitHub issue's
               body, and what it says before its first ## heading opens the pull request's
-              description, so start it with a short summary of the change.
+              description. Start plan.md with a `# ` heading line, then a short summary of the
+              change. The heading is the title the GitHub issue and the pull request take: name
+              the change as it is now planned rather than repeating the request's wording, in
+              at most 72 characters.
               If a collect-verify log marked VERDICT: FAIL is attached, fix every section it
               names. If Verify feedback is attached, the human asked for changes: make every one.
               Before you tell me the plan is done, list {{ run.dir }}/plans/ and confirm that every
@@ -177,8 +180,10 @@ steps:
   # every later step, and a resumed run reuses it instead of opening a second
   # issue. The step also records the commit the stages build on (planning
   # cannot move HEAD) for the pull request's commit list, and the title the
-  # issue and the pull request share: the feature's first line, cut at 120
-  # bytes on a UTF-8 character boundary.
+  # issue and the pull request share: the plan's `# ` heading (before its first
+  # `## `, outside fenced blocks), or else the feature's first line, cut at 120
+  # bytes on a UTF-8 character boundary. The issue body leaves out a heading
+  # used as the title.
   - id: issue
     kind: command
     inputs: [plan]
@@ -195,7 +200,21 @@ steps:
       esac
       dir="{{ run.dir }}"
       [ -s "$dir/start-commit" ] || git rev-parse HEAD > "$dir/start-commit" || exit 1
-      printf '%s\n' "{{ inputs.feature }}" | LC_ALL=C awk '
+      # The line number and text of the plan's title heading, if it has one.
+      heading=$(LC_ALL=C awk '
+        { sub(/\r$/, ""); t = $0; sub(/^ */, "", t) }
+        fence != "" { if (substr(t, 1, 3) == fence) fence = ""; next }
+        /^ *(```|~~~)/ { fence = substr(t, 1, 3); next }
+        /^ *## / { exit }
+        /^# / {
+          s = $0; sub(/^# +/, "", s); sub(/[ \t#]*$/, "", s)
+          if (s ~ /[^ \t]/) print NR " " s
+          exit
+        }' "$WHIPHAND_ARTIFACT_PLAN") || exit 1
+      at=${heading%% *}
+      title=${heading#* }
+      [ -n "$heading" ] || title="{{ inputs.feature }}"
+      printf '%s\n' "$title" | LC_ALL=C awk '
         BEGIN { for (i = 128; i < 192; i++) cont = cont sprintf("%c", i) }
         {
           sub(/\r$/, ""); s = $0
@@ -208,7 +227,7 @@ steps:
         }' > "$dir/title.txt" || exit 1
       # The pull request takes this title too, after every stage is built.
       if [ -z "$(tr -d ' \t' < "$dir/title.txt")" ]; then
-        echo "the feature's first line is empty: nothing to title the issue and pull request with" >&2
+        echo "neither the plan's # heading nor the feature's first line gives a title for the issue and pull request" >&2
         exit 1
       fi
       if [ -s "$dir/issue-number" ]; then
@@ -227,7 +246,15 @@ steps:
       fi
       body="$dir/issue-body.md"
       {
-        cat "$WHIPHAND_ARTIFACT_PLAN" || exit 1
+        # The title heading and the blank lines after it are left out.
+        if [ -n "$at" ]; then
+          LC_ALL=C awk -v at="$at" '
+            NR == at { drop = 1; next }
+            drop && /^[ \t\r]*$/ { next }
+            { drop = 0; print }' "$WHIPHAND_ARTIFACT_PLAN" || exit 1
+        else
+          cat "$WHIPHAND_ARTIFACT_PLAN" || exit 1
+        fi
         printf '\n## Stages\n\n'
         for f in "$dir"/plans/*.md; do
           [ -f "$f" ] || continue
@@ -555,13 +582,14 @@ steps:
     output: pr-body.log
 
   # Opens the pull request, or, when this branch already has an open one (a
-  # resumed run), puts the new body on it instead of opening a second.
+  # resumed run), puts the title and the new body on it instead of opening a
+  # second.
   - id: pr
     kind: command
     run: |
       dir="{{ run.dir }}"
       if gh pr view --json state -q .state 2>/dev/null | grep -q '^OPEN$'; then
-        gh pr edit --body-file "$dir/pr-body.md" || exit 1
+        gh pr edit --title "$(cat "$dir/title.txt")" --body-file "$dir/pr-body.md" || exit 1
         gh pr view --json url -q .url
       else
         gh pr create --base "{{ inputs.base }}" --title "$(cat "$dir/title.txt")" --body-file "$dir/pr-body.md"

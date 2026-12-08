@@ -1491,10 +1491,12 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
     }
 
-    /// factory's issue script with a stand-in `gh`: the title is the
-    /// feature's first line cut at 120 bytes on a character boundary, the
-    /// body the plan and the stage list, and a second run (a resume) or an
-    /// `issue` input opens nothing.
+    /// factory's issue script with a stand-in `gh`: the title is the plan's
+    /// `# ` heading (not one in a fenced block or after a `## `), or else the
+    /// feature's first line, cut at 120 bytes on a character boundary; the
+    /// body is the plan without that heading plus the stage list; a second
+    /// run (a resume) or an `issue` input opens nothing; and with neither
+    /// source of a title the step fails.
     #[cfg(unix)]
     #[test]
     fn factory_opens_one_issue() {
@@ -1569,6 +1571,62 @@ mod tests {
             std::fs::read_to_string(run.join("issue-number")).unwrap(),
             "42\n"
         );
+
+        // A new run of the step over `plan`: the title, the plan's part of
+        // the issue body, and the `gh` call it made.
+        let open = |plan: &str| {
+            std::fs::write(run.join("plan.md"), plan).unwrap();
+            std::fs::remove_file(run.join("issue-number")).unwrap();
+            std::fs::remove_file(&calls).unwrap();
+            let out = issue("");
+            assert!(out.status.success(), "{out:?}");
+            let title = std::fs::read_to_string(run.join("title.txt")).unwrap();
+            let text = std::fs::read_to_string(&body).unwrap();
+            let (part, stages) = text.split_once("\n## Stages\n\n- [ ] First").unwrap();
+            assert_eq!(stages, "\n- [ ] 02-b\n");
+            let called = std::fs::read_to_string(&calls).unwrap();
+            assert_eq!(
+                called,
+                format!(
+                    "issue|create|--title|{}|--body-file|{}|\n",
+                    title.trim_end_matches('\n'),
+                    body.display()
+                )
+            );
+            (title, part.to_string())
+        };
+        // The feature's first line stays the long one throughout.
+        let planned = ("Planned title\n".to_string(), "Summary.\n".to_string());
+        assert_eq!(open("# Planned title\n\nSummary.\n"), planned);
+        assert_eq!(
+            open("# Planned title ## \r\n\r\n \t\r\nSummary.\n"),
+            planned
+        );
+        assert_eq!(
+            open("```sh\n# a comment\n```\n~~~\n# another\n~~~\n# Real\nSummary.\n"),
+            (
+                "Real\n".into(),
+                "```sh\n# a comment\n```\n~~~\n# another\n~~~\nSummary.\n".into()
+            )
+        );
+        for untitled in [
+            "Summary.\n\n## Scope\n\n# Too late\n",
+            "```\n# fenced only\n```\n",
+            "# #\n\nSummary.\n",
+        ] {
+            assert_eq!(open(untitled), (format!("{title}\n"), untitled.to_string()));
+        }
+        assert_eq!(
+            open(&format!("# Add {}\n", "é".repeat(80))).0,
+            format!("Add {}\n", "é".repeat(58))
+        );
+        // A titled plan needs nothing from the feature.
+        *feature.borrow_mut() = " \nsecond line".into();
+        assert_eq!(open("# Planned title\n\nSummary.\n"), planned);
+
+        std::fs::write(run.join("plan.md"), "Summary.\n").unwrap();
+        std::fs::write(&calls, &called).unwrap();
+        *feature.borrow_mut() = "Feature".into();
         let out = issue("");
         assert!(out.status.success(), "{out:?}");
         assert!(String::from_utf8_lossy(&out.stdout).contains("reusing issue #42"));
@@ -1580,13 +1638,71 @@ mod tests {
         );
         std::fs::remove_file(run.join("issue-number")).unwrap();
         assert!(!issue("7a").status.success());
-        // A blank first line is refused even with an issue given or reused:
-        // the pull request needs the title after every stage is built.
+        // No title from either source is refused, with an issue to create,
+        // given or reused: the pull request needs the title after every stage
+        // is built.
         *feature.borrow_mut() = " \nsecond line".into();
-        assert!(!issue("7").status.success());
+        for given in ["", "7"] {
+            let out = issue(given);
+            assert!(!out.status.success(), "{out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr)
+                    .contains("neither the plan's # heading nor the feature's first line"),
+                "{out:?}"
+            );
+            assert!(!run.join("issue-number").exists());
+        }
         std::fs::write(run.join("issue-number"), "42\n").unwrap();
         assert!(!issue("").status.success());
         assert_eq!(std::fs::read_to_string(&calls).unwrap(), called);
+    }
+
+    /// factory's pr script with a stand-in `gh`: a branch with an open pull
+    /// request gets the title and the new body put on it, and nothing is
+    /// created.
+    #[cfg(unix)]
+    #[test]
+    fn factory_retitles_an_open_pr() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(rig) = ShellRig::new() else {
+            eprintln!("skipped: no POSIX shell");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(run.join("title.txt"), "Planned title\n").unwrap();
+        std::fs::write(run.join("pr-body.md"), "Body.\n").unwrap();
+        let gh = bin.join("gh");
+        std::fs::write(
+            &gh,
+            "#!/bin/sh\nprintf '%s|' \"$@\" >> \"$GH_CALLS\"; echo >> \"$GH_CALLS\"\n\
+             case \"$*\" in *state*) echo OPEN ;; esac\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let calls = dir.path().join("calls");
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let out = rig
+            .sh(&factory_command("pr"), dir.path())
+            .env("PATH", path)
+            .env("GH_CALLS", &calls)
+            .env("WHIPHAND_RUN_DIR", &run)
+            .env("WHIPHAND_INPUT_BASE", "main")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(
+            std::fs::read_to_string(&calls).unwrap(),
+            format!(
+                "pr|view|--json|state|-q|.state|\n\
+                 pr|edit|--title|Planned title|--body-file|{}|\n\
+                 pr|view|--json|url|-q|.url|\n",
+                run.join("pr-body.md").display()
+            )
+        );
     }
 
     /// factory's ci-push refuses a ci-fix change under .github, which could

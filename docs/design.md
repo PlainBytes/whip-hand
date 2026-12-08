@@ -1860,7 +1860,8 @@ push
 GitHub, and needs the `gh` CLI, logged in, and an `origin` remote there (its `description` says
 so; `whiphand doctor` reports `gh` and its login). Planning, the Verify gate and each stage's
 `execute`, `checks` and `review` are `develop`'s; the planner is told that the run may go on
-unattended after the gate, and that `plan.md` becomes the issue and opens the pull request.
+unattended after the gate, and that `plan.md` becomes the issue and opens the pull request. The
+planner opens `plan.md` with a `#` title, which the issue and the pull request take.
 
 ```
 planning                  as develop (approve-verify: default: ask)
@@ -1872,7 +1873,7 @@ build (stages)
   stage-changes, commit-message (develop's + `Refs: #<issue>`), commit
 push           git push -u origin HEAD
 pr-body        command: plan summary, stage titles and goals, commits, Closes #<issue>
-pr             gh pr create, or gh pr edit on the branch's open pull request
+pr             gh pr create, or gh pr edit (title and body) on the branch's open pull request
 ci-loop (loop, until ci, 4 rounds)
   ci-fix       sonnet, medium; read, search, edit, shell; inputs [ci]; { inputs: inline, tests: tail }
   ci-push      commit (subject: the report's first line) and push, when ci-fix changed anything
@@ -1883,9 +1884,11 @@ ci-loop (loop, until ci, 4 rounds)
   so `--yes` takes every stage. A review loop that runs out still reaches that gate (see
   *Stages*), so `guard` stands before it and fails the run when the stage's review did not
   pass; a resume starts the stage's attempt again. The run's state lives in the run folder:
-  `issue-number`, `title.txt` (the feature's first line, cut at 120 bytes on a UTF-8 boundary)
-  and `start-commit` (HEAD after planning, which cannot move it). A resumed run reuses the
-  issue, and `pr` edits the open pull request rather than opening another.
+  `issue-number`, `title.txt` (the plan's first `# ` heading, before its first `##` and outside
+  code fences, or the feature's first line when the plan has none, cut at 120 bytes on a UTF-8
+  boundary) and `start-commit` (HEAD after planning, which cannot move it). The issue body leaves
+  out the plan's `#` title, as the pull request body does. A resumed run reuses the issue, and
+  `pr` sets the open pull request's title and body with `gh pr edit` rather than opening another.
 - **No model writes the pull request.** `pr-body` writes `{{ run.dir }}/pr-body.md`: what
   `plan.md` says before its first `##` heading (its `#` title left out), each stage as a
   checked item with its `## Goal` indented under it (a stage with no `#` title shows its id),
@@ -1916,9 +1919,9 @@ ci-loop (loop, until ci, 4 rounds)
   no background job or `kill`: the poll loop and the deadline are plain `sh`, so Git for
   Windows' `sh` runs them as dash does.
 - **The guard** reads the review's first line as the engine's `parse_verdict` does
-  (`grep -Eiq '^verdict:[[:space:]]*pass([^[:alnum:]_]|$)'`), and `issue` refuses a blank
-  first line of the feature before it reuses or links an issue, since the pull request takes
-  the same title once every stage is built.
+  (`grep -Eiq '^verdict:[[:space:]]*pass([^[:alnum:]_]|$)'`), and `issue` refuses a run, before
+  it reuses or links an issue, only when neither the plan's `#` heading nor the feature's first
+  line gives a title, since the pull request takes the same title once every stage is built.
 
 ### The research workflow
 

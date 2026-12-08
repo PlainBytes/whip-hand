@@ -214,7 +214,7 @@ pub async fn resume_job(
             plan.grant_extra_budget(usd);
         }
         if params.fresh_session {
-            plan.resumed_step_ids.clear();
+            plan.start_fresh_sessions();
         }
         for message in &plan.warnings {
             notify_event(

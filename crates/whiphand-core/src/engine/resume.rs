@@ -95,6 +95,38 @@ fn usd(amount: f64) -> String {
 }
 
 impl ResumePlan {
+    /// `--fresh-session` (`freshSession` on the desktop's `resumeRun`): every step that
+    /// would have been resumed forgets its session id, so the runner mints or captures a
+    /// new one. Keeping the old id is not an option: a runner refuses a new session under
+    /// an id that already exists (claude exits 1 on `--session-id`).
+    ///
+    /// The rows forget `sessionStarted` too: the new session is not open until its spawn
+    /// says so, and a later resume must not `--resume` an id no runner has seen.
+    pub fn start_fresh_sessions(&mut self) {
+        let fresh = std::mem::take(&mut self.resumed_step_ids);
+        for id in &fresh {
+            self.session_ids.remove(id);
+        }
+        if let Some(ids) = self
+            .manifest
+            .get_mut("sessionIds")
+            .and_then(JsValue::as_obj_mut)
+        {
+            for id in &fresh {
+                ids.remove(id);
+            }
+        }
+        if let Some(steps) = self.manifest.get_mut("steps").and_then(JsValue::as_arr_mut) {
+            for row in steps.iter_mut().filter_map(JsValue::as_obj_mut) {
+                if row.str_prop("status") != Some("done")
+                    && row.str_prop("id").is_some_and(|id| fresh.contains(id))
+                {
+                    row.remove("sessionStarted");
+                }
+            }
+        }
+    }
+
     /// `--extra-budget <usd>` (`extraBudget` on the desktop's `resumeRun`): raises every
     /// budget that is exhausted at the stop by `usd`, whatever the stop was labelled:
     ///
@@ -923,4 +955,89 @@ pub async fn plan_resume(
         worktree,
         ran_in_place,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jsval;
+
+    fn plan() -> ResumePlan {
+        let manifest = jsval::parse(
+            r#"{"sessionIds":{"a":"sid-a","b":"sid-b"},"steps":[
+                {"id":"a","status":"done","sessionStarted":true},
+                {"id":"a","status":"failed","sessionStarted":true},
+                {"id":"b","status":"failed","sessionStarted":true}]}"#,
+        )
+        .unwrap()
+        .as_obj()
+        .unwrap()
+        .clone();
+        ResumePlan {
+            run_id: "r".into(),
+            run_dir: "d".into(),
+            manifest,
+            workflow: parse_workflow(
+                "name: w\nsteps:\n  - { id: a, kind: command, run: 'true' }\n",
+            )
+            .unwrap(),
+            inputs: Record::new(),
+            session_ids: [("a", "sid-a"), ("b", "sid-b")]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            artifacts: Record::new(),
+            attempts: Record::new(),
+            done: HashMap::new(),
+            resumed_step_ids: HashSet::from(["a".to_string()]),
+            attachments: Vec::new(),
+            restart_at: None,
+            loop_budgets: HashMap::new(),
+            closed_loops: HashMap::new(),
+            stages_completed: HashMap::new(),
+            stage_budgets: HashMap::new(),
+            stages_interrupted: HashMap::new(),
+            stages_started: Vec::new(),
+            warnings: Vec::new(),
+            worktree: None,
+            ran_in_place: false,
+        }
+    }
+
+    fn started(plan: &ResumePlan) -> Vec<bool> {
+        plan.manifest
+            .prop("steps")
+            .as_arr()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_obj().unwrap().contains_key("sessionStarted"))
+            .collect()
+    }
+
+    #[test]
+    fn fresh_sessions_leave_nothing_to_resume() {
+        let mut p = plan();
+        p.start_fresh_sessions();
+        assert!(p.resumed_step_ids.is_empty());
+    }
+
+    #[test]
+    fn fresh_sessions_drop_the_resumed_steps_ids() {
+        let mut p = plan();
+        p.start_fresh_sessions();
+        assert!(!p.session_ids.contains_key("a"));
+        let ids = p.manifest.prop("sessionIds").as_obj().unwrap();
+        assert!(!ids.contains_key("a"));
+        // The finished execution keeps its record; the one to be re-run does not.
+        assert_eq!(started(&p), [true, false, true]);
+    }
+
+    #[test]
+    fn fresh_sessions_keep_every_other_steps_id() {
+        let mut p = plan();
+        p.start_fresh_sessions();
+        assert_eq!(p.session_ids.get("b").map(String::as_str), Some("sid-b"));
+        let ids = p.manifest.prop("sessionIds").as_obj().unwrap();
+        assert_eq!(ids.str_prop("b"), Some("sid-b"));
+    }
 }

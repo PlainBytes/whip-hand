@@ -853,7 +853,7 @@ pub async fn run(a: RunArgs) -> CmdResult {
             err_line(&format!("  ⚠ {w}"));
         }
         if a.fresh_session {
-            p.resumed_step_ids.clear();
+            p.start_fresh_sessions();
         }
         plan = Some(p);
     }

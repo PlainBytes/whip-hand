@@ -318,6 +318,8 @@ struct Run<'a, F: Frontend> {
     /// workflow's `budget.usd` (or `--max-cost`, which replaces it), a resume's recorded
     /// one (raised by `--extra-budget`). `None`: no run budget, nothing checked.
     run_budget: Option<f64>,
+    /// Session ids this resume minted, as `(step id, session id)`.
+    minted_sessions: Vec<(String, String)>,
     /// A spawn whose cost counts $0 toward the run budget has been reported.
     unknown_cost_noted: Cell<bool>,
     st: RefCell<State>,
@@ -626,14 +628,19 @@ pub async fn run_workflow<F: Frontend>(
     if !attachment_paths.is_empty() {
         ctx.attachments = Some(attachment_paths);
     }
+    // Ids a resume mints are not in the manifest it reopens; `run_steps` records them.
+    let mut minted: Vec<(String, String)> = Vec::new();
     for f in flatten_steps(&effective.steps) {
         let Step::Agent(a) = f.step else { continue };
         if a.mode != StepMode::Interactive || ctx.session_ids.contains_key(&a.id) {
             continue;
         }
         if Adapter::get(&a.runner).is_some_and(|ad| ad.capabilities().session_id_injection) {
-            ctx.session_ids
-                .insert(a.id.clone(), crate::random::uuid_v4());
+            let sid = crate::random::uuid_v4();
+            if opts.resume.is_some() {
+                minted.push((a.id.clone(), sid.clone()));
+            }
+            ctx.session_ids.insert(a.id.clone(), sid);
         }
     }
 
@@ -740,6 +747,7 @@ pub async fn run_workflow<F: Frontend>(
         run_ended: Cell::new(false),
         run_env: RefCell::new(None),
         run_budget,
+        minted_sessions: minted,
         unknown_cost_noted: Cell::new(false),
         st: RefCell::new(State {
             ctx,
@@ -1053,6 +1061,9 @@ impl<F: Frontend> Run<'_, F> {
             }
         }
         self.emit(start);
+        for (step_id, sid) in &self.minted_sessions {
+            self.emit(obj! { "type" => "step:session", "stepId" => step_id.as_str(), "sessionId" => sid.as_str() });
+        }
         for sentence in dropped_ref_sentence(&dropped_refs(self.workflow)) {
             self.emit(obj! { "type" => "guard:warning", "message" => sentence });
         }

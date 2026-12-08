@@ -20,6 +20,10 @@ import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
  *   Re-run something that finished -> Replay20Regular (not ArrowClockwise —
  *                                     that already means "refresh" here)
  *   End an interactive session  -> PlugDisconnected20Regular
+ *   Start a run                 -> Play20Regular
+ *   Discard a draft             -> Delete20Regular, on a secondary Button
+ *                                  rather than a DangerButton: it asks before
+ *                                  throwing away anything typed
  *
  * Delete (and other destructive actions) is always a DangerButton: filled
  * for page-header and confirm-dialog actions, subtle for list rows and

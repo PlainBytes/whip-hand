@@ -1326,9 +1326,24 @@ describe('NewRunForm as a draft tab', () => {
     await respond(transport, 'listWorkflows', [SCRIPTED_WORKFLOW]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('page-header')).toHaveTextContent('New run');
-    expect(screen.getByRole('button', { name: 'Start' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    const header = within(screen.getByTestId('page-header'));
+    expect(header.getByRole('button', { name: 'Start' })).toBeInTheDocument();
+    expect(header.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    const body = within(screen.getByTestId('page-body'));
+    expect(body.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+    expect(body.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('shows Starting… on a disabled Start while the start is pending', async () => {
+    const { transport } = renderNewRunForm();
+    await respond(transport, 'listWorkflows', [SCRIPTED_WORKFLOW]);
+    await respond(transport, 'listRuns', []);
+    await selectWorkflow(transport, 'ship-feature');
+    fireEvent.change(await screen.findByLabelText('Ticket ID', { exact: false }), { target: { value: 'TICK-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await startRunRequest(transport);
+    expect(screen.getByRole('button', { name: 'Starting…' })).toBeDisabled();
   });
 
   it('starts on Ctrl+Enter', async () => {

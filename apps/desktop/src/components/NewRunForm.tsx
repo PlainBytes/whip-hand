@@ -18,7 +18,7 @@ import {
   Text,
   Tooltip,
 } from '@fluentui/react-components';
-import { Attach20Regular, Document20Regular } from '@fluentui/react-icons';
+import { Attach20Regular, Delete20Regular, Document20Regular, Play20Regular } from '@fluentui/react-icons';
 import { AutoGrowTextarea } from './AutoGrowTextarea.tsx';
 import { Page } from './Page.tsx';
 import { DismissibleWarning } from './DismissibleWarning.tsx';
@@ -46,6 +46,7 @@ import { errorMessage } from '../lib/error-message.ts';
 import { authorInputPlaceholder } from '../lib/author-workflow.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { PbMessageBar } from './PbMessageBar.tsx';
+import { PbSpinner } from './PbSpinner.tsx';
 import { pruneOverrides, RestrictionOverridesEditor } from './RestrictionOverridesEditor.tsx';
 import { catalogNames } from '../workflow-editor/RestrictionPicker.tsx';
 import { useHarnessCatalog } from '../workflow-editor/use-harness-catalog.ts';
@@ -612,7 +613,33 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
         }
       }}
     >
-      <Page header={<Text weight="semibold" size={500}>New run</Text>}>
+      <Page
+        header={
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <Text weight="semibold" size={500}>New run</Text>
+            <div style={{ display: 'flex', gap: 8, ...(narrow ? { flexBasis: '100%' } : null) }}>
+              <Button
+                appearance="primary"
+                icon={starting ? <PbSpinner /> : <Play20Regular />}
+                style={narrow ? { flex: 1, minHeight: 40 } : undefined}
+                disabled={!canStart}
+                onClick={() => void handleStart()}
+              >
+                {starting ? 'Starting…' : 'Start'}
+              </Button>
+              <Button
+                appearance="secondary"
+                icon={<Delete20Regular />}
+                style={narrow ? { flex: 1, minHeight: 40 } : undefined}
+                disabled={starting}
+                onClick={() => discard.request(draftId)}
+              >
+                Discard
+              </Button>
+            </div>
+          </div>
+        }
+      >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {loadError && (
           <PbMessageBar intent="error" style={fit}>{loadError}</PbMessageBar>
@@ -874,14 +901,6 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
             )}
           </>
         )}
-        <div style={{ display: 'flex', gap: 8 }}>
-          <Button appearance="primary" style={narrow ? { flex: 1, minHeight: 40 } : undefined} disabled={!canStart} onClick={() => void handleStart()}>
-            {starting ? 'Starting…' : 'Start'}
-          </Button>
-          <Button appearance="secondary" style={narrow ? { flex: 1, minHeight: 40 } : undefined} disabled={starting} onClick={() => discard.request(draftId)}>
-            Discard
-          </Button>
-        </div>
       </div>
       </Page>
       {discard.dialog}

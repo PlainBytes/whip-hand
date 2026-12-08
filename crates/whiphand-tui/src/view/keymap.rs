@@ -272,9 +272,10 @@ pub const BINDINGS: &[Binding] = &[
         "switch pane",
     ),
     b(C::Detail, &[Char('1')], "1", A::Tab(0), "log"),
-    b(C::Detail, &[Char('2')], "2", A::Tab(1), "events"),
-    b(C::Detail, &[Char('3')], "3", A::Tab(2), "artifacts"),
-    b(C::Detail, &[Char('4')], "4", A::Tab(3), "diff"),
+    b(C::Detail, &[Char('2')], "2", A::Tab(1), "costs"),
+    b(C::Detail, &[Char('3')], "3", A::Tab(2), "events"),
+    b(C::Detail, &[Char('4')], "4", A::Tab(3), "artifacts"),
+    b(C::Detail, &[Char('5')], "5", A::Tab(4), "diff"),
     b(
         C::Detail,
         &[Char('h'), Code(KeyCode::Left)],
@@ -504,7 +505,7 @@ pub fn hints(screen: &Route, width: usize) -> String {
         .filter(|b| !matches!(b.action, A::Tab(1..)))
         .map(|b| {
             let label = if b.action == A::Tab(0) {
-                "1-4"
+                "1-5"
             } else {
                 b.label
             };

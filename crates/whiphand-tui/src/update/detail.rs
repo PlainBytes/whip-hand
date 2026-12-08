@@ -13,6 +13,7 @@ use crate::cmd::{Cmd, External, LogPage, Then};
 use crate::model::detail::{ArtifactView, DiffState, Pane, RunDetail, Tab, TreeLine};
 use crate::model::log::LogEntry;
 use crate::model::{ArtifactOwner, EditTarget, Model, Route};
+use crate::view::cost_lines;
 use crate::view::keymap::Action;
 
 /// `run.log` lines per read, as the desktop pages it.
@@ -557,6 +558,10 @@ fn movement(d: &mut RunDetail, delta: i64) -> Vec<Cmd> {
                 d.loading_earlier = true;
                 return vec![read_log(d, LogPage::Earlier)];
             }
+        }
+        Tab::Costs => {
+            let last = cost_lines(&d.steps).len().saturating_sub(1);
+            d.costs_scroll = clamp_add(usize::from(d.costs_scroll), delta, last) as u16;
         }
         Tab::Artifacts => match &mut d.artifact_view {
             Some(view) => {

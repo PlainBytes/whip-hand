@@ -1,8 +1,8 @@
 //! A claude spawn's closing `result`, end to end through the runner's line
 //! sink: its spend lands on the step, an error becomes the failure reason,
-//! and a harvest's reply is logged; an interactive session's own usage is
-//! read from its transcript and added to its harvest's. `claude` is a shell
-//! stub.
+//! and a harvest's reply is logged; an interactive session's own token counts
+//! are read from its transcript and added to its harvest's, whose
+//! `modelUsage` and cost stand alone. `claude` is a shell stub.
 // The stubs are `sh` scripts.
 #![cfg(unix)]
 
@@ -296,18 +296,22 @@ fn degradations<'a>(events: &'a [JsObject], capability: &str) -> Vec<&'a str> {
 
 #[test]
 fn an_interactive_sessions_transcript_adds_its_tokens_to_the_harvests() {
+    // The harvest's `modelUsage` is for the transcript's own model, and counts
+    // the whole resumed session, as claude's does.
+    let usage = r#""num_turns":2,"total_cost_usd":0.02,"usage":{"input_tokens":3,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":5},"modelUsage":{"claude-opus-4-5":{"inputTokens":10,"outputTokens":205,"cacheReadInputTokens":2100,"cacheCreationInputTokens":1010,"costUSD":0.02}}"#;
     let script = format!(
-        r#"{WRITE_ARTIFACT} printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"done",{USAGE}}}'"#
+        r#"{WRITE_ARTIFACT} printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"result":"done",{usage}}}'"#
     );
     let transcript = include_str!("fixtures/session-usage/claude.jsonl");
     let (result, events) = run_with(INTERACTIVE, script, Some(transcript));
     let (manifest, events) = split(&events);
     assert!(result.ok, "{:?}", run_error(events));
     assert!(degradations(events, "usage").is_empty());
-    // The session's own (each message once, no cost), then the harvest's on top.
+    // Tokens: the session's (each message once) plus the harvest's own turns.
+    // `modelUsage` and cost: the harvest's alone.
     assert_eq!(
         progress_of(manifest),
-        r#"{"inputTokens":10,"cacheReadTokens":2100,"cacheWriteTokens":1010,"outputTokens":205,"modelUsage":{"claude-opus-4-5":{"inputTokens":7,"cacheReadTokens":2000,"cacheWriteTokens":1000,"outputTokens":200},"claude-haiku-4-5":{"outputTokens":5,"costUsd":0.02}},"turns":2,"costUsd":0.02}"#
+        r#"{"inputTokens":10,"cacheReadTokens":2100,"cacheWriteTokens":1010,"outputTokens":205,"turns":2,"costUsd":0.02,"modelUsage":{"claude-opus-4-5":{"inputTokens":10,"cacheReadTokens":2100,"cacheWriteTokens":1010,"outputTokens":205,"costUsd":0.02}}}"#
     );
     let session = events
         .iter()

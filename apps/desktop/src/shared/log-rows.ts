@@ -8,11 +8,11 @@
  * web bundle.
  *
  * Also the shared spellings of a step's progress — nestedPrefix,
- * progressActionText, mergeUsage, usageParts — that the store and the step
- * pills render.
+ * progressActionText, mergeUsage, usageParts — that the store and run.log
+ * rows render.
  */
 import type { LoopRef, StepProgress, UsageReport, WhiphandEvent } from './types.ts';
-import { formatBytes, formatTokens, formatUsd, stageLabel } from './format.ts';
+import { formatBytes, formatTokens, stageLabel } from './format.ts';
 import { degradationLine } from './degradations.ts';
 
 /** One line's budget, after which it is truncated with a marker — one giant blob must not own the file. */
@@ -212,35 +212,6 @@ export function usageParts(usage: UsageCounters, formatCost: (usd: number) => st
   if (tokens !== undefined) parts.push(`${formatTokens(tokens)} tokens`);
   if (usage.premiumRequests !== undefined) parts.push(`${usage.premiumRequests} premium requests`);
   return parts;
-}
-
-/** The labels of TOKEN_KEYS in a breakdown, in the same order. */
-const TOKEN_LABELS: Record<(typeof TOKEN_KEYS)[number], string> = {
-  inputTokens: 'input', cacheReadTokens: 'cache read', cacheWriteTokens: 'cache write', outputTokens: 'output',
-};
-
-/**
- * What an `N tokens` figure is made of, one line each: the four counts (those
- * reported), then each model's cost and tokens. Empty when the usage counts
- * no tokens and names no model, so a surface shows no breakdown at all rather
- * than an empty one. Mirrors core's `usage_breakdown`.
- */
-export function usageBreakdown(usage: UsageCounters): string[] {
-  const lines: string[] = [];
-  const counts = TOKEN_KEYS.flatMap(key => {
-    const n = usage[key];
-    return n === undefined ? [] : [`${TOKEN_LABELS[key]} ${formatTokens(n)}`];
-  });
-  if (counts.length > 0) lines.push(counts.join(' · '));
-  for (const [model, one] of Object.entries(usage.modelUsage ?? {})) {
-    const tokens = totalTokens(one);
-    const parts = [
-      ...(one.costUsd === undefined ? [] : [formatUsd(one.costUsd)]),
-      ...(tokens === undefined ? [] : [`${formatTokens(tokens)} tokens`]),
-    ];
-    if (parts.length > 0) lines.push([model, ...parts].join(' · '));
-  }
-  return lines;
 }
 
 /**

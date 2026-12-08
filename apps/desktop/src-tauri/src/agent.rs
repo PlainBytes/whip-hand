@@ -2,7 +2,7 @@
 //!
 //! The host starts with the app, so remote access is up before any window
 //! attaches, and outlives a webview reload. The webview attaches with two
-//! channels, one for protocol lines and one that fires when the agent goes
+//! channels, one for batches of protocol lines and one that fires when the agent goes
 //! away, which `AgentClient` treats as a crashed sidecar: it reattaches with
 //! backoff, and a reattach restarts a host whose engine thread has died.
 
@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use tauri::ipc::Channel;
 use tauri::Manager;
+use whiphand_agent::batch::{batched_sink, WEBVIEW_BATCH_MAX_LINES, WEBVIEW_BATCH_WINDOW};
 use whiphand_agent::{Client, ClientKind, Host, HostConfig};
 
 #[derive(Default)]
@@ -25,8 +26,9 @@ struct Inner {
     client: Option<(Client, Arc<AtomicBool>)>,
 }
 
-/// Fires `on_exit` when the sink holding it is dropped, unless the webview
-/// detached on purpose. The host drops every sink when its thread exits.
+/// Fires `on_exit` when the flush closure holding it is dropped, unless the
+/// webview detached on purpose. The host drops every sink when its thread
+/// exits, and the batching sink then sends its last lines before this drops.
 struct ExitGuard {
     armed: Arc<AtomicBool>,
     on_exit: Channel<()>,
@@ -89,7 +91,7 @@ fn detach(inner: &mut Inner) {
 #[tauri::command]
 pub fn agent_attach(
     state: tauri::State<'_, AgentState>,
-    on_line: Channel<String>,
+    on_line: Channel<Vec<String>>,
     on_exit: Channel<()>,
 ) -> Result<(), String> {
     let mut inner = state.0.lock().unwrap();
@@ -107,10 +109,14 @@ pub fn agent_attach(
     };
     let client = inner.host.as_ref().unwrap().connect(
         ClientKind::Desktop,
-        Box::new(move |line| {
-            let _ = &guard;
-            let _ = on_line.send(line);
-        }),
+        batched_sink(
+            WEBVIEW_BATCH_WINDOW,
+            WEBVIEW_BATCH_MAX_LINES,
+            move |lines| {
+                let _ = &guard;
+                let _ = on_line.send(lines);
+            },
+        ),
     );
     inner.client = Some((client, armed));
     Ok(())

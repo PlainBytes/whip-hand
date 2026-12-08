@@ -2,7 +2,8 @@
  * The real Transport: the agent runs inside the Tauri process (see
  * src-tauri/src/agent.rs), and this talks to it with three commands.
  *
- * - start() attaches with two Channels: protocol lines, and one message when
+ * - start() attaches with two Channels: protocol lines, which arrive batched
+ *   (one message holds an array of them), and one message when
  *   the agent goes away. A reattach restarts an agent whose thread has died,
  *   so AgentClient's respawn-with-backoff works unchanged.
  * - send() batches: while one agent_send is in flight, later lines queue
@@ -29,9 +30,10 @@ export class InProcessTransport implements Transport {
 
   async start(): Promise<void> {
     const generation = ++this.generation;
-    const onLine = new Channel<string>();
-    onLine.onmessage = line => {
-      if (generation === this.generation) this.lineCb?.(line);
+    const onLine = new Channel<string[]>();
+    onLine.onmessage = lines => {
+      if (generation !== this.generation) return;
+      for (const line of lines) this.lineCb?.(line);
     };
     const onExit = new Channel<null>();
     onExit.onmessage = () => {

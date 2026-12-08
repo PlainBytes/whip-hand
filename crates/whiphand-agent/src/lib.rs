@@ -9,6 +9,7 @@
 //! notifications go to every client.
 
 pub mod app_state;
+pub mod batch;
 pub mod bel;
 pub mod frontend;
 pub mod handlers;

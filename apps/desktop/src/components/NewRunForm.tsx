@@ -1,9 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactElement } from 'react';
 import {
-  Accordion,
-  AccordionHeader,
-  AccordionItem,
-  AccordionPanel,
   Button,
   Dropdown,
   Field,
@@ -14,6 +10,8 @@ import {
   Link,
   Option,
   Switch,
+  Tab,
+  TabList,
   TagGroup,
   Text,
   Tooltip,
@@ -47,7 +45,8 @@ import { authorInputPlaceholder } from '../lib/author-workflow.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { PbMessageBar } from './PbMessageBar.tsx';
 import { PbSpinner } from './PbSpinner.tsx';
-import { pruneOverrides, RestrictionOverridesEditor } from './RestrictionOverridesEditor.tsx';
+import { StatusMark } from './StatusMark.tsx';
+import { countRestrictionOverrides, pruneOverrides, RestrictionOverridesEditor } from './RestrictionOverridesEditor.tsx';
 import { catalogNames } from '../workflow-editor/RestrictionPicker.tsx';
 import { useHarnessCatalog } from '../workflow-editor/use-harness-catalog.ts';
 
@@ -268,6 +267,7 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const [chosenTab, setChosenTab] = useState<'general' | 'advanced'>('general');
   // The workspace's runs as last listed: the source of a continue-in draft
   // is looked up here for its branch, path and whether it is still running,
   // and a running one outside a worktree is a reason to warn.
@@ -414,6 +414,15 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
   const agentRunners = [...new Set(flattenSteps(selectedWorkflow?.steps ?? [])
     .flatMap(({ step }) => (step.kind === 'agent' ? [step.runner] : [])))];
   const restrictions = selectedWorkflow ? pruneOverrides(draft?.restrictions, selectedWorkflow) : undefined;
+
+  // Advanced settings are out of sight, so its tab says how many are set, or
+  // that one is invalid: a bad max cost blocks Start.
+  const activeTab = selectedWorkflow ? chosenTab : 'general';
+  const maxIterationsInvalid = maxIterationsRaw !== '' && maxIterations === undefined;
+  const advancedInError = maxCostInvalid || (hasLoop && maxIterationsInvalid);
+  const advancedCount = (hasLoop && maxIterations !== undefined ? 1 : 0)
+    + (maxCost !== undefined ? 1 : 0)
+    + countRestrictionOverrides(restrictions);
 
   // The field only exists where a picker does — a browser has none, and a
   // path from its machine would mean nothing to the agent — and, like every
@@ -661,182 +670,224 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
           </DismissibleWarning>
         )}
 
-        {workDirShown && (
-          <Field
-            label="Work directory"
-            style={fit}
-            hint="The repository steps run in. Runs and workflows stay in the workspace."
-          >
-            <Dropdown
-              data-testid="work-dir-dropdown"
-              value={subdir ?? 'Workspace root (no git)'}
-              selectedOptions={[subdir ?? ROOT_OPTION]}
-              onOptionSelect={(_e, data) => {
-                const chosen = data.optionValue === undefined || data.optionValue === ROOT_OPTION ? undefined : data.optionValue;
-                updateDraft(draftId, { subdir: chosen });
-              }}
-            >
-              <Option value={ROOT_OPTION} text="Workspace root (no git)">Workspace root (no git)</Option>
-              {repos.map(repo => (
-                <Option key={repo} value={repo} text={repo}>{repo}</Option>
-              ))}
-            </Dropdown>
-          </Field>
+        {startError && (
+          <PbMessageBar intent="error" style={fit}>{startError}</PbMessageBar>
         )}
 
-        <Field label="Workflow" style={fit}>
-          <Dropdown
-            placeholder="Choose a workflow…"
-            value={selectedEntry ? `${selectedEntry.name}${selectedEntry.source === 'global' ? ' (Global)' : ''}` : ''}
-            selectedOptions={selectedKey ? [selectedKey] : []}
-            onOptionSelect={(_e, data) => {
-              const entry = data.optionValue
-                ? workflows.find(w => entryKey(w) === data.optionValue)
-                : undefined;
-              if (entry) selectWorkflow(entry);
-            }}
-          >
-            {workflows.map(entry =>
-              entry.error ? (
-                <Tooltip key={entryKey(entry)} content={entry.error} relationship="description">
-                  <Option value={entryKey(entry)} disabled text={entry.name}>
-                    {entry.name} (parse error)
-                  </Option>
-                </Tooltip>
-              ) : (
-                <Option key={entryKey(entry)} value={entryKey(entry)} text={entry.name}>
-                  {entry.name}{entry.source === 'global' ? ' (Global)' : ''}
-                </Option>
-              ),
-            )}
-          </Dropdown>
-        </Field>
-
-        {selectedWorkflow && (
-          <>
-            {selectedWorkflow.description && <Text style={fit}>{selectedWorkflow.description}</Text>}
-
-            {(() => {
-              const disabled = disabledSummary(selectedWorkflow);
-              if (!disabled) return null;
-              return (
-                <DismissibleWarning
-                  dismissKey={`disabled-steps:${selectedKey}:${disabled.names.join(',')}`}
-                  style={fit}
-                  data-testid="disabled-steps-warning"
-                >
-                  <Text>Disabled: {disabled.names.join(', ')}.</Text>
-                  {disabled.consequences.map(sentence => (
-                    <Text key={sentence} block>{sentence}</Text>
-                  ))}
-                </DismissibleWarning>
-              );
-            })()}
-
-            {/* The CLI's `--name`. Optional: an unnamed run reads as its
-                id, exactly as every run did before names existed. */}
-            <Field
-              style={fit}
-              label="Name (optional)"
-              hint="Shown instead of the run id. Steps see it as {{ run.name }} / $WHIPHAND_RUN_SLUG."
-            >
-              <Input
-                data-testid="run-name-input"
-                value={name}
-                onChange={(_e, data) => updateDraft(draftId, { name: data.value })}
+        <TabList
+          data-testid="new-run-tabs"
+          selectedValue={activeTab}
+          onTabSelect={(_e, data) => setChosenTab(data.value as 'general' | 'advanced')}
+        >
+          <Tab value="general">General</Tab>
+          {/* `content={null}` drops Fluent's hidden copy of the children, kept
+              to reserve the selected tab's width: it would double the indicator. */}
+          <Tab value="advanced" disabled={!selectedWorkflow} content={null as never}>
+            Advanced
+            {advancedInError ? (
+              <StatusMark
+                tone="fail"
+                aria-label="Has errors"
+                data-testid="advanced-tab-error"
+                style={{ marginInlineStart: 6 }}
               />
+            ) : advancedCount > 0 ? (
+              <span
+                className="pb-tab__count"
+                data-testid="advanced-tab-count"
+                aria-label={`${advancedCount} set`}
+                style={{ marginInlineStart: 6 }}
+              >
+                {advancedCount}
+              </span>
+            ) : null}
+          </Tab>
+        </TabList>
+
+        {activeTab === 'general' && (
+          <div role="tabpanel" aria-label="General" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {workDirShown && (
+              <Field
+                label="Work directory"
+                style={fit}
+                hint="The repository steps run in. Runs and workflows stay in the workspace."
+              >
+                <Dropdown
+                  data-testid="work-dir-dropdown"
+                  value={subdir ?? 'Workspace root (no git)'}
+                  selectedOptions={[subdir ?? ROOT_OPTION]}
+                  onOptionSelect={(_e, data) => {
+                    const chosen = data.optionValue === undefined || data.optionValue === ROOT_OPTION ? undefined : data.optionValue;
+                    updateDraft(draftId, { subdir: chosen });
+                  }}
+                >
+                  <Option value={ROOT_OPTION} text="Workspace root (no git)">Workspace root (no git)</Option>
+                  {repos.map(repo => (
+                    <Option key={repo} value={repo} text={repo}>{repo}</Option>
+                  ))}
+                </Dropdown>
+              </Field>
+            )}
+
+            <Field label="Workflow" style={fit}>
+              <Dropdown
+                placeholder="Choose a workflow…"
+                value={selectedEntry ? `${selectedEntry.name}${selectedEntry.source === 'global' ? ' (Global)' : ''}` : ''}
+                selectedOptions={selectedKey ? [selectedKey] : []}
+                onOptionSelect={(_e, data) => {
+                  const entry = data.optionValue
+                    ? workflows.find(w => entryKey(w) === data.optionValue)
+                    : undefined;
+                  if (entry) selectWorkflow(entry);
+                }}
+              >
+                {workflows.map(entry =>
+                  entry.error ? (
+                    <Tooltip key={entryKey(entry)} content={entry.error} relationship="description">
+                      <Option value={entryKey(entry)} disabled text={entry.name}>
+                        {entry.name} (parse error)
+                      </Option>
+                    </Tooltip>
+                  ) : (
+                    <Option key={entryKey(entry)} value={entryKey(entry)} text={entry.name}>
+                      {entry.name}{entry.source === 'global' ? ' (Global)' : ''}
+                    </Option>
+                  ),
+                )}
+              </Dropdown>
             </Field>
 
-            {inputEntries.map(([key, input]) => (
-              <Field
-                key={key}
-                label={input.prompt ?? key}
-                required={input.required}
-              >
-                {input.multiline === false ? (
+            {selectedWorkflow && (
+              <>
+                {selectedWorkflow.description && <Text style={fit}>{selectedWorkflow.description}</Text>}
+
+                {(() => {
+                  const disabled = disabledSummary(selectedWorkflow);
+                  if (!disabled) return null;
+                  return (
+                    <DismissibleWarning
+                      dismissKey={`disabled-steps:${selectedKey}:${disabled.names.join(',')}`}
+                      style={fit}
+                      data-testid="disabled-steps-warning"
+                    >
+                      <Text>Disabled: {disabled.names.join(', ')}.</Text>
+                      {disabled.consequences.map(sentence => (
+                        <Text key={sentence} block>{sentence}</Text>
+                      ))}
+                    </DismissibleWarning>
+                  );
+                })()}
+
+                {/* The CLI's `--name`. Optional: an unnamed run reads as its
+                    id, exactly as every run did before names existed. */}
+                <Field
+                  style={fit}
+                  label="Name (optional)"
+                  hint="Shown instead of the run id. Steps see it as {{ run.name }} / $WHIPHAND_RUN_SLUG."
+                >
                   <Input
-                    style={fit}
-                    placeholder={authorInputPlaceholder(selectedEntry?.name, key, attachments.length)}
-                    value={values[key] ?? ''}
-                    onChange={(_e, data) => updateDraft(draftId, current => ({ values: { ...current.values, [key]: data.value } }))}
+                    data-testid="run-name-input"
+                    value={name}
+                    onChange={(_e, data) => updateDraft(draftId, { name: data.value })}
                   />
-                ) : (
-                  <AutoGrowTextarea
-                    placeholder={authorInputPlaceholder(selectedEntry?.name, key, attachments.length)}
-                    value={values[key] ?? ''}
-                    onChange={(_e, data) => updateDraft(draftId, current => ({ values: { ...current.values, [key]: data.value } }))}
+                </Field>
+
+                {inputEntries.map(([key, input]) => (
+                  <Field
+                    key={key}
+                    label={input.prompt ?? key}
+                    required={input.required}
+                  >
+                    {input.multiline === false ? (
+                      <Input
+                        style={fit}
+                        placeholder={authorInputPlaceholder(selectedEntry?.name, key, attachments.length)}
+                        value={values[key] ?? ''}
+                        onChange={(_e, data) => updateDraft(draftId, current => ({ values: { ...current.values, [key]: data.value } }))}
+                      />
+                    ) : (
+                      <AutoGrowTextarea
+                        placeholder={authorInputPlaceholder(selectedEntry?.name, key, attachments.length)}
+                        value={values[key] ?? ''}
+                        onChange={(_e, data) => updateDraft(draftId, current => ({ values: { ...current.values, [key]: data.value } }))}
+                      />
+                    )}
+                  </Field>
+                ))}
+
+                {attachFieldShown && (
+                  <AttachmentsField
+                    items={attachments}
+                    names={attachmentLabels}
+                    accepting={readsAttachments}
+                    dropActive={dropActive}
+                    error={attachError}
+                    onAdd={() => void handleAddFiles()}
+                    onRemove={removeAttachment}
                   />
                 )}
-              </Field>
-            ))}
 
-            {attachFieldShown && (
-              <AttachmentsField
-                items={attachments}
-                names={attachmentLabels}
-                accepting={readsAttachments}
-                dropActive={dropActive}
-                error={attachError}
-                onAdd={() => void handleAddFiles()}
-                onRemove={removeAttachment}
-              />
-            )}
-
-            <Switch
-              style={fit}
-              label="Dry run (no side effects)"
-              checked={dryRun}
-              onChange={(_e, data) => updateDraft(draftId, { dryRun: data.checked })}
-            />
-
-            <Field
-              style={fit}
-              hint="Manual and approval steps take their default instead of waiting for you, like whiphand run --yes. Gates inside stages need an explicit default. Gates set to default: ask still wait for you."
-            >
-              <Switch
-                data-testid="auto-approve-switch"
-                label="Approve gates automatically"
-                checked={autoApprove}
-                onChange={(_e, data) => updateDraft(draftId, { autoApprove: data.checked })}
-              />
-            </Field>
-
-            {continueIn === undefined ? (
-              <Field
-                style={fit}
-                hint={worktreeUnavailable
-                  ? 'The workspace root is not a git repository. Choose a work directory to use a worktree.'
-                  : <>Changes land on a new branch in a separate worktree. Other runs keep the workspace.</>}
-              >
                 <Switch
-                  data-testid="worktree-switch"
-                  label="Run in a separate worktree"
-                  checked={worktree}
-                  disabled={worktreeUnavailable}
-                  onChange={(_e, data) => updateDraft(draftId, { worktreeChoice: data.checked })}
+                  style={fit}
+                  label="Dry run (no side effects)"
+                  checked={dryRun}
+                  onChange={(_e, data) => updateDraft(draftId, { dryRun: data.checked })}
                 />
-              </Field>
-            ) : (
-              <Field
-                style={fit}
-                data-testid="continue-in-field"
-                hint={sourceRun?.worktree ? <code>{sourceRun.worktree.path}</code> : undefined}
-              >
-                <Text>
-                  Runs in the worktree of run {sourceRun?.name ?? continueIn}
-                  {sourceRun?.worktree ? <> on branch <code>{sourceRun.worktree.branch}</code></> : null}
-                  {sourceRun?.subdir ? <> of <code>{sourceRun.subdir}</code></> : null}
-                </Text>
-                <Link
-                  data-testid="use-new-worktree-link"
-                  as="button"
-                  onClick={() => updateDraft(draftId, { continueIn: undefined })}
-                >
-                  Use a new worktree instead
-                </Link>
-              </Field>
-            )}
 
+                <Field
+                  style={fit}
+                  hint="Manual and approval steps take their default instead of waiting for you, like whiphand run --yes. Gates inside stages need an explicit default. Gates set to default: ask still wait for you."
+                >
+                  <Switch
+                    data-testid="auto-approve-switch"
+                    label="Approve gates automatically"
+                    checked={autoApprove}
+                    onChange={(_e, data) => updateDraft(draftId, { autoApprove: data.checked })}
+                  />
+                </Field>
+
+                {continueIn === undefined ? (
+                  <Field
+                    style={fit}
+                    hint={worktreeUnavailable
+                      ? 'The workspace root is not a git repository. Choose a work directory to use a worktree.'
+                      : <>Changes land on a new branch in a separate worktree. Other runs keep the workspace.</>}
+                  >
+                    <Switch
+                      data-testid="worktree-switch"
+                      label="Run in a separate worktree"
+                      checked={worktree}
+                      disabled={worktreeUnavailable}
+                      onChange={(_e, data) => updateDraft(draftId, { worktreeChoice: data.checked })}
+                    />
+                  </Field>
+                ) : (
+                  <Field
+                    style={fit}
+                    data-testid="continue-in-field"
+                    hint={sourceRun?.worktree ? <code>{sourceRun.worktree.path}</code> : undefined}
+                  >
+                    <Text>
+                      Runs in the worktree of run {sourceRun?.name ?? continueIn}
+                      {sourceRun?.worktree ? <> on branch <code>{sourceRun.worktree.branch}</code></> : null}
+                      {sourceRun?.subdir ? <> of <code>{sourceRun.subdir}</code></> : null}
+                    </Text>
+                    <Link
+                      data-testid="use-new-worktree-link"
+                      as="button"
+                      onClick={() => updateDraft(draftId, { continueIn: undefined })}
+                    >
+                      Use a new worktree instead
+                    </Link>
+                  </Field>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'advanced' && selectedWorkflow && (
+          <div role="tabpanel" aria-label="Advanced" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {/* The CLI's `--max-iterations`. Only meaningful for a workflow
                 that contains a loop, so it is only offered for one. */}
             {hasLoop && (
@@ -844,12 +895,8 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
                 style={fit}
                 label="Max loop iterations"
                 hint="Overrides every loop's own budget for this run. Blank = as written."
-                validationState={maxIterationsRaw !== '' && maxIterations === undefined ? 'error' : 'none'}
-                validationMessage={
-                  maxIterationsRaw !== '' && maxIterations === undefined
-                    ? 'Must be a positive whole number.'
-                    : undefined
-                }
+                validationState={maxIterationsInvalid ? 'error' : 'none'}
+                validationMessage={maxIterationsInvalid ? 'Must be a positive whole number.' : undefined}
               >
                 <Input
                   data-testid="max-iterations-input"
@@ -879,27 +926,22 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
             </Field>
 
             {agentRunners.length > 0 && (
-              <Accordion collapsible style={fit} data-testid="new-run-restrictions">
-                <AccordionItem value="restrictions">
-                  <AccordionHeader>MCP servers and plugins</AccordionHeader>
-                  <AccordionPanel>
-                    <RestrictionOverridesEditor
-                      key={selectedKey}
-                      workflow={selectedWorkflow}
-                      value={restrictions}
-                      onChange={next => updateDraft(draftId, { restrictions: next })}
-                      mcp={catalogNames(mcpCatalog?.runners, agentRunners, 'servers')}
-                      plugins={catalogNames(pluginCatalog?.runners, agentRunners, 'plugins')}
-                    />
-                  </AccordionPanel>
-                </AccordionItem>
-              </Accordion>
+              <div
+                style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, ...fit }}
+                data-testid="new-run-restrictions"
+              >
+                <Text weight="semibold">MCP servers and plugins</Text>
+                <RestrictionOverridesEditor
+                  key={selectedKey}
+                  workflow={selectedWorkflow}
+                  value={restrictions}
+                  onChange={next => updateDraft(draftId, { restrictions: next })}
+                  mcp={catalogNames(mcpCatalog?.runners, agentRunners, 'servers')}
+                  plugins={catalogNames(pluginCatalog?.runners, agentRunners, 'plugins')}
+                />
+              </div>
             )}
-
-            {startError && (
-              <PbMessageBar intent="error" style={fit}>{startError}</PbMessageBar>
-            )}
-          </>
+          </div>
         )}
       </div>
       </Page>

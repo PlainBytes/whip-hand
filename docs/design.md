@@ -1320,8 +1320,8 @@ without overrides keeps the patched snapshot. A resume with some applies them to
 snapshot and merges them into the record: per target and kind the later value replaces the
 earlier one, and the rest is kept.
 
-**Desktop.** The New run form has an "MCP servers and plugins" section, and the run detail
-offers "Resume with different MCP servers and plugins…".
+**Desktop.** The New run form's Advanced tab has an "MCP servers and plugins" section,
+and the run detail offers "Resume with different MCP servers and plugins…".
 
 **CLI.** `whiphand run` takes `--mcp <[STEP=]SPEC>` and `--plugins <[STEP=]SPEC>`, for a new
 run and with `--resume`; both repeat. Without `STEP=` the target is the workflow. `SPEC` is

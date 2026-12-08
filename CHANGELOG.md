@@ -32,7 +32,7 @@
   Each commit message is `develop`'s with a `Refs: #<issue>` trailer.
 - After the stages it pushes, writes the pull request body with a command (no model): the
   plan's summary, every stage's title and `## Goal`, the commits, and `Closes #<issue>`, then
-  opens the pull request against `base`, or updates the body of the branch's open one.
+  opens the pull request against `base`, or updates the title and body of the branch's open one.
 - A `ci-loop` of up to four rounds waits for the pull request's checks (`gh pr checks --json`,
   polled while any is pending, for up to the `ci_timeout_minutes` input, capped at four hours).
   Only `pass` and `skipping` pass: a failed or cancelled check fails, and its GitHub Actions
@@ -45,6 +45,9 @@
 - `factory` stops the run, without pushing, when `ci-fix` changes anything under `.github`.
 - `whiphand init` writes it with the others; an existing workspace gets it with
   `whiphand restore-workflows factory`.
+- The issue and pull request title now comes from the `#` heading the planner writes at the top
+  of the plan; the feature's first line is only a fallback. The issue body no longer repeats the
+  title, and a resumed run updates the open pull request's title as well as its body.
 
 ### `develop` approves its Verify commands and writes commit messages without a model
 

@@ -2,7 +2,7 @@
 
 This page is for working on Whiphand itself: building it, running its checks, regenerating its
 screenshots, packaging it and releasing it. To use Whiphand, start with the [README](README.md)
-and the [docs](docs/).
+and the [docs](docs/index.md).
 
 ## Building from source
 

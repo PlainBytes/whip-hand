@@ -8,3 +8,11 @@ name: Whiphand
 summary: Structured, repeatable workflows for LLM coding CLIs.
 language: TypeScript · Rust
 mark: apps/desktop/src-tauri/icons/source.png
+
+# Docs pages, in sidebar order. Only these files are published.
+docs:
+  - docs/index.md
+  - docs/getting-started.md
+  - docs/reference/cli.md
+  - docs/reference/configuration.md
+  - docs/reference/doctor.md

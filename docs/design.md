@@ -494,7 +494,7 @@ layer 1 quietly weaker than it looks without layer 2 to still catch the result.
 
 ## Workflow format
 
-A workflow is a `<name>.yaml` file in one of three scopes (see [Storage and scopes](#storage-and-scopes)).
+A workflow is a `<name>.yaml` file in one of three scopes (see [Configuration](reference/configuration.md#workflow-scopes)).
 `whiphand workflow-reference` prints a compact authoring reference compiled into the binary (`crates/whiphand-core/reference/workflow-authoring.md`).
 Every step declares a `kind`; a step with no `kind` defaults to `agent`.
 
@@ -2251,83 +2251,11 @@ Templates written for the older flow, which fetched inside the worktree with a `
 redundant. `whiphand init` writes templates to new workspaces only; an existing workspace keeps its
 copies until you replace them.
 
-## Storage and scopes
+## Storage, scopes and configuration
 
-**The user root.** Per-user state lives in `~/.whiphand` on every platform; `WHIPHAND_CONFIG_HOME`
-overrides it. On first run (when the override is not set) the global `config.yaml` and
-`workflows/*.yaml` are copied once from the legacy per-platform config folder
-(`~/.config/whiphand`, `~/Library/Application Support/whiphand`, `%APPDATA%\whiphand`). Nothing is
-overwritten and the legacy files stay.
-
-**The workspace key** is `<basename>-<hash6>`: the folder's lowercased, filesystem-safe basename
-(at most 24 characters) and six hex digits of a hash of its canonical path. The workspace's user
-folder is `<user root>/<key>`.
-
-**Storage modes.** A workspace's *data dir* holds its runs (`runs/`), worktrees (`wt/`) and
-workspace `config.yaml`.
-
-- **Local** (the default, and every workspace that existed before): the data dir is
-  `<workspace>/.whiphand`.
-- **User**: the data dir is the user folder `<user root>/<key>`, which holds a `workspace.yaml`
-  marker with the workspace's `path:`. A workspace is in user storage only when that marker names
-  this very path; a missing, unreadable or mismatched marker (a key collision) means local.
-
-An explicit `artifacts_dir` in the config still decides where runs go.
-
-**Workflow scopes and priority.** Three scopes, searched in this order for a bare name:
-
-1. **project**: `<workspace>/.whiphand/workflows/`, committed with the repository to share with a team.
-2. **workspace**: `<user root>/<key>/workflows/`, private to this workspace and outside the repository.
-3. **global**: `<user root>/workflows/`, reused by every workspace.
-
-The first match wins and same-named workflows in later scopes are shadowed (listed as such).
-`project:<name>`, `workspace:<name>` and `global:<name>` select a scope explicitly; a path to a YAML
-file bypasses lookup. `whiphand new-workflow` writes to project by default, `--workspace` to the
-workspace scope and `--global` to global.
-
-**`init` choices.** `whiphand init --storage <local|user> --workflows <local|global>` (asked on a
-terminal when omitted; the TUI and desktop app ask too). `--storage user` writes the marker.
-`--workflows local` copies the starter workflows into this workspace's project scope;
-`--workflows global` adds only the missing ones to the global folder. For example,
-`whiphand init --storage user --workflows global` keeps the data in the user folder and the starter workflows global.
-
-## Workspace configuration
-
-Config layers, later over earlier: built-in defaults, the **global** `<user root>/config.yaml`,
-the **workspace** `config.yaml` in the data dir (read only in user storage; in local storage it is
-the project file below), then the **project** `<workspace>/.whiphand/config.yaml`. `whiphand config
-set` writes the workspace layer, or the global one with `--global`. Settings are kept separate from
-portable workflows so a workflow can be shared across workspaces with different policies:
-
-```yaml
-defaults:
-  runner: claude
-on_findings: report        # report | loop | interactive
-loop:
-  max_iterations: 3
-artifacts_dir: .whiphand/runs   # default: <data dir>/runs
-runs:
-  max_retained: null
-  auto_name: false
-  max_attachment_mb: 25    # per-file cap on --attach / the New Run dialog's attachments
-```
-
-`on_findings` governs what happens when a review step reports problems — deliberately a
-per-workspace choice rather than something the tool hardcodes:
-
-- **`report`** (default) — write the findings artifact and end the run. No follow-up
-  action is taken automatically; the operator decides what to do next. No risk of runaway
-  spend.
-- **`loop`** — feed the findings back into the `execute` step for another pass, bounded by
-  `max_iterations`. Requires the reviewer to emit a structured pass/fail signal `whiphand` can
-  act on, not just prose. Predates `kind: loop` and is inferred rather than declared (it
-  rewinds to the nearest earlier `writes: true` step); prefer an explicit loop, which says
-  in the workflow what this only implies.
-- **`interactive`** — hand the operator a live session with the findings preloaded, using
-  the same mint-then-resume-harvest mechanism as the plan step.
-
-A workflow may set its own `on_findings`, overriding the workspace default for that workflow
-specifically.
+Where a workspace's data, workflows and settings live, how the three workflow scopes and the
+config layers resolve, and what `on_findings` does are in
+[Configuration](reference/configuration.md).
 
 ## Desktop app architecture
 

@@ -3,6 +3,7 @@ name = "whiphand-job"
 version = "0.20.0"
 description = "Process guard: one Windows Job Object per whiphand run, with kill-on-close"
 edition = "2021"
+license = "MIT"
 publish = false
 
 [lib]

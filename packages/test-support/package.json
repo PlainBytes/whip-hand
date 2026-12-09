@@ -4,5 +4,6 @@
   "private": true,
   "type": "module",
   "description": "Shared test helpers for the parity suite and the desktop app's tests. A private workspace, so no test helper ships.",
+  "license": "MIT",
   "exports": { ".": "./src/index.ts" }
 }

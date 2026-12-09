@@ -2,6 +2,7 @@
 name = "whiphand-tui"
 version = "0.20.0"
 edition = "2024"
+license = "MIT"
 description = "`whiphand tui`: a terminal front end on an in-process whiphand-agent Host"
 publish = false
 

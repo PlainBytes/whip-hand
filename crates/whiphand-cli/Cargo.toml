@@ -3,6 +3,7 @@ name = "whiphand-cli"
 version = "0.20.0"
 description = "The whiphand command line: a clap front end on whiphand-core's engine"
 edition = "2024"
+license = "MIT"
 publish = false
 
 [[bin]]

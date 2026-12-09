@@ -271,6 +271,9 @@ pub struct StagesStep {
     pub steps: Vec<Step>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_retries: Option<u64>,
+    /// Id of an earlier sibling loop a gate rejection sends the run back to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replan: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
 }

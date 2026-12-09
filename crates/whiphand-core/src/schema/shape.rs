@@ -306,12 +306,14 @@ fn stages_step(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         v,
         |cx, v| zod::uint(cx, v, Bound::NonNegative)
     ));
+    let replan = field!(cx, m, "replan", optional_text);
     let enabled = field!(cx, m, "enabled", opt_bool);
     Some(Step::Stages(StagesStep {
         id: id?,
         items: items?,
         steps: steps?,
         max_retries: max_retries?,
+        replan: replan?,
         enabled: enabled?,
     }))
 }

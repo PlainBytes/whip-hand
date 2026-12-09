@@ -384,6 +384,7 @@ mod tests {
             items: "plain".into(),
             steps: vec![agent("staged")],
             max_retries: None,
+            replan: None,
             enabled: None,
         });
         Workflow {

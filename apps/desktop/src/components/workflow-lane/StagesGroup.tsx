@@ -22,9 +22,11 @@ export interface StagesGroupProps {
 
 function stagesLabel(stages: StagesStep): string {
   const rule = stagesRule(stages);
-  const retries = rule.maxRetries === undefined
-    ? ''
-    : ` · up to ${rule.maxRetries} ${rule.maxRetries === 1 ? 'retry' : 'retries'}`;
+  const retries = rule.replan
+    ? ` · replans in ${rule.replan} on rejection`
+    : rule.maxRetries === undefined
+      ? ''
+      : ` · up to ${rule.maxRetries} ${rule.maxRetries === 1 ? 'retry' : 'retries'}`;
   return `${stages.id} · ${rule.phrase} · ${rule.items || '—'}${retries}`;
 }
 

@@ -256,6 +256,7 @@ pub fn step_to_js(step: &Step) -> JsValue {
                 JsValue::Arr(s.steps.iter().map(step_to_js).collect()),
             );
             opt(&mut o, "max_retries", s.max_retries);
+            opt(&mut o, "replan", s.replan.as_deref());
             opt(&mut o, "enabled", s.enabled);
             o
         }

@@ -201,6 +201,12 @@ describe('a stages step', () => {
     expect(stagesRule(stages('build', [agent('impl')], { max_retries: 3 })))
       .toEqual({ phrase: 'once per stage file', items: 'docs/plan/*.md', maxRetries: 3 });
     expect(stagesRule(stages('build', [agent('impl')])).maxRetries).toBeUndefined();
+    expect(stagesRule(stages('build', [agent('impl')])).replan).toBeUndefined();
+  });
+
+  it('stagesRule carries replan when set', () => {
+    expect(stagesRule(stages('build', [agent('impl')], { replan: 'planning' })))
+      .toEqual({ phrase: 'once per stage file', items: 'docs/plan/*.md', replan: 'planning' });
   });
 
   it('numbers its body underneath it, like a loop', () => {

@@ -64,13 +64,13 @@ Every step is a map with an `id` and a `kind`. **No `kind` means `agent`.** The 
 Rules for every step:
 
 - `id` (required): unique across the whole file, nested steps included. It becomes a file
-  name, so no `\ / : * ? " < > |`, no trailing dot or space, not `CON`/`NUL`/`COM1`….
+  name: no `\ / : * ? " < > |`, no trailing dot or space, not `CON`/`NUL`/`COM1`….
   `attachments` is reserved; `stage` is reserved in a workflow that has a `stages` step.
 - `enabled: false` (every kind, `loop`/`stages` included) parks a step: it never runs, and
   `inputs:` naming it are dropped at run time. Absent = enabled. Disabling a loop disables its
-  body. A loop's `until` step must never be disabled. Validation ignores `enabled`.
-- A field that belongs to another kind is refused (e.g. `run:` without `kind: command` →
-  "has 'run', which belongs to kind 'command' — add 'kind: command'").
+  body; its `until` step must stay enabled. Validation ignores `enabled`.
+- A field of another kind is refused (`run:` without `kind: command` → "has 'run', which
+  belongs to kind 'command' — add 'kind: command'").
 
 Leaf kinds (`agent`, `command`, `manual`, `approval`) also take:
 
@@ -170,7 +170,7 @@ Repeats its body until a step passes.
 
 | Field | Required | Value |
 |---|---|---|
-| `steps` | yes | Non-empty body; any kind except `stages`, loops may nest. |
+| `steps` | yes | Non-empty body; any kind but `stages`; loops may nest. |
 | `until` | yes | Id of a **direct** body step (not a loop/stages) with `verdict: true`. |
 | `max_iterations` | no | Positive integer. Default: workspace `loop.max_iterations` (3). |
 | `on_exhausted` | no | `report` \| `interactive` (`loop` is refused). Default: the resolved `on_findings`. |
@@ -178,11 +178,11 @@ Repeats its body until a step passes.
 
 - **`until` exits immediately.** When the `until` step passes, the loop ends at once; body
   steps after it are skipped. When it fails, the next iteration starts. Put the exit check last
-  to run the whole body every time.
+  to run the whole body each time.
 - Running out of iterations fails the run (resumable), or with `on_exhausted: interactive`
   opens a live session with the findings. Inside a stages step it instead ends the attempt's
   work and goes to the stage's gate.
-- Each iteration's artifacts are kept apart; an `inputs:` reference reads the newest.
+- Each iteration's artifacts are kept apart; `inputs:` reads the newest.
 
 ### `kind: stages`
 
@@ -193,35 +193,37 @@ Runs its body once per file matching a glob, one stage at a time, each gated by 
 | `items` | yes | Glob, templated, re-evaluated before each stage; relative to the execution tree or absolute (`"{{ run.dir }}/plans/*.md"`). No match for the first stage fails the step. |
 | `steps` | yes | Non-empty body. |
 | `max_retries` | no | Non-negative integer; rejections allowed per stage. Default 2 (3 attempts). |
+| `replan` | no | Earlier sibling `loop` id; a gate rejection goes back to it, not a retry. Needs a body gate; excludes `max_retries`. |
 | `enabled` | no | As above. |
 
 - Files are sorted by path; name them `NN-slug.md`. A stage's id is the file's basename without
   extension; its title is the file's first `# heading`, else the id.
 - **Gate rule (enforced):** every enabled `verdict: true` step in the body, at any depth, must
-  be followed later by an enabled `manual`/`approval` step placed **directly** in the stages
-  body (not inside a loop). A verdict step after the last gate is refused.
+  be followed by an enabled `manual`/`approval` step **directly** in the stages body (not in a
+  loop). A verdict step after the last gate is refused.
 - At a body-level gate, *continue* accepts the stage; *retry* re-runs the stage from the top
   with the rejection injected into the last `writes: true` agent step before the gate.
+- **Replan:** with `replan: planning`, a gate rejection sends the run back to loop `planning`
+  with the feedback; building then continues from the reworked plan files, skipping accepted stages.
 - `inputs: [stage]` attaches the current stage file. `{{ stage.index }}`, `{{ stage.total }}`,
   `{{ stage.id }}`, `{{ stage.title }}` are available in the body.
-- Each stage sees only what existed before the stages step plus its own work. A step outside
-  the stages step cannot read a step inside it.
+- Each stage sees only what existed before the stages step plus its own work; outside steps
+  cannot read a body step.
 - A stages step cannot be inside a loop or another stages step.
-- A step can `allow_paths: ["{{ run.dir }}/**"]` to write stage files into the run folder
-  while refusing any repository change.
+- `allow_paths: ["{{ run.dir }}/**"]` lets a step write stage files into the run folder only.
 
 ## Inputs (artifact references)
 
 `inputs: [plan, review]` hands the step those steps' artifact paths: an agent gets them in its
-prompt under `## Input artifacts` (labelled with the step's verdict, if it has one), a human
-step shows them, a command step gets `$WHIPHAND_ARTIFACT_<ID>`.
+prompt under `## Input artifacts` (labelled with the step's verdict, if any), a human
+step sees them, a command step gets `$WHIPHAND_ARTIFACT_<ID>`.
 
 - A reference must name an earlier step with an `output`, never a loop or stages step.
 - **Forward reference = previous iteration.** Naming a *later* step that is in the body of a
   loop enclosing this step means "that step's artifact from the loop's previous iteration". It
-  is dropped on the loop's first iteration (also when an outer loop restarts it), and whenever
-  there is none. This is how test logs, review findings and sign-off feedback reach the next
-  attempt. Any other later step is refused ("references later step").
+  is dropped on the loop's first iteration (also when an outer loop restarts it) and when there
+  is none. This is how test logs, review findings and sign-off feedback reach the next attempt.
+  Any other later step is refused ("references later step").
 - `attachments`: every file the operator attached with `whiphand run --attach <file>`. Exempt
   from ordering. A run with attachments refuses to start unless an enabled step names it.
 - `stage`: the current stage file, only inside a stages step.
@@ -238,7 +240,7 @@ step shows them, a command step gets `$WHIPHAND_ARTIFACT_<ID>`.
 
 Inside a loop, a FAIL at `until` sends the loop round again. Outside any loop, `on_findings`
 decides: `report` ends the run after writing findings, `loop` re-runs from the nearest
-earlier `writes: true` step, `interactive` opens a live session. Prefer an explicit loop.
+earlier `writes: true` step, `interactive` opens a live session. Prefer a loop.
 
 ## Placeholders
 
@@ -254,8 +256,7 @@ earlier `writes: true` step, `interactive` opens a live session. Prefer an expli
 
 The top of the run folder holds Whiphand's own files: `workflow.yaml` (the run's copy of
 its workflow, which resume executes), `run.json`, `events.ndjson` and `run.log`. Steps must
-not overwrite those names (it corrupts the run or changes what a resume does); give drafts
-another name or a subfolder (`draft.yaml`, `plans/`).
+not overwrite those names; give drafts another name or a subfolder (`draft.yaml`, `plans/`).
 
 Templated fields: agent `prompt`, `allow_paths`; command `run` (as shell variables), `cwd`,
 `env` values; manual/approval `title`, `instructions`; stages `items`; `worktree.base`,
@@ -289,12 +290,11 @@ a resolved `allow` names it. Write credentials as `${NAME}` references, never li
 `tools:` (agent steps only) lists the built-in tools a step gets, which shrinks every
 spawn's fixed prompt: `read`, `search` (find files, grep), `edit` (create and change
 files), `shell`, `web` (fetch, search), `task` (subagents). The file-writing tool always
-stays, so the step can write its artifact; leaving out `edit` only drops claude's Edit and
+stays; leaving out `edit` only drops claude's Edit and
 NotebookEdit and changes nothing on copilot or opencode, so stop edits with `writes: false`.
 Runner extras outside these names (claude's Skill, TodoWrite, ToolSearch; copilot's skill,
 update_todo, store_memory) are gone too. An interactive step keeps the shell and asking the
-user. Where a runner can't apply the list, the run reports `run:degraded` and the step gets
-the runner's defaults.
+user. Where a runner can't apply the list, the run reports `run:degraded` and the step gets its defaults.
 
 ## Context packs
 
@@ -309,12 +309,11 @@ context:
   tests: tail      # a command step's log among the inputs: `tail` (last 200 lines), `full` (32 KB), `none` (default)
 ```
 
-Every cut names the rest: an artifact keeps its path, an omitted diff file its line
-counts and git command. Images stay paths. `max_kb` is a positive integer; only `inputs`,
+Every cut names the rest (an artifact keeps its path, an omitted diff file its line
+counts and git command). Images stay paths. `max_kb` is a positive integer; only `inputs`,
 `diff`, `tests` are allowed. A step's `context` replaces the workflow's wholesale;
 `context: none` turns it off; an absent key keeps its default. An interactive step may set
-only `inputs` (a workflow default's `diff`/`tests` are dropped there). Absent everywhere =
-today's prompt.
+only `inputs` (a workflow default's `diff`/`tests` are dropped there).
 
 ## Worked examples
 
@@ -533,7 +532,7 @@ steps:
     run: tail -n 5 "$WHIPHAND_ARTIFACT_TODOS" "$WHIPHAND_ARTIFACT_TESTS"
 ```
 
-An exit outside `expect_exit` fails the run there (with `verdict: true`, see "Verdicts").
+An exit outside `expect_exit` fails the run (with `verdict: true`, see "Verdicts").
 
 ## How to check your work
 
@@ -541,7 +540,5 @@ An exit outside `expect_exit` fails the run there (with `verdict: true`, see "Ve
 whiphand validate path/to/workflow.yaml   # or a workflow name; '-' reads stdin
 ```
 
-It prints one `error:` or `warning:` line per problem, then `ok: <name>` or `N problems`. Exit
-0 = valid (warnings allowed), 1 = problems, 2 = file not found or unreadable. Fix every
-`error:` and re-run until it prints `ok:`. It does not check that runners or the shell are
-installed (`whiphand doctor` does).
+It prints an `error:` or `warning:` line per problem, then `ok: <name>` or `N problems`. Exit
+0 = valid (warnings allowed), 1 = problems, 2 = file unreadable. Fix every `error:`. It does not check that runners or the shell are installed (`whiphand doctor` does).

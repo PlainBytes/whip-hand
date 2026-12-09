@@ -201,6 +201,13 @@ export interface StagesStep {
   items: string;          // templated glob, relative to the workdir
   steps: Step[];
   max_retries?: number;   // default 2; deliberately NOT overridden by --max-iterations
+  /**
+   * Id of an earlier sibling loop. Set, a rejection at the stage's gate sends the run back to
+   * that loop with the feedback to rework the plan, instead of retrying the stage; building then
+   * continues from the reworked plan files, skipping stages already accepted. Excludes
+   * `max_retries`.
+   */
+  replan?: string;
   /** Disabling a stages step takes its whole body with it — see StepCommon.enabled. */
   enabled?: boolean;
 }

@@ -13,7 +13,7 @@
  *
  * Usage: node scripts/check-docs.mjs [repo root]. Exit 0 clean, 1 problems.
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
@@ -48,7 +48,6 @@ export function slug(heading) {
   return heading
     .trim()
     .toLowerCase()
-    .replace(/<[^>]+>/g, '')
     .replace(/`/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/[^\p{L}\p{N}\s_-]/gu, '')
@@ -84,7 +83,19 @@ export function links(text) {
 }
 
 const EXTERNAL = /^[a-z][a-z0-9+.-]*:/i;
-const FORBIDDEN = [/plainbytes\.github\.io/i, /github\.com\/PlainBytes\/whip-hand\/(blob|tree)\//i];
+const FORBIDDEN = [
+  /^https?:\/\/plainbytes\.github\.io(?:[/?#]|$)/i,
+  /^https?:\/\/github\.com\/PlainBytes\/whip-hand\/(?:blob|tree)\//i,
+];
+
+/** A markdown file's text, or null when the path is missing or not a readable file. */
+function readMarkdown(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
 
 /** Problems with one markdown file's links, as `file:line: message` strings. */
 function checkLinks(root, rel, published) {
@@ -101,14 +112,15 @@ function checkLinks(root, rel, published) {
     }
     const [pathPart, anchor] = target.split('#', 2);
     const resolved = pathPart === '' ? file : path.resolve(path.dirname(file), decodeURI(pathPart));
-    if (!existsSync(resolved)) {
-      problems.push(`${where}: ${target} does not exist`);
-      continue;
-    }
-    if (anchor && resolved.endsWith('.md') && statSync(resolved).isFile()) {
-      if (!anchors(readFileSync(resolved, 'utf8')).has(anchor)) {
+    if (anchor && resolved.endsWith('.md')) {
+      // Read once, rather than check and then read, so the file can't change in between.
+      const linked = readMarkdown(resolved);
+      if (linked === null) problems.push(`${where}: ${target} does not exist`);
+      else if (!anchors(linked).has(anchor)) {
         problems.push(`${where}: ${target} names no heading in ${path.relative(root, resolved)}`);
       }
+    } else if (!existsSync(resolved)) {
+      problems.push(`${where}: ${target} does not exist`);
     }
   }
   return problems;

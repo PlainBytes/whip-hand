@@ -1218,7 +1218,14 @@ mod tests {
         assert_eq!(
             ids(&wf.steps),
             [
-                "planning", "issue", "build", "push", "pr-body", "pr", "ci-loop"
+                "planning",
+                "issue-body",
+                "issue",
+                "build",
+                "push",
+                "pr-body",
+                "pr",
+                "ci-loop"
             ]
         );
         assert_eq!(
@@ -1342,7 +1349,25 @@ mod tests {
             }
         }
         agents_in(&wf.steps, &mut agents);
-        assert_eq!(agents, ["plan", "execute", "review", "ci-fix"]);
+        assert_eq!(
+            agents,
+            ["plan", "issue-body", "execute", "review", "ci-fix"]
+        );
+        let issue_body = agent("issue-body");
+        assert_eq!(issue_body.mode, StepMode::Headless);
+        assert_eq!(issue_body.tools.as_deref(), Some(&[T::Read, T::Search][..]));
+        assert_eq!(issue_body.effort, Some(EffortLevel::Low));
+        assert_eq!(issue_body.model.as_deref(), Some("sonnet"));
+        assert!(!issue_body.writes);
+        assert_eq!(issue_body.inputs.as_deref(), Some(&["plan".into()][..]));
+        assert_eq!(
+            effective_context(&wf, &issue_body).unwrap().inputs,
+            ContextInputs::Inline
+        );
+        assert_eq!(
+            command("issue").inputs.as_deref(),
+            Some(&["plan".into(), "issue-body".into()][..])
+        );
 
         // Inputs reach the shell only as quoted variables, and only the two
         // whole-command inputs are eval'd.
@@ -1494,9 +1519,11 @@ mod tests {
     /// factory's issue script with a stand-in `gh`: the title is the plan's
     /// `# ` heading (not one in a fenced block or after a `## `), or else the
     /// feature's first line, cut at 120 bytes on a character boundary; the
-    /// body is the plan without that heading plus the stage list; a second
-    /// run (a resume) or an `issue` input opens nothing; and with neither
-    /// source of a title the step fails.
+    /// body is the agent's (`issue-body`) as it is, or, when that is missing,
+    /// empty or blank, the plan's summary (its text before the first `## `
+    /// outside fenced blocks, without the title heading); a second run (a
+    /// resume) or an `issue` input opens nothing; and with neither source of
+    /// a title the step fails.
     #[cfg(unix)]
     #[test]
     fn factory_opens_one_issue() {
@@ -1542,6 +1569,7 @@ mod tests {
                 .env("GH_CALLS", &calls)
                 .env("WHIPHAND_RUN_DIR", &run)
                 .env("WHIPHAND_ARTIFACT_PLAN", run.join("plan.md"))
+                .env("WHIPHAND_ARTIFACT_ISSUE_BODY", run.join("issue-body.md"))
                 .env("WHIPHAND_INPUT_FEATURE", &*feature.borrow())
                 .env("WHIPHAND_INPUT_ISSUE", given)
                 .env("WHIPHAND_INPUT_CI_TIMEOUT_MINUTES", "60")
@@ -1557,11 +1585,9 @@ mod tests {
             std::fs::read_to_string(run.join("title.txt")).unwrap(),
             format!("{title}\n")
         );
-        assert_eq!(
-            std::fs::read_to_string(run.join("issue-body.md")).unwrap(),
-            "Summary.\n\n## Stages\n\n- [ ] First\n- [ ] 02-b\n"
-        );
-        let body = run.join("issue-body.md");
+        // No agent body yet: the plan's summary is posted.
+        let body = run.join("issue-summary.md");
+        assert_eq!(std::fs::read_to_string(&body).unwrap(), "Summary.\n");
         let called = format!(
             "issue|create|--title|{title}|--body-file|{}|\n",
             body.display()
@@ -1582,8 +1608,7 @@ mod tests {
             assert!(out.status.success(), "{out:?}");
             let title = std::fs::read_to_string(run.join("title.txt")).unwrap();
             let text = std::fs::read_to_string(&body).unwrap();
-            let (part, stages) = text.split_once("\n## Stages\n\n- [ ] First").unwrap();
-            assert_eq!(stages, "\n- [ ] 02-b\n");
+            assert!(!text.contains("## Stages"), "{text}");
             let called = std::fs::read_to_string(&calls).unwrap();
             assert_eq!(
                 called,
@@ -1593,7 +1618,7 @@ mod tests {
                     body.display()
                 )
             );
-            (title, part.to_string())
+            (title, text)
         };
         // The feature's first line stays the long one throughout.
         let planned = ("Planned title\n".to_string(), "Summary.\n".to_string());
@@ -1609,13 +1634,22 @@ mod tests {
                 "```sh\n# a comment\n```\n~~~\n# another\n~~~\nSummary.\n".into()
             )
         );
-        for untitled in [
-            "Summary.\n\n## Scope\n\n# Too late\n",
-            "```\n# fenced only\n```\n",
-            "# #\n\nSummary.\n",
+        for (untitled, summary) in [
+            ("Summary.\n\n## Scope\n\n# Too late\n", "Summary.\n"),
+            ("```\n# fenced only\n```\n", "```\n# fenced only\n```\n"),
+            ("# #\n\nSummary.\n", "# #\n\nSummary.\n"),
         ] {
-            assert_eq!(open(untitled), (format!("{title}\n"), untitled.to_string()));
+            assert_eq!(open(untitled), (format!("{title}\n"), summary.to_string()));
         }
+        // The summary stops at the first `## ` outside a fenced block; one
+        // inside a fence stays, and so do the lines after it.
+        assert_eq!(
+            open("# T\n\nIntro.\n\n```md\n## in a fence\n```\nMore.\n\n## Scope\nout\n"),
+            (
+                "T\n".into(),
+                "Intro.\n\n```md\n## in a fence\n```\nMore.\n".into()
+            )
+        );
         assert_eq!(
             open(&format!("# Add {}\n", "é".repeat(80))).0,
             format!("Add {}\n", "é".repeat(58))
@@ -1623,6 +1657,39 @@ mod tests {
         // A titled plan needs nothing from the feature.
         *feature.borrow_mut() = " \nsecond line".into();
         assert_eq!(open("# Planned title\n\nSummary.\n"), planned);
+
+        // The agent's body is posted as it is, with no stage list; a missing,
+        // empty or blank one falls back to the plan's summary.
+        let agent_body = run.join("issue-body.md");
+        let posted = |plan: &str| {
+            std::fs::write(run.join("plan.md"), plan).unwrap();
+            std::fs::remove_file(run.join("issue-number")).unwrap();
+            std::fs::remove_file(&calls).unwrap();
+            let _ = std::fs::remove_file(&body);
+            let out = issue("");
+            assert!(out.status.success(), "{out:?}");
+            let called = std::fs::read_to_string(&calls).unwrap();
+            let used = called.split("|--body-file|").nth(1).unwrap();
+            let used = used.trim_end_matches(['|', '\n']);
+            (used.to_string(), std::fs::read_to_string(used).unwrap())
+        };
+        let written = "### Summary\nAgent text.\r\n\n## Why\nBecause.\n\n\n";
+        std::fs::write(&agent_body, written).unwrap();
+        assert_eq!(
+            posted("# Planned title\n\nSummary.\n"),
+            (agent_body.display().to_string(), written.to_string())
+        );
+        for blank in [None, Some(""), Some(" \n\t\r\n\n")] {
+            match blank {
+                None => std::fs::remove_file(&agent_body).unwrap(),
+                Some(text) => std::fs::write(&agent_body, text).unwrap(),
+            }
+            assert_eq!(
+                posted("# Planned title\n\nSummary.\n\n## Scope\nx\n"),
+                (body.display().to_string(), "Summary.\n".to_string()),
+                "{blank:?}"
+            );
+        }
 
         std::fs::write(run.join("plan.md"), "Summary.\n").unwrap();
         std::fs::write(&calls, &called).unwrap();

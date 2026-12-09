@@ -175,7 +175,38 @@ steps:
         capture: review
         output: verify-feedback.md
 
-  # One issue per run, opened from the approved plan with the stage list, or
+  # A cheap agent fills in the repository's own issue template from the plan,
+  # briefly; the 'issue' step posts what it wrote.
+  - id: issue-body
+    kind: agent
+    runner: claude
+    model: sonnet
+    effort: low
+    mode: headless
+    writes: false
+    tools: [read, search]
+    inputs: [plan]
+    context: { inputs: inline }
+    output: issue-body.md
+    prompt: |
+      Write the body of the GitHub issue for the plan included above.
+      First look for this repository's issue template, in this order:
+      .github/ISSUE_TEMPLATE/ (*.md files, or *.yml / *.yaml issue forms), then
+      .github/ISSUE_TEMPLATE.md, .github/issue_template.md, ISSUE_TEMPLATE.md and
+      docs/ISSUE_TEMPLATE.md. When the folder holds several templates, pick the one
+      that fits a feature or change request.
+      If there is a template, fill it in from the plan, briefly: a few sentences per
+      section. Leave out its front matter, its HTML comments and its hint text, and
+      drop a section the plan gives nothing for. For an issue form, write each field's
+      label as a `### ` heading with its answer under it.
+      If there is no template, write a short summary of a few sentences, plus a
+      `## Motivation` section only when the plan states why.
+      Never include a `# ` title heading (the issue already has a title), the stages,
+      file lists, acceptance criteria or Verify commands.
+      Your report is the issue body and nothing else: write nothing before or after it.
+
+  # One issue per run, opened from the body 'issue-body' wrote (or, when it
+  # wrote nothing, the plan's summary: its text before the first `## `), or
   # the one the `issue` input names. Its number stays in the run folder for
   # every later step, and a resumed run reuses it instead of opening a second
   # issue. The step also records the commit the stages build on (planning
@@ -186,7 +217,7 @@ steps:
   # used as the title.
   - id: issue
     kind: command
-    inputs: [plan]
+    inputs: [plan, issue-body]
     run: |
       LC_ALL=C; export LC_ALL   # stage files in byte order, as the build takes them
       # The CI inputs are checked here, before any stage is built, rather than
@@ -244,25 +275,26 @@ steps:
         printf 'linking issue #%s\n' "$given"
         exit 0
       fi
-      body="$dir/issue-body.md"
-      {
-        # The title heading and the blank lines after it are left out.
-        if [ -n "$at" ]; then
-          LC_ALL=C awk -v at="$at" '
-            NR == at { drop = 1; next }
-            drop && /^[ \t\r]*$/ { next }
-            { drop = 0; print }' "$WHIPHAND_ARTIFACT_PLAN" || exit 1
-        else
-          cat "$WHIPHAND_ARTIFACT_PLAN" || exit 1
-        fi
-        printf '\n## Stages\n\n'
-        for f in "$dir"/plans/*.md; do
-          [ -f "$f" ] || continue
-          LC_ALL=C awk -v id="$(basename "$f" .md)" '
-            /^# / { t = $0; sub(/^# +/, "", t); sub(/[ \t#\r]*$/, "", t); if (t != "") { print "- [ ] " t; found = 1; exit } }
-            END { if (!found) print "- [ ] " id }' "$f"
-        done
-      } > "$body" || exit 1
+      # The agent's body is posted as it is (its artifact is the run folder's
+      # issue-body.md, so the fallback goes to a file of its own).
+      body="${WHIPHAND_ARTIFACT_ISSUE_BODY:-}"
+      if [ -z "$body" ] || [ ! -f "$body" ] || ! grep -q '[^[:space:]]' "$body"; then
+        body="$dir/issue-summary.md"
+        # The plan's summary: what it says before its first `## ` heading
+        # outside fenced blocks, without the title heading, the blank lines
+        # around it and at the end.
+        LC_ALL=C awk -v at="${at:-0}" '
+          function keep(line) {
+            if (line ~ /^[ \t]*$/) { if (seen) gap = gap "\n"; return }
+            printf "%s%s\n", gap, line; gap = ""; seen = 1
+          }
+          { sub(/\r$/, ""); t = $0; sub(/^ */, "", t) }
+          fence != "" { if (substr(t, 1, 3) == fence) fence = ""; keep($0); next }
+          /^ *(```|~~~)/ { fence = substr(t, 1, 3); keep($0); next }
+          /^ *## / { exit }
+          NR == at { next }
+          { keep($0) }' "$WHIPHAND_ARTIFACT_PLAN" > "$body" || exit 1
+      fi
       url=$(gh issue create --title "$(cat "$dir/title.txt")" --body-file "$body") || exit 1
       printf '%s\n' "$url"
       n=${url##*/}

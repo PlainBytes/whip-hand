@@ -117,7 +117,7 @@ function checkLinks(root, rel, published) {
       const linked = readMarkdown(resolved);
       if (linked === null) problems.push(`${where}: ${target} does not exist`);
       else if (!anchors(linked).has(anchor)) {
-        problems.push(`${where}: ${target} names no heading in ${path.relative(root, resolved)}`);
+        problems.push(`${where}: ${target} names no heading in ${path.relative(root, resolved).split(path.sep).join('/')}`);
       }
     } else if (!existsSync(resolved)) {
       problems.push(`${where}: ${target} does not exist`);

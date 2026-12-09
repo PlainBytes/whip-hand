@@ -7,6 +7,7 @@
 name: Whiphand
 summary: Structured, repeatable workflows for LLM coding CLIs.
 language: TypeScript · Rust
+install: curl -fsSL https://raw.githubusercontent.com/PlainBytes/whip-hand/main/scripts/install/install.sh | sh
 mark: apps/desktop/src-tauri/icons/source.png
 
 # Docs pages, in sidebar order. Only these files are published.
@@ -24,5 +25,7 @@ docs:
   - docs/guides/terminal-ui.md
   - docs/guides/windows.md
   - docs/reference/cli.md
+  - path: crates/whiphand-core/reference/workflow-authoring.md
+    title: Workflow format
   - docs/reference/configuration.md
   - docs/reference/doctor.md

@@ -140,7 +140,7 @@ whiphand restore-workflows factory   # pick up a starter workflow added since yo
 ### check-stage
 
 The deterministic checks a staged workflow runs before review, called from a workflow's command
-step.
+step. See [Stages](../guides/stages.md#checking-stages-without-tokens).
 
 ```sh
 whiphand check-stage [<stage file>] [--report <file>] [--run-dir <dir>] [-C <work tree>]

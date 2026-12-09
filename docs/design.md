@@ -494,6 +494,8 @@ layer 1 quietly weaker than it looks without layer 2 to still catch the result.
 
 ## Workflow format
 
+_The user guide is [Writing workflows](guides/writing-workflows.md). This section covers how and why it works._
+
 A workflow is a `<name>.yaml` file in one of three scopes (see [Configuration](reference/configuration.md#workflow-scopes)).
 `whiphand workflow-reference` prints a compact authoring reference compiled into the binary (`crates/whiphand-core/reference/workflow-authoring.md`).
 Every step declares a `kind`; a step with no `kind` defaults to `agent`.
@@ -830,6 +832,8 @@ Whether a runner can actually *look at* an image it is pointed to is the runner'
 
 ## Cycles
 
+_The user guide is [Writing workflows](guides/writing-workflows.md#loops). This section covers how and why it works._
+
 `execute → review → execute → review, until the findings are resolved` is the loop the tool
 exists to run, so it is a construct in the workflow rather than a policy in the config:
 
@@ -923,6 +927,8 @@ inside one. A verdict step inside an explicit loop is governed by the loop, and
 (`report` / `interactive`) so there is one set of words, not two.
 
 ## Stages
+
+_The user guide is [Stages](guides/stages.md). This section covers how and why it works._
 
 `kind: stages` is what a plan too large to review as one diff needs: instead of running its
 `steps` body once over one input, like a loop does, it runs that body once per file in a
@@ -1092,6 +1098,8 @@ Their loops replay at exactly the budget and rounds the manifest recorded, whate
 work a human has already answered.
 
 ### Deterministic stage checks (`whiphand check-stage`)
+
+_The user guide is [Stages](guides/stages.md#checking-stages-without-tokens). This section covers how and why it works._
 
 An AI reviewer should not spend turns on mechanical facts: did the stage change anything, did
 it stay in its files, does the report say what really changed, do its tests pass. `whiphand
@@ -1638,6 +1646,8 @@ step in every file on first save.
 
 ## Human steps
 
+_The user guide is [Human steps](guides/human-steps.md). This section covers how and why it works._
+
 `manual` and `approval` steps stop the run and ask. Core never touches a terminal, so —
 exactly as with an interactive session — it builds the question and hands it to the
 frontend through `Frontend.runManual`:
@@ -1716,7 +1726,7 @@ approve-with-notes; and without `show_diff: true`, where there are no files to c
 and it degrades to an overall comment only. `whiphand run` prints them to stderr with the
 same `⚠` prefix a resumed run's own warnings use.
 
-**The pattern `iterate` uses** (and `research`, under its own step names). An outer loop,
+**The pattern `iterate` uses** (and `research`, without the checks loop). An outer loop,
 `until: sign-off`, wraps the inner implement/review cycle and the sign-off step itself:
 
 ```yaml

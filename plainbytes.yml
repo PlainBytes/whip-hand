@@ -13,6 +13,10 @@ mark: apps/desktop/src-tauri/icons/source.png
 docs:
   - docs/index.md
   - docs/getting-started.md
+  - docs/guides/starter-workflows.md
+  - docs/guides/writing-workflows.md
+  - docs/guides/stages.md
+  - docs/guides/human-steps.md
   - docs/reference/cli.md
   - docs/reference/configuration.md
   - docs/reference/doctor.md

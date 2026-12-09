@@ -37,6 +37,11 @@ test('anchors number duplicate headings and ignore code blocks', () => {
   assert.deepEqual([...anchors(text)], ['a', 'usage', 'usage-1']);
 });
 
+test('a longer fence holds a shorter one', () => {
+  const text = ['````md', '```sh', '[a](inside.md)', '```', '````', '[b](outside.md)'].join('\n');
+  assert.deepEqual(links(text).map(l => l.target), ['outside.md']);
+});
+
 test('links finds markdown links, images, src and srcset, but not code', () => {
   const text = [
     '[a](docs/a.md#x) ![b](img/b.png)',

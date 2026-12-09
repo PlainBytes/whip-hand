@@ -31,10 +31,11 @@ function proseLines(text, stripCode = true) {
   const out = [];
   let fence = null;
   text.split(/\r?\n/).forEach((line, i) => {
-    const m = /^\s*(`{3,}|~{3,})/.exec(line);
+    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
     if (m) {
-      if (fence === null) fence = m[1][0];
-      else if (m[1][0] === fence) fence = null;
+      // A fence closes only on the same character, at least as long, with nothing after it.
+      if (fence === null) fence = m[1];
+      else if (m[1][0] === fence[0] && m[1].length >= fence.length && m[2].trim() === '') fence = null;
       return;
     }
     if (fence === null) out.push({ line: stripCode ? line.replace(/`[^`]*`/g, '') : line, n: i + 1 });

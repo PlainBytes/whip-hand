@@ -43,6 +43,11 @@ All three use the same engine, so runs, approvals and cancellation behave the sa
 ## Where to go next
 
 - [Getting started](getting-started.md): install, check your setup, and run your first workflow.
+- [Starter workflows](guides/starter-workflows.md): what `iterate`, `develop`, `factory`,
+  `research` and `author-workflow` do.
+- [Writing workflows](guides/writing-workflows.md): steps, loops, verdicts and inputs.
+- [Stages](guides/stages.md): build a large feature one reviewed stage at a time.
+- [Human steps](guides/human-steps.md): gates, sign-offs and sending work back.
 - [CLI reference](reference/cli.md): every command and option.
 - [Configuration](reference/configuration.md): where Whiphand keeps things, and the settings.
 - [Doctor](reference/doctor.md): what `whiphand doctor` checks, and how to extend it.

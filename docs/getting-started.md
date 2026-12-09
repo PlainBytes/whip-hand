@@ -114,5 +114,7 @@ To follow runs in a terminal UI instead, run `whiphand` on its own. To use the d
 
 ## Next
 
+- [Starter workflows](guides/starter-workflows.md): what each starter workflow does.
+- [Writing workflows](guides/writing-workflows.md): change them or write your own.
 - [CLI reference](reference/cli.md): every command and option.
 - [Configuration](reference/configuration.md): scopes, storage and settings.

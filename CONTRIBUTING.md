@@ -1,0 +1,309 @@
+# Contributing to Whiphand
+
+This page is for working on Whiphand itself: building it, running its checks, regenerating its
+screenshots, packaging it and releasing it. To use Whiphand, start with the [README](README.md)
+and the [docs](docs/).
+
+## Building from source
+
+You need a Rust toolchain (`cargo`) for the CLI, and Node 24 or later to build the desktop app's UI
+and run the test scripts. On Linux the desktop app also needs the webkit2gtk development packages:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+```sh
+npm install
+cargo build --release -p whiphand-cli   # target/release/whiphand
+target/release/whiphand --help          # or: cargo install --path crates/whiphand-cli
+npm run tauri dev -w desktop            # the desktop app in dev mode
+```
+
+The repository holds:
+
+- `crates/whiphand-core`: the engine (workflow schema, runs, runner adapters, doctor), shared by
+  every front end.
+- `crates/whiphand-cli`: the `whiphand` CLI.
+- `crates/whiphand-tui`: the terminal UI, built into the CLI.
+- `crates/whiphand-agent`: the agent the desktop app and the terminal UI talk to over NDJSON
+  JSON-RPC.
+- `apps/desktop`: the Tauri and Fluent UI desktop app, and the browser build served for remote
+  access.
+- `parity/`: the suites that hold the CLI and the desktop app to the same behaviour.
+
+[docs/design.md](docs/design.md) explains the architecture and why it is built the way it is.
+
+## Tests and checks
+
+```sh
+npm test            # every test suite: scripts, Rust, desktop, parity
+npm run verify      # the same checks as CI, in one fail-fast chain
+npm run check:docs  # the published docs pages and every relative link
+```
+
+`npm test` runs every suite in one chain: the script tests (`test:scripts`), the Cargo workspace
+(`test:rust`), the desktop app (`test:desktop`), and the parity suite against freshly built release
+binaries (`build:parity`, then `test:parity`). Each piece also runs on its own under its name. It
+needs `cargo`.
+
+`npm run verify` runs the same checks as CI: root typecheck and tests, the CLI and desktop parity
+suite (`npm run test:parity`, which checks that the desktop app's surface and behaviour match the
+CLI and that the agent still answers as recorded), the desktop app's own tests and build, and
+finally the Rust checks: fmt, clippy and tests for the Cargo workspace at the repo root
+(`crates/*`), and clippy against `apps/desktop/src-tauri`. If `cargo` isn't installed, the Rust
+checks are skipped with a warning instead of failing.
+
+### Parity fixtures
+
+The core parity corpus (`parity/fixtures/core/`) is a set of JSON op lists and the results the
+TypeScript implementation gave for them before it was removed; `cargo test` compares against them.
+After an intended change in behaviour (a template edit, say), run
+`WHIPHAND_UPDATE_GOLDEN=1 cargo test -p whiphand-core --test parity`, which rewrites only the
+results that changed, and review the diff.
+
+The agent's regression check (`parity/agent.test.ts`) plays a scenario corpus that calls every
+protocol method against `target/release/whiphand-agent` and compares the normalised transcripts
+with the ones recorded for the platform in `parity/fixtures/agent/{posix,win32}/`.
+`PARITY_RECORD=1` re-records them. Review the diff, since a recorded change is a change in
+behaviour.
+
+## Docs
+
+The README and the pages under `docs/` are also published on the PlainBytes site. The site reads
+them at the latest release tag, so a docs change shows there with the next release.
+
+- Only the pages listed under `docs:` in [plainbytes.yml](plainbytes.yml) are published, in that
+  order. Add, move or rename a page there in the same change.
+- Start each page with exactly one `# Title`; it becomes the sidebar label.
+- Link between pages with relative paths to the `.md` file. Never link to the site or to this
+  repo's `blob/main` URLs.
+- `docs/design.md` is not published: it is the architecture and the reasons behind it, for
+  contributors.
+- The workflow format reference is `crates/whiphand-core/reference/workflow-authoring.md`. It is
+  compiled into the CLI (`whiphand workflow-reference`) and published as is, so the two never
+  disagree.
+
+`npm run check:docs` (also run by the script tests) fails on a listed page that is missing or has
+no title, and on a relative link or anchor that points nowhere.
+
+## Screenshots
+
+The PNGs in `docs/img/` are generated, not taken by hand. Regenerate them after a UI change and
+commit the result:
+
+```sh
+npm run build:parity              # the release whiphand + whiphand-agent the desktop shots use
+npx playwright install chromium   # once
+npm run screenshots               # all of them; or: -- --only desktop | --only tui, -- --headed
+```
+
+Each screen comes in `-light` and `-dark`, and the pages pick one with `<picture>` and
+`prefers-color-scheme`.
+
+- **Desktop** (`scripts/screenshots/desktop.mjs`): the web build of the desktop app, served by a
+  real `whiphand-agent` over a demo workspace and driven by Playwright Chromium, the same setup
+  as the UI benchmarks (`scripts/bench/ui.mjs`). The demo workspace
+  (`scripts/screenshots/demo-workspace.mjs`, files under `scripts/screenshots/fixtures/`) is a
+  small `shop` repo whose runs are made by the real CLI from command-step workflows that replay
+  canned output. The script then moves them to fixed dates and ids, and freezes the page clock,
+  so nothing in a shot depends on when it was taken.
+- **TUI** (`scripts/screenshots/tui.mjs`): the insta snapshot tests
+  (`crates/whiphand-tui/tests/snapshots.rs`) already build every screen from fixed data. With
+  `WHIPHAND_TUI_SHOTS=<dir>` set, they also write each screen at 110×26, styles included, as
+  JSON. `scripts/screenshots/terminal-html.mjs` renders that as a terminal window for Chromium
+  to capture.
+
+To add a screen:
+
+- Desktop: add an entry to `SCENES` in `scripts/screenshots/desktop.mjs`, with a `prepare(page)`
+  that leaves the page showing the shot. Scenes run in order on one page, so one that starts a
+  run goes last.
+- TUI: add `{ file, snapshot }` to `SCENES` in `scripts/screenshots/tui.mjs`, where `snapshot`
+  is a name passed to `snapshot()` in `snapshots.rs`, or add a new snapshot test first.
+
+Re-running on the same machine reproduces the PNGs byte for byte. Another machine's fonts can
+shift pixels, so regenerate when the UI changed, not as a matter of course.
+
+### Phone check
+
+`npm run mobile-check` opens every screen of the web build at phone size (390×844, touch) in
+the light and dark themes and fails if one scrolls or overflows sideways. It is not part of
+`npm test` and not run in CI. It needs `npm run build:parity` (the release agent),
+`npm run build:web -w desktop` and Chromium (`npx playwright install chromium`, once).
+
+```sh
+npm run mobile-check                          # every scene, both themes
+npm run mobile-check -- --theme dark          # or light; --only runs,doctor; --headed
+```
+
+Its screenshots go to `target/mobile-check/<scene>-<theme>.png`; they are not committed.
+
+## Packaging
+
+Both the CLI and the desktop app build as self-contained executables that need no repo, no
+`npm install` and no Node on the target machine.
+
+```sh
+npm run package:cli       # dist/whiphand (dist/whiphand.exe on Windows): the CLI, a native Rust binary
+npm run package:cli-deb   # Linux: dist/whiphand-cli_<version>_amd64.deb, from dist/whiphand
+npm run package:desktop   # dist/*.deb + dist/*.AppImage on Linux, an NSIS installer on Windows
+npm run package           # the CLI and the desktop app
+npm run reinstall         # Ubuntu: build the .deb, then apt-remove and reinstall it
+```
+
+`dist/whiphand` is the Rust CLI (`crates/whiphand-cli`), about 5.5 MB with the starter workflows
+compiled in. On Linux it is built for musl (`rustup target add x86_64-unknown-linux-musl` once),
+so it is static and runs on any distribution; `node scripts/package/cli.mjs --host` builds for
+this machine's glibc instead. `npm run package:cli` finishes by smoke-testing the binary it built
+(`scripts/package/smoke.mjs`), so a broken CLI is not produced silently.
+
+`npm run package:desktop` builds the browser UI that remote access serves as a Tauri resource,
+then has Tauri's bundler produce a `.deb` to install and an `.AppImage` to run from anywhere (an
+NSIS installer on Windows). The agent is compiled into the app, so there is no Node runtime to
+ship. The one sidecar is the `whiphand` CLI itself (`scripts/package/sidecar.mjs`), which the
+`.deb` installs as `/usr/bin/whiphand` beside `/usr/bin/whiphand-desktop`, and the Windows
+installer beside the app with its folder added to the user's PATH (removed again on uninstall).
+
+`npm run reinstall` is the Ubuntu edit, install and verify loop in one command: it builds the
+`.deb`, removes the installed package, then installs what it just built (`sudo` is used for the
+two apt steps, so expect a password prompt). The removal matters: the version is pinned across
+builds, so `apt-get install` over an already-installed copy of the same version is a no-op and the
+new bundle would silently not land.
+
+The desktop bundles are built natively and link this machine's glibc, so they run on the Ubuntu
+release that built them, not on older ones (the CLI inside them is the static one). Building for
+wider reach means building in an older-glibc container.
+
+### Code signing
+
+The Windows downloads are unsigned: there is no code-signing certificate yet. The seam for one
+exists, `WHIPHAND_SIGN_COMMAND` for `whiphand.exe` and Tauri's `bundle.windows.signCommand` for
+the installer, but both are unset. `WHIPHAND_SIGN_COMMAND` must name a single executable, not a
+full command line with its own arguments: it is resolved and spawned directly, never through a
+shell. Until a certificate is in place, users see Windows SmartScreen's "Windows protected your
+PC" prompt on first run, and antivirus software may flag either binary.
+
+## Releases
+
+Releases are started by hand from GitHub Actions:
+
+1. **Bump the version** in a PR and merge it: `npm run bump -- 0.1.4` writes the version
+   everywhere it lives, `package-lock.json` included.
+2. **Run the release workflow.** On GitHub, go to **Actions → Release → Run workflow**, keep
+   the branch on `main`, enter the version (`0.1.4`), and run it.
+3. **Wait for the build** (about 10–15 minutes). `.github/workflows/release.yml` checks that
+   the version matches the code, then builds Linux and Windows into a draft release: the CLI
+   binaries (`whiphand-linux-x86_64`, static, and `whiphand-windows-x86_64.exe`), the
+   `whiphand-cli` .deb, the desktop bundles (which carry the same CLI as a sidecar),
+   `latest.json` for Tauri's updater, and a `SHA256SUMS` file.
+   It publishes the release as `v0.1.4` only once everything is uploaded, with notes
+   generated from the merged PRs. You can edit the title and notes afterwards.
+
+Releases in this repo are **immutable**: once published, their files can't be changed, and a
+version can't be released twice, even after deleting the release. A mistake ships as a new
+patch version. If the build fails partway, nothing is published and the draft stays hidden:
+re-run the failed jobs from the run page, or run the workflow again with the same version,
+which reuses the draft.
+
+Once the release is public, the `winget` job opens the PR to
+[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) that adds the new version of
+`PlainBytes.Whiphand` (the Windows CLI, as a portable exe). It is skipped until an operator has
+set it up, once:
+
+1. Fork `microsoft/winget-pkgs` under the account that will open the PRs.
+2. Submit the first version by hand: `wingetcreate new
+   https://github.com/PlainBytes/whip-hand/releases/download/v<version>/whiphand-windows-x86_64.exe`,
+   with identifier `PlainBytes.Whiphand`, installer type `portable` and command `whiphand`.
+   The job can only add versions to a package that exists.
+3. Add a classic token of that account with `public_repo` as the `WINGET_TOKEN` secret.
+
+A winget failure never touches the release, which is already published by then; rerun the job.
+The standalone CLI does not update itself: winget, apt or the install scripts do it, while the
+copy inside the desktop bundle updates with the app.
+
+Only the `.AppImage` and the Windows NSIS installer self-update. The `.deb` prompts with a
+link to the release page instead, since Tauri's updater cannot install into a `.deb`.
+
+### The updater signing key
+
+Set up once for this repo. The steps below are kept for a fork or a change of owner, and
+neither can be done by CI:
+
+1. **Generate the key**, on your own machine:
+
+   ```bash
+   npx @tauri-apps/cli signer generate -w ~/.tauri/whiphand-updater.key
+   ```
+
+   Back the private key up somewhere outside GitHub before going further: Tauri's updater
+   only accepts a manifest signed by the key matching the `pubkey` compiled into the
+   installed app. If the private key is lost, every copy already out there is permanently
+   unable to auto-update — there is no recovery path short of every user reinstalling by
+   hand.
+2. **Put the key into the repo and the CI secrets.** The *public* key is committed in
+   `plugins.updater.pubkey` in `apps/desktop/src-tauri/tauri.conf.json`. The private key
+   and its password are repository secrets named `TAURI_SIGNING_PRIVATE_KEY` and
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, which `release.yml` passes to `tauri-action`.
+   `node scripts/version.mjs --check-release` confirms the committed key is no longer the
+   `REPLACE_WITH_OPERATOR_GENERATED_PUBKEY` placeholder.
+
+The release URLs are already resolved, in the two places they are written — the
+`plugins.updater.endpoints` entry in `tauri.conf.json`, and `RELEASE_PAGE_URL` in
+`apps/desktop/src/lib/updater.ts`. Both point at `PlainBytes/whip-hand`. If the repo moves
+to another owner, update both by hand: GitHub redirects the old slug, so nothing breaks the
+day of the move and nothing tells you the values are stale either. The endpoint is the one
+already-installed copies poll, so letting it rot is how a release quietly stops reaching
+anyone; the `RELEASE_PAGE_URL` is the link a `.deb` user is sent to, so a stale one 404s for
+exactly the people who cannot self-update.
+
+`createUpdaterArtifacts` is passed by `release.yml` rather than set in `tauri.conf.json` on
+purpose: set globally it would make every `tauri build` demand the signing key, including
+local `npm run package` and CI's own packaging job, neither of which should need it just to
+prove the bundle still builds.
+
+### Rolling back a bad release (R6)
+
+Every rollback below assumes the updater is actually configured — see "The updater signing
+key" above. That matters here specifically: a release built with the placeholder pubkey
+installs perfectly well and *then* cannot update, so the failure surfaces only when the next
+release fails to reach anyone — at which point none of the rollback below can help, because
+the broken copies are no longer listening.
+
+`.github/workflows/release.yml` uploads the CLI binaries, the Linux/Windows bundles, and
+`latest.json` into each release — the file every installed copy's Tauri updater polls via
+`releases/latest/download/latest.json`. That URL always resolves to whatever GitHub
+currently considers the repository's *latest* release, so un-shipping a bad one is a
+release-metadata operation, not a rebuild:
+
+- On the bad release's page, **Edit** it and tick **Set as a pre-release**. The repo's
+  releases are immutable, but GitHub still allows changing the pre-release and "latest"
+  flags, the title and the notes. **Deleting** the release works too, but it permanently
+  retires that tag name. Either way GitHub stops considering it "latest", and the URL falls
+  back to the most recent full release before it — whose own `latest.json`, uploaded when
+  *it* was current, still points at itself, so already-updated clients see no further prompt.
+- This does not un-install the bad version from a machine that already updated — it only
+  stops the version from reaching anyone else. Whether a given install already has it has to
+  be answered separately (`whiphand --version`, or the app's own version string).
+- Do this **before** debugging the underlying break. Every minute the bad release stays
+  "latest" is another running copy's updater offering it. The fix then ships as a new patch
+  version, not as a re-publish of the bad one.
+
+The workflow builds into a **draft** and publishes it last, and immutable releases are why.
+Once a release is published, GitHub rejects any further asset upload
+(`HTTP 422: Cannot upload assets to an immutable release`), so a flow that publishes first
+and builds after cannot work. Drafts are still writable. The `prepare` job creates the draft,
+or reuses one an earlier failed run left for the same version, and refuses a version that is
+already published or whose tag already exists, since a tag from a deleted immutable release
+can never be reused. `publish` attaches `SHA256SUMS` and only then flips `draft` to false. A
+build that fails partway therefore leaves a hidden draft, not a half-populated public
+release, and never reaches the updater.
+
+Two matrix legs (`ubuntu-24.04`, `windows-latest`) both upload into that draft, addressed
+by the id `prepare` outputs rather than by tag. Both also write its `latest.json`
+— see the `build` job's `max-parallel: 1`, which exists specifically so the second leg's
+read of the current manifest happens after the first leg's write, not concurrently with it
+(confirmed by reading `tauri-action`'s `upload-version-json.ts`: it downloads any existing
+`latest.json` asset, seeds its `platforms` map from that, and only overwrites the keys for
+its own artifacts before re-uploading — a merge on read, not a blind overwrite, but still a
+race if two legs read before either writes).

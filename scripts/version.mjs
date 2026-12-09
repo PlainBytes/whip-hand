@@ -60,7 +60,7 @@ const LOCK_WORKSPACES = PACKAGE_JSON_FILES.map(file => path.posix.dirname(file))
 /**
  * The updater's public key ships as a placeholder on purpose: generating the
  * signing key is an operator step on an operator's machine (`tauri signer
- * generate` — see README), and it cannot be filled in by CI or by an agent.
+ * generate` — see CONTRIBUTING.md), and it cannot be filled in by CI or by an agent.
  *
  * A release built with it still installs fine and then silently cannot update:
  * any manifest that arrives could never be verified. That is invisible until
@@ -192,7 +192,7 @@ function checkRelease() {
   }
   process.stderr.write('unresolved release placeholders — this tag would ship a broken updater:\n');
   for (const line of unresolved) process.stderr.write(`${line}\n`);
-  process.stderr.write('see README, "Releases and auto-update", for the operator steps\n');
+  process.stderr.write('see CONTRIBUTING.md, "The updater signing key", for the operator steps\n');
   return false;
 }
 

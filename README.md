@@ -47,14 +47,7 @@ winget install PlainBytes.Whiphand    # once its first version is accepted into 
 Or download `whiphand-linux-x86_64` / `whiphand-windows-x86_64.exe` from the release yourself and
 check it against `SHA256SUMS`.
 
-From source, you need a Rust toolchain for the CLI, and Node ≥ 24 to build the desktop app's UI
-and run the test scripts:
-
-```bash
-npm install
-cargo build --release -p whiphand-cli   # target/release/whiphand
-target/release/whiphand --help          # or: cargo install --path crates/whiphand-cli && whiphand --help
-```
+To build from source, see [CONTRIBUTING.md](CONTRIBUTING.md#building-from-source).
 
 ## Quickstart
 
@@ -594,40 +587,7 @@ The Files tab reaches the filesystem through Tauri's fs plugin, whose scope
 starts empty and is extended at runtime to directories you explicitly open, pick in a
 folder dialog, or drop on the window; the agent's RPC surface has no file methods.
 
-Prerequisites: Node ≥ 24, a Rust toolchain (`cargo`), and on Linux the webkit2gtk
-dev packages (`libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev
-librsvg2-dev`).
-
-```bash
-npm run tauri dev -w desktop   # launch the desktop app in dev mode
-npm test                       # every test suite: scripts, Rust, desktop, parity
-npm run verify                 # local CI-equivalent gate — see below
-```
-
-`npm test` runs every suite in one chain: the script tests (`test:scripts`), the
-Cargo workspace (`test:rust`), the desktop app (`test:desktop`), and the parity
-suite against freshly built release binaries (`build:parity`, then `test:parity`).
-Each piece also runs on its own under its name. It needs `cargo`.
-
-`npm run verify` runs the same checks as CI in one fail-fast chain: root
-typecheck/tests, the CLI/desktop parity suite (`npm run test:parity` — verifies the
-desktop app's surface and behavior match the CLI, and that the agent still answers
-as recorded, see `parity/`), the desktop app's own tests and build,
-and finally the Rust checks: fmt, clippy and tests for the Cargo workspace at the
-repo root (`crates/*`), and `cargo check` against `apps/desktop/src-tauri`. If
-`cargo` isn't installed, the Rust checks are skipped with a warning instead of failing.
-
-The core parity corpus (`parity/fixtures/core/`) is a set of JSON op lists and the
-results the TypeScript implementation gave for them before it was removed; `cargo test`
-compares against them. After an intended change in behavior (a template edit, say), run
-`WHIPHAND_UPDATE_GOLDEN=1 cargo test -p whiphand-core --test parity`, which rewrites only
-the results that changed, and review the diff.
-
-The agent's regression check (`parity/agent.test.ts`) plays a scenario corpus that
-calls every protocol method against `target/release/whiphand-agent` and compares the
-normalized transcripts with the ones recorded for the platform in
-`parity/fixtures/agent/{posix,win32}/`. `PARITY_RECORD=1` re-records them; review the
-diff, since a recorded change is a change in behavior.
+Building the app, running its tests and packaging it are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **Wayland troubleshooting**: if the desktop window opens with a blank webview under
 Wayland/webkitgtk, set `WEBKIT_DISABLE_COMPOSITING_MODE=1` and
@@ -768,63 +728,8 @@ whiphand treats Windows as one more platform with one way to do paths and proces
   remote-access token file is `0666` on Windows (file permissions there only toggle read-only); `doctor` says so. WSL is
   neither supported nor blocked — it is Linux as far as whiphand is concerned.
 
-## Standalone binaries
-
-Both artifacts can be built as self-contained executables that need no repo, no
-`npm install`, and no Node on the target machine.
-
-```bash
-npm run package:cli       # dist/whiphand (dist/whiphand.exe on Windows) — the CLI, a native Rust binary
-npm run package:cli-deb   # Linux: dist/whiphand-cli_<version>_amd64.deb, from dist/whiphand
-npm run package:desktop   # dist/*.deb + dist/*.AppImage on Linux, an NSIS installer on Windows
-npm run package           # the CLI and the desktop app
-npm run reinstall         # Ubuntu: build the .deb, then apt-remove and reinstall it
-```
-
-`dist/whiphand` is the Rust CLI (`crates/whiphand-cli`), about 5.5 MB with the starter
-workflows compiled in. Copy it anywhere on PATH and run `whiphand` as usual. On Linux it is
-built for musl (`rustup target add x86_64-unknown-linux-musl` once), so it is static and runs on
-any distribution; `node scripts/package/cli.mjs --host` builds for this machine's glibc instead.
-`claude` / `copilot` / `opencode` are still runtime prerequisites;
-`whiphand doctor` reports them, along with everything else this machine needs.
-
-`npm run package:desktop` builds the browser UI that remote access serves as a Tauri
-resource, then has Tauri's bundler produce a `.deb` to install and an `.AppImage` to run
-from anywhere (an NSIS installer on Windows). The agent is compiled into the app, so
-there is no Node runtime to ship. The one sidecar is the `whiphand` CLI itself
-(`scripts/package/sidecar.mjs`), which the `.deb` installs as `/usr/bin/whiphand` beside
-`/usr/bin/whiphand-desktop`, and the Windows installer beside the app with its folder added
-to the user's PATH (removed again on uninstall). `npm run package:cli` finishes by smoke-testing
-the binary it built (`scripts/package/smoke.mjs`), so a broken CLI is not produced silently.
-
-`npm run reinstall` is the Ubuntu edit/install/verify loop in one command: it builds the
-`.deb`, removes the installed package, then installs what it just built (`sudo` is used
-for the two apt steps, so expect a password prompt). The removal is not just tidiness —
-the version is pinned across builds, so `apt-get install` over an already-installed
-`0.1.0` is a no-op and the new bundle would silently not land.
-
-**The desktop bundles are built natively and link this machine's glibc**, so they run on the
-Ubuntu release that built them, not on older ones (the CLI inside them is the static one). Building for wider reach means building in
-an older-glibc container.
-
-**Releases are started by hand from GitHub Actions**: bump the version
-(`npm run bump -- 0.1.4`) in a PR and merge it, then on GitHub go to
-**Actions → Release → Run workflow** on `main` and enter `0.1.4`. Releases are immutable, so
-a version can only be released once. See `docs/design.md` for the full release,
-auto-update, and updater-signing-key process, for setting up winget, and for how to roll
-back a bad release.
-
-**Windows downloads are unsigned.** There is no code-signing certificate yet — the seam for
-one exists (`WHIPHAND_SIGN_COMMAND` for `whiphand.exe`, Tauri's `bundle.windows.signCommand`
-for the installer) but is unset. `WHIPHAND_SIGN_COMMAND` must name a single executable, not
-a full command line with its own arguments — it is resolved and spawned directly, never
-through a shell. Expect Windows SmartScreen's "Windows protected your PC" prompt on first
-run, and don't be surprised if antivirus software flags either binary: a ~110 MB
-`postject`-modified `node.exe` and an installer with no publisher signature are both shapes
-heuristic scanners dislike. Neither is a defect in the build; both go away once a real
-certificate is in place.
-
 ## Docs
 
 - `docs/design.md` — why this exists, the architecture, and every workflow-format detail
+- [CONTRIBUTING.md](CONTRIBUTING.md) — building, testing, packaging and releasing whiphand
 - `SECURITY.md` — how to report a security vulnerability privately, and which versions get fixes

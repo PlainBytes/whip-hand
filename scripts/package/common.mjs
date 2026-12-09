@@ -13,7 +13,7 @@ export const distDir = path.join(repoRoot, 'dist');
  * sign in place and exit non-zero on failure.
  *
  * WHIPHAND_SIGN_COMMAND must name a single executable, not a full command
- * line with its own arguments (see README): resolving it through the launch
+ * line with its own arguments (see CONTRIBUTING.md): resolving it through the launch
  * seam is what stops shell metacharacters in an operator-supplied command
  * string from injecting arbitrary commands, and a multi-word command line has
  * nowhere to be split back apart once it is treated as a single executable

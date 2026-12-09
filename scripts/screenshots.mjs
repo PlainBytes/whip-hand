@@ -9,7 +9,7 @@
  *   npm run screenshots -- --headed      # watch the desktop scenes
  *
  * Needs the release agent (`npm run build:parity`) and Chromium
- * (`npx playwright install chromium`). See docs/img/README.md.
+ * (`npx playwright install chromium`). See CONTRIBUTING.md, "Screenshots".
  */
 import fs from 'node:fs';
 import path from 'node:path';

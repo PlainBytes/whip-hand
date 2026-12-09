@@ -199,7 +199,7 @@ jobs:
   # The CLI on winget (PlainBytes.Whiphand, a portable exe): opens the PR to
   # microsoft/winget-pkgs that adds this version. The first version is
   # submitted by hand, and this job is skipped until the WINGET_TOKEN secret
-  # exists (README, "Releases"). A failure here leaves the release itself
+  # exists (CONTRIBUTING.md, "Releases"). A failure here leaves the release itself
   # published and whole.
   winget:
     needs: [prepare, publish]

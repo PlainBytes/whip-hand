@@ -122,7 +122,7 @@ or `global:<name>`. `new-workflow` writes to project by default, to workspace wi
 to global with `--global`. Config layers the same way: global (`~/.whiphand/config.yaml`), then the
 workspace's data dir, then the project's `.whiphand/config.yaml`; the later one wins.
 
-A workspace's [secrets](#restricting-mcp-servers-and-plugins) are always in
+A workspace's [secrets](#workflow-format) are always in
 `~/.whiphand/<basename>-<hash6>/secrets.yaml`, even with `local` storage, so they stay out of the
 repository. That file alone doesn't make the workspace user-stored.
 

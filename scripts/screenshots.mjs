@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Regenerates the README screenshots in docs/screenshots/: the desktop app
+ * Regenerates the README screenshots in docs/img/: the desktop app
  * (web build + a real agent over a demo workspace) and the terminal UI (the
  * snapshot tests' screens), each in a light and a dark theme.
  *
@@ -9,7 +9,7 @@
  *   npm run screenshots -- --headed      # watch the desktop scenes
  *
  * Needs the release agent (`npm run build:parity`) and Chromium
- * (`npx playwright install chromium`). See docs/screenshots/README.md.
+ * (`npx playwright install chromium`). See docs/img/README.md.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +20,7 @@ import { captureDesktop } from './screenshots/desktop.mjs';
 
 const PARTS = ['desktop', 'tui'];
 const THEMES = ['light', 'dark'];
-export const OUT_DIR = path.join(repoRoot, 'docs/screenshots');
+export const OUT_DIR = path.join(repoRoot, 'docs/img');
 
 const { values } = parseArgs({
   options: {

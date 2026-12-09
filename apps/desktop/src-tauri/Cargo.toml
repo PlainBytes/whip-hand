@@ -8,6 +8,7 @@ name = "whiphand-desktop"
 version = "0.20.0"
 description = "Whiphand desktop shell"
 edition = "2021"
+license = "MIT"
 
 [lib]
 # Needed so cdylib and the binary target below can both link against the

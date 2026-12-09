@@ -17,7 +17,7 @@
  * does, and GitHub redirects the old slug in the meantime. Keep it in step with
  * `plugins.updater.endpoints` in tauri.conf.json — that one is the endpoint an
  * already-installed client polls, so it going stale is the expensive half. See
- * README, "Releases and auto-update".
+ * CONTRIBUTING.md, "The updater signing key".
  */
 export const RELEASE_PAGE_URL = 'https://github.com/PlainBytes/whip-hand/releases/latest';
 

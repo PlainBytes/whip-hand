@@ -15,7 +15,7 @@
  * `known-broken` (offenders are printed; flip it to `clean` once its layout is
  * fixed — the run says so when a known-broken scene passes). A scene whose
  * `prepare` throws fails the run either way. Screenshots go to
- * target/mobile-check/<scene>-<theme>.png, never into docs/screenshots.
+ * target/mobile-check/<scene>-<theme>.png, never into docs/img.
  *
  * Needs the release agent (`npm run build:parity`) and Chromium
  * (`npx playwright install chromium`), so it is not part of `npm test`.

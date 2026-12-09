@@ -1,0 +1,91 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { anchors, checkDocs, links, manifestDocs, slug } from './check-docs.mjs';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** A throwaway repo holding `files` (path -> content); removed after `fn`. */
+function withRepo(files, fn) {
+  const root = mkdtempSync(path.join(tmpdir(), 'check-docs-'));
+  try {
+    for (const [rel, content] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+      writeFileSync(path.join(root, rel), content);
+    }
+    return fn(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('the repository\'s own docs pass', () => {
+  assert.deepEqual(checkDocs(repoRoot), []);
+});
+
+test('slug follows GitHub: lower case, punctuation dropped, spaces to hyphens', () => {
+  assert.equal(slug('What runs cost (`whiphand report`)'), 'what-runs-cost-whiphand-report');
+  assert.equal(slug('Checking your setup'), 'checking-your-setup');
+  assert.equal(slug('Step limits (timeout_ms, max_budget_usd)'), 'step-limits-timeout_ms-max_budget_usd');
+});
+
+test('anchors number duplicate headings and ignore code blocks', () => {
+  const text = '# A\n## Usage\n```sh\n# not a heading\n```\n## Usage\n';
+  assert.deepEqual([...anchors(text)], ['a', 'usage', 'usage-1']);
+});
+
+test('a longer fence holds a shorter one', () => {
+  const text = ['````md', '```sh', '[a](inside.md)', '```', '````', '[b](outside.md)'].join('\n');
+  assert.deepEqual(links(text).map(l => l.target), ['outside.md']);
+});
+
+test('links finds markdown links, images, src and srcset, but not code', () => {
+  const text = [
+    '[a](docs/a.md#x) ![b](img/b.png)',
+    '<source srcset="img/dark.png"><img src="img/light.png">',
+    '`[c](not-a-link.md)`',
+    '```md',
+    '[d](also-not.md)',
+    '```',
+  ].join('\n');
+  assert.deepEqual(links(text).map(l => l.target), ['docs/a.md#x', 'img/b.png', 'img/light.png', 'img/dark.png']);
+});
+
+test('manifestDocs reads strings and path/title entries', () => {
+  withRepo({ 'plainbytes.yml': 'name: X\nsummary: Y\ndocs:\n  - docs/index.md\n  - path: docs/b.md\n    title: B\n' }, root => {
+    assert.deepEqual(manifestDocs(root), [{ path: 'docs/index.md' }, { path: 'docs/b.md', title: 'B' }]);
+  });
+});
+
+test('a missing or untitled docs page is reported', () => {
+  withRepo({
+    'plainbytes.yml': 'docs:\n  - docs/index.md\n  - docs/gone.md\n  - docs/untitled.md\n  - docs/two.md\n',
+    'docs/index.md': '# Home\n',
+    'docs/untitled.md': 'Text first.\n',
+    'docs/two.md': '# One\n\n# Two\n',
+  }, root => {
+    assert.deepEqual(checkDocs(root), [
+      'plainbytes.yml: docs page docs/gone.md does not exist',
+      'docs/untitled.md:1: a docs page must start with a "# " title',
+      'docs/two.md:3: a docs page has exactly one "# " title',
+    ]);
+  });
+});
+
+test('broken files, broken anchors and site URLs are reported', () => {
+  withRepo({
+    'plainbytes.yml': 'docs:\n  - docs/index.md\n',
+    'README.md': '# X\n\n[ok](docs/index.md#usage) [bad](docs/index.md#nope) [gone](docs/gone.md) [self](#x)\n',
+    'docs/index.md': '# Home\n\n## Usage\n\n[site](https://plainbytes.github.io/whip-hand/docs/) [web](https://example.com)\n',
+    'docs/notes.md': '[blob](https://github.com/PlainBytes/whip-hand/blob/main/README.md)\n',
+  }, root => {
+    assert.deepEqual(checkDocs(root), [
+      'README.md:3: docs/index.md#nope names no heading in docs/index.md',
+      'README.md:3: docs/gone.md does not exist',
+      'docs/index.md:5: use a relative link instead of https://plainbytes.github.io/whip-hand/docs/',
+    ]);
+  });
+});

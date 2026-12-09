@@ -26,11 +26,13 @@
     "reinstall": "node scripts/package/reinstall.mjs",
     "bump": "node scripts/version.mjs",
     "screenshots": "node scripts/screenshots.mjs",
-    "mobile-check": "node scripts/mobile-check.mjs"
+    "mobile-check": "node scripts/mobile-check.mjs",
+    "check:docs": "node scripts/check-docs.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "playwright-core": "^1.65.2",
     "typescript": "^5.9.0"
-  }
+  },
+  "license": "MIT"
 }

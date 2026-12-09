@@ -494,7 +494,9 @@ layer 1 quietly weaker than it looks without layer 2 to still catch the result.
 
 ## Workflow format
 
-A workflow is a `<name>.yaml` file in one of three scopes (see [Storage and scopes](#storage-and-scopes)).
+_The user guide is [Writing workflows](guides/writing-workflows.md). This section covers how and why it works._
+
+A workflow is a `<name>.yaml` file in one of three scopes (see [Configuration](reference/configuration.md#workflow-scopes)).
 `whiphand workflow-reference` prints a compact authoring reference compiled into the binary (`crates/whiphand-core/reference/workflow-authoring.md`).
 Every step declares a `kind`; a step with no `kind` defaults to `agent`.
 
@@ -671,6 +673,8 @@ labelled, so a prompt never has to guess whether an attached log is the one that
 
 ### Command steps and shell injection
 
+_The user guide is [Writing workflows](guides/writing-workflows.md#command-steps). This section covers how and why it works._
+
 A `command` step's `run:` goes through **one POSIX shell dialect on every OS**: `/bin/sh` on
 POSIX, and on Windows the `sh.exe` (or `bash.exe`) that Git for Windows brings, discovered
 by *derivation from the resolved `git`* (`<git>\..\..\usr\bin\sh.exe`, `bin\sh.exe`, then
@@ -718,7 +722,7 @@ referenced" holds by construction. A referenced input over the platform's enviro
 naming the input and its size. Two input keys that map to one variable (`a-b` and `a_b`), and two
 `inputs:` step ids that map to one `WHIPHAND_ARTIFACT_*` name, are rejected at parse time.
 
-**Three breaking changes**, in the changelog and the README:
+**Three breaking changes**, in the changelog and the [Windows guide](guides/windows.md):
 
 1. On Windows the default shell is no longer `cmd.exe`. A workflow that implicitly assumed `cmd`
    must be rewritten for `/bin/sh`.
@@ -830,6 +834,8 @@ Whether a runner can actually *look at* an image it is pointed to is the runner'
 
 ## Cycles
 
+_The user guide is [Writing workflows](guides/writing-workflows.md#loops). This section covers how and why it works._
+
 `execute → review → execute → review, until the findings are resolved` is the loop the tool
 exists to run, so it is a construct in the workflow rather than a policy in the config:
 
@@ -923,6 +929,8 @@ inside one. A verdict step inside an explicit loop is governed by the loop, and
 (`report` / `interactive`) so there is one set of words, not two.
 
 ## Stages
+
+_The user guide is [Stages](guides/stages.md). This section covers how and why it works._
 
 `kind: stages` is what a plan too large to review as one diff needs: instead of running its
 `steps` body once over one input, like a loop does, it runs that body once per file in a
@@ -1093,6 +1101,8 @@ work a human has already answered.
 
 ### Deterministic stage checks (`whiphand check-stage`)
 
+_The user guide is [Stages](guides/stages.md#checking-stages-without-tokens). This section covers how and why it works._
+
 An AI reviewer should not spend turns on mechanical facts: did the stage change anything, did
 it stay in its files, does the report say what really changed, do its tests pass. `whiphand
 check-stage` checks those for no tokens, so a workflow can run it as a `command` step with
@@ -1225,7 +1235,8 @@ them, then `VERDICT: PASS` or `VERDICT: FAIL`.
 ## Agent restrictions
 
 `mcp:` and `plugins:` (workflow level, overridable per agent step) narrow what an agent step
-may use. The user-facing description is in the README; this is why it works the way it does.
+may use. The user guide is [MCP servers and plugins](guides/mcp-and-plugins.md); this is why it
+works the way it does.
 
 **Resolution.** `engine/restrictions.rs` holds one pure `resolve(workflow, step)`, so the
 precedence lives in a single place: the step's setting if present, else the workflow's, else
@@ -1297,6 +1308,8 @@ copied from config into the per-step file inside the engine process.
 
 ## Per-run restriction overrides
 
+_The user guide is [MCP servers and plugins](guides/mcp-and-plugins.md#changing-them-for-one-run). This section covers how and why it works._
+
 One run can change what `mcp:` and `plugins:` allow without editing the workflow file.
 `engine/run_overrides.rs` holds the types and the patch.
 
@@ -1330,6 +1343,8 @@ run and with `--resume`; both repeat. Without `STEP=` the target is the workflow
 kind given twice is a usage error. The TUI has no equivalent.
 
 ## Built-in tool allowlists (`tools:`)
+
+_The user guide is [Costs and budgets](guides/costs-and-budgets.md#making-steps-cheaper). This section covers how and why it works._
 
 Every spawn pays for the tool definitions and system prompt sections its runner loads,
 whether the step uses them or not: measured on one claude install, a headless spawn
@@ -1405,6 +1420,8 @@ what they were.
 
 ## Step limits (`timeout_ms`, `max_budget_usd`)
 
+_The user guide is [Costs and budgets](guides/costs-and-budgets.md#limiting-one-step). This section covers how and why it works._
+
 Two optional agent-step fields bound what one step may take. A step with neither spawns
 exactly as before: no extra flag, no extra event.
 
@@ -1469,6 +1486,8 @@ names a model the runner may switch to instead. A step without it spawns exactly
   before it spawns.
 
 ## Run budget (`budget:`, `--max-cost`, `--extra-budget`)
+
+_The user guide is [Costs and budgets](guides/costs-and-budgets.md#limiting-a-run). This section covers how and why it works._
 
 `budget: { usd: <n> }` at the workflow root caps what a whole run may record spending;
 `whiphand run --max-cost <usd>` (the desktop's New Run "Max cost (USD)") replaces it for one
@@ -1539,6 +1558,8 @@ and emit nothing extra.
   against.
 
 ## Cost report (`whiphand report`)
+
+_The user guide is [Costs and budgets](guides/costs-and-budgets.md#the-cost-report). This section covers how and why it works._
 
 `whiphand report [--since <date>] [--workflow <name>] [--csv] [-C <dir>]` answers "which steps
 cost what, across runs" without spending anything: it reads the `run.json` of every run under
@@ -1638,6 +1659,8 @@ step in every file on first save.
 
 ## Human steps
 
+_The user guide is [Human steps](guides/human-steps.md). This section covers how and why it works._
+
 `manual` and `approval` steps stop the run and ask. Core never touches a terminal, so —
 exactly as with an interactive session — it builds the question and hands it to the
 frontend through `Frontend.runManual`:
@@ -1716,7 +1739,7 @@ approve-with-notes; and without `show_diff: true`, where there are no files to c
 and it degrades to an overall comment only. `whiphand run` prints them to stderr with the
 same `⚠` prefix a resumed run's own warnings use.
 
-**The pattern `iterate` uses** (and `research`, under its own step names). An outer loop,
+**The pattern `iterate` uses** (and `research`, without the checks loop). An outer loop,
 `until: sign-off`, wraps the inner implement/review cycle and the sign-off step itself:
 
 ```yaml
@@ -2128,6 +2151,8 @@ fails or meaningfully delays a run, and a dry run skips it entirely.
 
 ## Worktrees
 
+_The user guide is [Worktrees and workspaces](guides/worktrees.md). This section covers how and why it works._
+
 A run can execute in its own git worktree on its own new branch, so two runs of the same workflow
 proceed side by side without sharing a checkout. It is a property of the *run*, decided before
 step one.
@@ -2251,85 +2276,15 @@ Templates written for the older flow, which fetched inside the worktree with a `
 redundant. `whiphand init` writes templates to new workspaces only; an existing workspace keeps its
 copies until you replace them.
 
-## Storage and scopes
+## Storage, scopes and configuration
 
-**The user root.** Per-user state lives in `~/.whiphand` on every platform; `WHIPHAND_CONFIG_HOME`
-overrides it. On first run (when the override is not set) the global `config.yaml` and
-`workflows/*.yaml` are copied once from the legacy per-platform config folder
-(`~/.config/whiphand`, `~/Library/Application Support/whiphand`, `%APPDATA%\whiphand`). Nothing is
-overwritten and the legacy files stay.
-
-**The workspace key** is `<basename>-<hash6>`: the folder's lowercased, filesystem-safe basename
-(at most 24 characters) and six hex digits of a hash of its canonical path. The workspace's user
-folder is `<user root>/<key>`.
-
-**Storage modes.** A workspace's *data dir* holds its runs (`runs/`), worktrees (`wt/`) and
-workspace `config.yaml`.
-
-- **Local** (the default, and every workspace that existed before): the data dir is
-  `<workspace>/.whiphand`.
-- **User**: the data dir is the user folder `<user root>/<key>`, which holds a `workspace.yaml`
-  marker with the workspace's `path:`. A workspace is in user storage only when that marker names
-  this very path; a missing, unreadable or mismatched marker (a key collision) means local.
-
-An explicit `artifacts_dir` in the config still decides where runs go.
-
-**Workflow scopes and priority.** Three scopes, searched in this order for a bare name:
-
-1. **project**: `<workspace>/.whiphand/workflows/`, committed with the repository to share with a team.
-2. **workspace**: `<user root>/<key>/workflows/`, private to this workspace and outside the repository.
-3. **global**: `<user root>/workflows/`, reused by every workspace.
-
-The first match wins and same-named workflows in later scopes are shadowed (listed as such).
-`project:<name>`, `workspace:<name>` and `global:<name>` select a scope explicitly; a path to a YAML
-file bypasses lookup. `whiphand new-workflow` writes to project by default, `--workspace` to the
-workspace scope and `--global` to global.
-
-**`init` choices.** `whiphand init --storage <local|user> --workflows <local|global>` (asked on a
-terminal when omitted; the TUI and desktop app ask too). `--storage user` writes the marker.
-`--workflows local` copies the starter workflows into this workspace's project scope;
-`--workflows global` adds only the missing ones to the global folder. For example,
-`whiphand init --storage user --workflows global` keeps the data in the user folder and the starter workflows global.
-
-## Workspace configuration
-
-Config layers, later over earlier: built-in defaults, the **global** `<user root>/config.yaml`,
-the **workspace** `config.yaml` in the data dir (read only in user storage; in local storage it is
-the project file below), then the **project** `<workspace>/.whiphand/config.yaml`. `whiphand config
-set` writes the workspace layer, or the global one with `--global`. Settings are kept separate from
-portable workflows so a workflow can be shared across workspaces with different policies:
-
-```yaml
-defaults:
-  runner: claude
-on_findings: report        # report | loop | interactive
-loop:
-  max_iterations: 3
-artifacts_dir: .whiphand/runs   # default: <data dir>/runs
-runs:
-  max_retained: null
-  auto_name: false
-  max_attachment_mb: 25    # per-file cap on --attach / the New Run dialog's attachments
-```
-
-`on_findings` governs what happens when a review step reports problems — deliberately a
-per-workspace choice rather than something the tool hardcodes:
-
-- **`report`** (default) — write the findings artifact and end the run. No follow-up
-  action is taken automatically; the operator decides what to do next. No risk of runaway
-  spend.
-- **`loop`** — feed the findings back into the `execute` step for another pass, bounded by
-  `max_iterations`. Requires the reviewer to emit a structured pass/fail signal `whiphand` can
-  act on, not just prose. Predates `kind: loop` and is inferred rather than declared (it
-  rewinds to the nearest earlier `writes: true` step); prefer an explicit loop, which says
-  in the workflow what this only implies.
-- **`interactive`** — hand the operator a live session with the findings preloaded, using
-  the same mint-then-resume-harvest mechanism as the plan step.
-
-A workflow may set its own `on_findings`, overriding the workspace default for that workflow
-specifically.
+Where a workspace's data, workflows and settings live, how the three workflow scopes and the
+config layers resolve, and what `on_findings` does are in
+[Configuration](reference/configuration.md).
 
 ## Desktop app architecture
+
+_The user guides are [Desktop app](guides/desktop-app.md) and [Terminal UI](guides/terminal-ui.md). This section covers how the app is built._
 
 Three principles hold the desktop shell to the same guarantees as the CLI:
 
@@ -2499,124 +2454,5 @@ These are plausible follow-ups, not commitments.
 
 ## Releases
 
-Releases are started by hand from GitHub Actions:
-
-1. **Bump the version** in a PR and merge it: `npm run bump -- 0.1.4` writes the version
-   everywhere it lives, `package-lock.json` included.
-2. **Run the release workflow.** On GitHub, go to **Actions → Release → Run workflow**, keep
-   the branch on `main`, enter the version (`0.1.4`), and run it.
-3. **Wait for the build** (about 10–15 minutes). `.github/workflows/release.yml` checks that
-   the version matches the code, then builds Linux and Windows into a draft release: the CLI
-   binaries (`whiphand-linux-x86_64`, static, and `whiphand-windows-x86_64.exe`), the
-   `whiphand-cli` .deb, the desktop bundles (which carry the same CLI as a sidecar),
-   `latest.json` for Tauri's updater, and a `SHA256SUMS` file.
-   It publishes the release as `v0.1.4` only once everything is uploaded, with notes
-   generated from the merged PRs. You can edit the title and notes afterwards.
-
-Releases in this repo are **immutable**: once published, their files can't be changed, and a
-version can't be released twice, even after deleting the release. A mistake ships as a new
-patch version. If the build fails partway, nothing is published and the draft stays hidden:
-re-run the failed jobs from the run page, or run the workflow again with the same version,
-which reuses the draft.
-
-Once the release is public, the `winget` job opens the PR to
-[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) that adds the new version of
-`PlainBytes.Whiphand` (the Windows CLI, as a portable exe). It is skipped until an operator has
-set it up, once:
-
-1. Fork `microsoft/winget-pkgs` under the account that will open the PRs.
-2. Submit the first version by hand: `wingetcreate new
-   https://github.com/PlainBytes/whip-hand/releases/download/v<version>/whiphand-windows-x86_64.exe`,
-   with identifier `PlainBytes.Whiphand`, installer type `portable` and command `whiphand`.
-   The job can only add versions to a package that exists.
-3. Add a classic token of that account with `public_repo` as the `WINGET_TOKEN` secret.
-
-A winget failure never touches the release, which is already published by then; rerun the job.
-The standalone CLI does not update itself: winget, apt or the install scripts do it, while the
-copy inside the desktop bundle updates with the app.
-
-Only the `.AppImage` and the Windows NSIS installer self-update. The `.deb` prompts with a
-link to the release page instead, since Tauri's updater cannot install into a `.deb`.
-
-### The updater signing key
-
-Set up once for this repo. The steps below are kept for a fork or a change of owner, and
-neither can be done by CI:
-
-1. **Generate the key**, on your own machine:
-
-   ```bash
-   npx @tauri-apps/cli signer generate -w ~/.tauri/whiphand-updater.key
-   ```
-
-   Back the private key up somewhere outside GitHub before going further: Tauri's updater
-   only accepts a manifest signed by the key matching the `pubkey` compiled into the
-   installed app. If the private key is lost, every copy already out there is permanently
-   unable to auto-update — there is no recovery path short of every user reinstalling by
-   hand.
-2. **Put the key into the repo and the CI secrets.** The *public* key is committed in
-   `plugins.updater.pubkey` in `apps/desktop/src-tauri/tauri.conf.json`. The private key
-   and its password are repository secrets named `TAURI_SIGNING_PRIVATE_KEY` and
-   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, which `release.yml` passes to `tauri-action`.
-   `node scripts/version.mjs --check-release` confirms the committed key is no longer the
-   `REPLACE_WITH_OPERATOR_GENERATED_PUBKEY` placeholder.
-
-The release URLs are already resolved, in the two places they are written — the
-`plugins.updater.endpoints` entry in `tauri.conf.json`, and `RELEASE_PAGE_URL` in
-`apps/desktop/src/lib/updater.ts`. Both point at `PlainBytes/whip-hand`. If the repo moves
-to another owner, update both by hand: GitHub redirects the old slug, so nothing breaks the
-day of the move and nothing tells you the values are stale either. The endpoint is the one
-already-installed copies poll, so letting it rot is how a release quietly stops reaching
-anyone; the `RELEASE_PAGE_URL` is the link a `.deb` user is sent to, so a stale one 404s for
-exactly the people who cannot self-update.
-
-`createUpdaterArtifacts` is passed by `release.yml` rather than set in `tauri.conf.json` on
-purpose: set globally it would make every `tauri build` demand the signing key, including
-local `npm run package` and CI's own packaging job, neither of which should need it just to
-prove the bundle still builds.
-
-### Rolling back a bad release (R6)
-
-Every rollback below assumes the updater is actually configured — see "The updater signing
-key" above. That matters here specifically: a release built with the placeholder pubkey
-installs perfectly well and *then* cannot update, so the failure surfaces only when the next
-release fails to reach anyone — at which point none of the rollback below can help, because
-the broken copies are no longer listening.
-
-`.github/workflows/release.yml` uploads the CLI binaries, the Linux/Windows bundles, and
-`latest.json` into each release — the file every installed copy's Tauri updater polls via
-`releases/latest/download/latest.json`. That URL always resolves to whatever GitHub
-currently considers the repository's *latest* release, so un-shipping a bad one is a
-release-metadata operation, not a rebuild:
-
-- On the bad release's page, **Edit** it and tick **Set as a pre-release**. The repo's
-  releases are immutable, but GitHub still allows changing the pre-release and "latest"
-  flags, the title and the notes. **Deleting** the release works too, but it permanently
-  retires that tag name. Either way GitHub stops considering it "latest", and the URL falls
-  back to the most recent full release before it — whose own `latest.json`, uploaded when
-  *it* was current, still points at itself, so already-updated clients see no further prompt.
-- This does not un-install the bad version from a machine that already updated — it only
-  stops the version from reaching anyone else. Whether a given install already has it has to
-  be answered separately (`whiphand --version`, or the app's own version string).
-- Do this **before** debugging the underlying break. Every minute the bad release stays
-  "latest" is another running copy's updater offering it. The fix then ships as a new patch
-  version, not as a re-publish of the bad one.
-
-The workflow builds into a **draft** and publishes it last, and immutable releases are why.
-Once a release is published, GitHub rejects any further asset upload
-(`HTTP 422: Cannot upload assets to an immutable release`), so a flow that publishes first
-and builds after cannot work. Drafts are still writable. The `prepare` job creates the draft,
-or reuses one an earlier failed run left for the same version, and refuses a version that is
-already published or whose tag already exists, since a tag from a deleted immutable release
-can never be reused. `publish` attaches `SHA256SUMS` and only then flips `draft` to false. A
-build that fails partway therefore leaves a hidden draft, not a half-populated public
-release, and never reaches the updater.
-
-Two matrix legs (`ubuntu-24.04`, `windows-latest`) both upload into that draft, addressed
-by the id `prepare` outputs rather than by tag. Both also write its `latest.json`
-— see the `build` job's `max-parallel: 1`, which exists specifically so the second leg's
-read of the current manifest happens after the first leg's write, not concurrently with it
-(confirmed by reading `tauri-action`'s `upload-version-json.ts`: it downloads any existing
-`latest.json` asset, seeds its `platforms` map from that, and only overwrites the keys for
-its own artifacts before re-uploading — a merge on read, not a blind overwrite, but still a
-race if two legs read before either writes).
+How releases are built, published, signed for the updater and rolled back is in
+[CONTRIBUTING.md](../CONTRIBUTING.md#releases).

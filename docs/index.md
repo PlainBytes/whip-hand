@@ -33,10 +33,11 @@ steering it by hand. For example:
 
 ## Three ways to drive it
 
-- **The CLI** (`whiphand run …`) for scripts and quick runs.
-- **The terminal UI** (`whiphand` on its own) for terminals, tmux and SSH.
-- **The desktop app** for a full view of runs, diffs, reviews and the workflow editor, and
-  optionally a browser on your network.
+- **The [CLI](reference/cli.md)** (`whiphand run …`) for scripts and quick runs.
+- **The [terminal UI](guides/terminal-ui.md)** (`whiphand` on its own) for terminals, tmux and
+  SSH.
+- **The [desktop app](guides/desktop-app.md)** for a full view of runs, diffs, reviews and the
+  workflow editor, and optionally a browser on your network.
 
 All three use the same engine, so runs, approvals and cancellation behave the same in each.
 
@@ -52,6 +53,9 @@ All three use the same engine, so runs, approvals and cancellation behave the sa
   repositories.
 - [MCP servers and plugins](guides/mcp-and-plugins.md): what each step may use, and secrets.
 - [Costs and budgets](guides/costs-and-budgets.md): limits, leaner steps and the cost report.
+- [Desktop app](guides/desktop-app.md): runs, reviews and the workflow editor in a window, and
+  remote access from a browser.
+- [Terminal UI](guides/terminal-ui.md): the same from a terminal, tmux or SSH.
 - [Windows](guides/windows.md): what to install and what differs.
 - [CLI reference](reference/cli.md): every command and option.
 - [Configuration](reference/configuration.md): where Whiphand keeps things, and the settings.

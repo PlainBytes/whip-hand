@@ -109,8 +109,8 @@ the work on your current branch. `whiphand run --resume <run id>` continues a st
 The run's files are in `<data dir>/runs/<run id>/`: the plan, the reports, the logs, and
 `run.json` with every step's status and cost.
 
-To follow runs in a terminal UI instead, run `whiphand` on its own. To use the desktop app, run
-`whiphand desktop`.
+To follow runs in the [terminal UI](guides/terminal-ui.md) instead, run `whiphand` on its own. To
+use the [desktop app](guides/desktop-app.md), run `whiphand desktop`.
 
 ## Next
 

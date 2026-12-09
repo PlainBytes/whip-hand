@@ -195,9 +195,9 @@ whiphand config set defaults.runner copilot --global
 
 ### tui
 
-Opens the terminal UI on the working folder, or on `-C <dir>`.
+Opens the [terminal UI](../guides/terminal-ui.md) on the working folder, or on `-C <dir>`.
 
 ### desktop
 
-Starts the desktop app. It looks beside `whiphand`, then on PATH
+Starts the [desktop app](../guides/desktop-app.md). It looks beside `whiphand`, then on PATH
 (and on Windows in the installer's folders). `WHIPHAND_DESKTOP` names the executable outright.

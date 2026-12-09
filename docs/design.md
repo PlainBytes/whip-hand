@@ -2284,6 +2284,8 @@ config layers resolve, and what `on_findings` does are in
 
 ## Desktop app architecture
 
+_The user guides are [Desktop app](guides/desktop-app.md) and [Terminal UI](guides/terminal-ui.md). This section covers how the app is built._
+
 Three principles hold the desktop shell to the same guarantees as the CLI:
 
 1. **The workspace stays the source of truth.** Everything authoritative already lives in

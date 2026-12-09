@@ -20,6 +20,8 @@ docs:
   - docs/guides/worktrees.md
   - docs/guides/mcp-and-plugins.md
   - docs/guides/costs-and-budgets.md
+  - docs/guides/desktop-app.md
+  - docs/guides/terminal-ui.md
   - docs/guides/windows.md
   - docs/reference/cli.md
   - docs/reference/configuration.md

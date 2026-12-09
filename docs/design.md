@@ -673,6 +673,8 @@ labelled, so a prompt never has to guess whether an attached log is the one that
 
 ### Command steps and shell injection
 
+_The user guide is [Writing workflows](guides/writing-workflows.md#command-steps). This section covers how and why it works._
+
 A `command` step's `run:` goes through **one POSIX shell dialect on every OS**: `/bin/sh` on
 POSIX, and on Windows the `sh.exe` (or `bash.exe`) that Git for Windows brings, discovered
 by *derivation from the resolved `git`* (`<git>\..\..\usr\bin\sh.exe`, `bin\sh.exe`, then
@@ -720,7 +722,7 @@ referenced" holds by construction. A referenced input over the platform's enviro
 naming the input and its size. Two input keys that map to one variable (`a-b` and `a_b`), and two
 `inputs:` step ids that map to one `WHIPHAND_ARTIFACT_*` name, are rejected at parse time.
 
-**Three breaking changes**, in the changelog and the README:
+**Three breaking changes**, in the changelog and the [Windows guide](guides/windows.md):
 
 1. On Windows the default shell is no longer `cmd.exe`. A workflow that implicitly assumed `cmd`
    must be rewritten for `/bin/sh`.
@@ -1233,7 +1235,8 @@ them, then `VERDICT: PASS` or `VERDICT: FAIL`.
 ## Agent restrictions
 
 `mcp:` and `plugins:` (workflow level, overridable per agent step) narrow what an agent step
-may use. The user-facing description is in the README; this is why it works the way it does.
+may use. The user guide is [MCP servers and plugins](guides/mcp-and-plugins.md); this is why it
+works the way it does.
 
 **Resolution.** `engine/restrictions.rs` holds one pure `resolve(workflow, step)`, so the
 precedence lives in a single place: the step's setting if present, else the workflow's, else
@@ -1305,6 +1308,8 @@ copied from config into the per-step file inside the engine process.
 
 ## Per-run restriction overrides
 
+_The user guide is [MCP servers and plugins](guides/mcp-and-plugins.md#changing-them-for-one-run). This section covers how and why it works._
+
 One run can change what `mcp:` and `plugins:` allow without editing the workflow file.
 `engine/run_overrides.rs` holds the types and the patch.
 
@@ -1338,6 +1343,8 @@ run and with `--resume`; both repeat. Without `STEP=` the target is the workflow
 kind given twice is a usage error. The TUI has no equivalent.
 
 ## Built-in tool allowlists (`tools:`)
+
+_The user guide is [Costs and budgets](guides/costs-and-budgets.md#making-steps-cheaper). This section covers how and why it works._
 
 Every spawn pays for the tool definitions and system prompt sections its runner loads,
 whether the step uses them or not: measured on one claude install, a headless spawn
@@ -1413,6 +1420,8 @@ what they were.
 
 ## Step limits (`timeout_ms`, `max_budget_usd`)
 
+_The user guide is [Costs and budgets](guides/costs-and-budgets.md#limiting-one-step). This section covers how and why it works._
+
 Two optional agent-step fields bound what one step may take. A step with neither spawns
 exactly as before: no extra flag, no extra event.
 
@@ -1477,6 +1486,8 @@ names a model the runner may switch to instead. A step without it spawns exactly
   before it spawns.
 
 ## Run budget (`budget:`, `--max-cost`, `--extra-budget`)
+
+_The user guide is [Costs and budgets](guides/costs-and-budgets.md#limiting-a-run). This section covers how and why it works._
 
 `budget: { usd: <n> }` at the workflow root caps what a whole run may record spending;
 `whiphand run --max-cost <usd>` (the desktop's New Run "Max cost (USD)") replaces it for one
@@ -1547,6 +1558,8 @@ and emit nothing extra.
   against.
 
 ## Cost report (`whiphand report`)
+
+_The user guide is [Costs and budgets](guides/costs-and-budgets.md#the-cost-report). This section covers how and why it works._
 
 `whiphand report [--since <date>] [--workflow <name>] [--csv] [-C <dir>]` answers "which steps
 cost what, across runs" without spending anything: it reads the `run.json` of every run under
@@ -2137,6 +2150,8 @@ It is best-effort in every direction: a runner that cannot answer, a failed spaw
 fails or meaningfully delays a run, and a dry run skips it entirely.
 
 ## Worktrees
+
+_The user guide is [Worktrees and workspaces](guides/worktrees.md). This section covers how and why it works._
 
 A run can execute in its own git worktree on its own new branch, so two runs of the same workflow
 proceed side by side without sharing a checkout. It is a property of the *run*, decided before

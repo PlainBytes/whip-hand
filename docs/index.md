@@ -48,6 +48,11 @@ All three use the same engine, so runs, approvals and cancellation behave the sa
 - [Writing workflows](guides/writing-workflows.md): steps, loops, verdicts and inputs.
 - [Stages](guides/stages.md): build a large feature one reviewed stage at a time.
 - [Human steps](guides/human-steps.md): gates, sign-offs and sending work back.
+- [Worktrees and workspaces](guides/worktrees.md): runs side by side, and folders of
+  repositories.
+- [MCP servers and plugins](guides/mcp-and-plugins.md): what each step may use, and secrets.
+- [Costs and budgets](guides/costs-and-budgets.md): limits, leaner steps and the cost report.
+- [Windows](guides/windows.md): what to install and what differs.
 - [CLI reference](reference/cli.md): every command and option.
 - [Configuration](reference/configuration.md): where Whiphand keeps things, and the settings.
 - [Doctor](reference/doctor.md): what `whiphand doctor` checks, and how to extend it.

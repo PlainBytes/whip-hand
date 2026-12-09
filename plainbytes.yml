@@ -17,6 +17,10 @@ docs:
   - docs/guides/writing-workflows.md
   - docs/guides/stages.md
   - docs/guides/human-steps.md
+  - docs/guides/worktrees.md
+  - docs/guides/mcp-and-plugins.md
+  - docs/guides/costs-and-budgets.md
+  - docs/guides/windows.md
   - docs/reference/cli.md
   - docs/reference/configuration.md
   - docs/reference/doctor.md

@@ -120,7 +120,8 @@ except for its own artifact in the run folder. A `writes: true` step may edit fi
 
 **Other agent fields** include `effort`, `tools` (a runner-neutral allowlist of `read`, `search`,
 `edit`, `shell`, `web` and `task`, which makes each spawn cheaper), `fallback_model` (claude
-only), `timeout_ms`, `max_budget_usd`, `context`, `mcp` and `plugins`.
+only), `timeout_ms`, `max_budget_usd`, `context`, `mcp` and `plugins`. See
+[Costs and budgets](costs-and-budgets.md) and [MCP servers and plugins](mcp-and-plugins.md).
 
 ## Passing work between steps
 
@@ -218,13 +219,13 @@ command step as `'"{{ run.whiphand }}" …'`), `{{ loop.iteration }}` and `{{ lo
 inside a loop, and `{{ stage.* }}` inside a stage. The reference lists them all.
 
 Inputs can also carry `remember` and `multiline`, hints for the desktop's New Run form. Other
-top-level keys are `description`, `budget` (see Costs and budgets), `worktree` (run in a new git
-worktree), `context`, `mcp` and `plugins`.
+top-level keys are `description`, `budget` (see [Costs and budgets](costs-and-budgets.md)),
+`worktree` (see [Worktrees and workspaces](worktrees.md)), `context`, `mcp` and `plugins`.
 
 ## Command steps
 
 Command steps run through a POSIX shell on every OS: `/bin/sh`, or on Windows the `sh.exe` that
-comes with Git for Windows. Write them for `/bin/sh`.
+comes with Git for Windows. Write them for `/bin/sh`; see [Windows](windows.md).
 
 **Values are data, never code.** In a `run:` line, `{{ }}` becomes a shell variable reference,
 not the value: `{{ inputs.base }}` becomes `${WHIPHAND_INPUT_BASE}`. A run named `; rm -rf ~` is

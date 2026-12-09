@@ -55,7 +55,7 @@ review doesn't count it against the run.
 
 `develop` is for a larger feature. It runs on `feature/<run slug>` in its own git worktree,
 brought up to your trunk's remote state, so your checkout is never touched and two runs can't
-collide.
+collide. See [Worktrees and workspaces](worktrees.md).
 
 1. **Plan** with you in a live session. The planner cuts the plan into stage files, each with its
    `## Files` and the `## Verify` commands that prove it.

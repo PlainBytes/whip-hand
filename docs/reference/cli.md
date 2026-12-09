@@ -72,7 +72,8 @@ whiphand worktree remove 20260907-141233-a3f1
 ### report
 
 Sums what each workflow's steps cost across the workspace's runs, from their `run.json` files.
-It spends nothing.
+It spends nothing. See
+[Costs and budgets](../guides/costs-and-budgets.md#the-cost-report) for the columns.
 
 | Option | What it does |
 |---|---|

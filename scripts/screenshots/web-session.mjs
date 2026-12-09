@@ -3,7 +3,7 @@
  * app (apps/desktop/vite.web.config.ts) in Chromium: the README screenshots
  * (desktop.mjs) and the phone check (scripts/mobile-check.mjs).
  *
- * `withDemoWorkspace` builds the bundle, locks the fixed demo root and makes
+ * `withDemoWorkspace` builds the bundle, claims the fixed demo root as a private directory and makes
  * the demo workspace plus a pristine copy of it. `startWebSession` then gives
  * one fresh, isolated agent over a restored copy, with remote access seeded on,
  * and the URL that signs a page in. `settled` waits for a page to stop moving.
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { runSync } from '../lib/exec.mjs';
 import { discard } from '../lib/child.mjs';
+import { claimPrivateDir } from '../lib/private-dir.mjs';
 import { freePort, waitForHttp } from '../lib/http.mjs';
 import { repoRoot } from '../package/common.mjs';
 import { AgentSession, isolatedEnv, tempDir } from '../bench/agent-session.mjs';
@@ -26,37 +27,8 @@ export const exe = name => path.join(repoRoot, 'target/release', `${name}${proce
 export const DEMO_ROOT = path.join(os.tmpdir(), 'whiphand-demo');
 
 /**
- * DEMO_ROOT is one fixed path for every checkout, so a second capture would
- * delete the first one's workspace under its agent. `<DEMO_ROOT>.lock` (made
- * atomically, holding the owner's pid) keeps it to one capture at a time; a
- * lock whose process is gone is stale and taken over.
- */
-export function lockDemoRoot() {
-  const lock = `${DEMO_ROOT}.lock`;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      fs.mkdirSync(lock);
-      fs.writeFileSync(path.join(lock, 'pid'), String(process.pid));
-      return () => fs.rmSync(lock, { recursive: true, force: true });
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      const pid = Number(fs.readFileSync(path.join(lock, 'pid'), { encoding: 'utf8', flag: 'a+' }));
-      let alive = false;
-      try {
-        alive = pid > 0 && process.kill(pid, 0);
-      } catch (probe) {
-        alive = probe.code === 'EPERM';
-      }
-      if (alive) throw new Error(`another screenshot capture (pid ${pid}) is using ${DEMO_ROOT}; wait for it to finish`);
-      fs.rmSync(lock, { recursive: true, force: true });
-    }
-  }
-  throw new Error(`could not lock ${DEMO_ROOT}`);
-}
-
-/**
  * Builds the web bundle, then runs `fn({ workspace, pristine })` with the demo
- * workspace made under the locked DEMO_ROOT; everything is removed afterwards.
+ * workspace made under the claimed DEMO_ROOT; everything is removed afterwards.
  * `label` prefixes the progress lines.
  */
 export async function withDemoWorkspace({ log, label }, fn) {
@@ -67,9 +39,10 @@ export async function withDemoWorkspace({ log, label }, fn) {
   runSync(['npm', 'run', 'build:web', '-w', 'desktop'], { cwd: repoRoot, stdio: ['ignore', 'ignore', 'inherit'], check: true });
 
   const root = DEMO_ROOT;
-  const release = lockDemoRoot();
-  fs.rmSync(root, { recursive: true, force: true });
-  fs.mkdirSync(root, { recursive: true });
+  // DEMO_ROOT is one fixed path for every checkout. Claiming it creates it
+  // exclusively and privately, and holds it (pid inside) against a second
+  // capture; a path we can't trust is refused rather than followed.
+  const release = claimPrivateDir(root);
   try {
     log(`${label}: making the demo workspace`);
     const stateDir = path.join(root, 'cli-state');

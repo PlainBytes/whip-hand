@@ -23,7 +23,7 @@
 "\" \"",
 "\"nbsp here\"",
 "\"line\nbreak\"",
-{"ok":{"args":["/v:off","/d","/s","/c","\"C:\\tools\\x.cmd -p \"two words\" \"%HOME%\"\""],"argv0":"cmd.exe","commandLine":"/v:off /d /s /c \"C:\\tools\\x.cmd -p \"two words\" \"%HOME%\"\"","file":"cmd.exe"}},
+{"error":"cannot pass more than one % through cmd.exe on Windows: cmd expands %NAME% even inside quotes and has no escape for it there"},
 {"ok":{"args":["/v:off","/d","/s","/c","\"\"C:\\Program Files\\x.cmd\" \"a!b\"\""],"argv0":"C:\\Windows\\system32\\cmd.exe","commandLine":"/v:off /d /s /c \"\"C:\\Program Files\\x.cmd\" \"a!b\"\"","file":"C:\\Windows\\system32\\cmd.exe"}},
 {"ok":{"args":["/v:off","/d","/s","/c","\"x.cmd\""],"argv0":"\"C:\\My Shell\\cmd.exe\"","commandLine":"/v:off /d /s /c \"x.cmd\"","file":"C:\\My Shell\\cmd.exe"}},
 {"error":"cannot pass a multi-line argument through cmd.exe on Windows: a raw newline ends the command line before quoting applies (argument: \"multi line prompt that goes on and on and on and on and on a…\")"},
@@ -40,7 +40,7 @@
 {"ok":{"args":["<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js","x"],"file":"<repo>\\parity\\fixtures\\core\\trees\\exec\\nodebin\\node.exe","invocation":null}},
 {"ok":{"args":["/v:off","/d","/s","/c","\"<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\claude.cmd x\""],"file":"cmd.exe","invocation":{"args":["/v:off","/d","/s","/c","\"<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\claude.cmd x\""],"argv0":"cmd.exe","commandLine":"/v:off /d /s /c \"<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\claude.cmd x\"","file":"cmd.exe"}}},
 {"ok":{"args":["/v:off","/d","/s","/c","\"<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\claude.cmd x\""],"file":"cmd.exe","invocation":{"args":["/v:off","/d","/s","/c","\"<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\claude.cmd x\""],"argv0":"cmd.exe","commandLine":"/v:off /d /s /c \"<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\claude.cmd x\"","file":"cmd.exe"}}},
-{"ok":{"args":["/v:off","/d","/s","/c","\"<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\copilot.cmd \"two words\" \"%X%\"\""],"file":"cmd.exe","invocation":{"args":["/v:off","/d","/s","/c","\"<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\copilot.cmd \"two words\" \"%X%\"\""],"argv0":"cmd.exe","commandLine":"/v:off /d /s /c \"<repo>\\parity\\fixtures\\core\\trees\\exec\\npm\\copilot.cmd \"two words\" \"%X%\"\"","file":"cmd.exe"}}},
+{"error":"cannot pass more than one % through cmd.exe on Windows: cmd expands %NAME% even inside quotes and has no escape for it there"},
 {"error":"cannot pass an argument containing both a quote and one of & | < > ^ ( ) through cmd.exe on Windows: no encoding satisfies both parsers (argument: \"\"a\" & b\")"},
 {"ok":{"args":["<repo>\\parity\\fixtures\\core\\trees\\exec\\lib\\opencode.mjs","run","x"],"file":"<repo>\\parity\\fixtures\\core\\trees\\exec\\pnpm\\node.exe","invocation":null}},
 {"ok":{"args":["/v:off","/d","/s","/c","\"<repo>\\parity\\fixtures\\core\\trees\\exec\\bad\\hand.cmd arg\""],"file":"cmd.exe","invocation":{"args":["/v:off","/d","/s","/c","\"<repo>\\parity\\fixtures\\core\\trees\\exec\\bad\\hand.cmd arg\""],"argv0":"cmd.exe","commandLine":"/v:off /d /s /c \"<repo>\\parity\\fixtures\\core\\trees\\exec\\bad\\hand.cmd arg\"","file":"cmd.exe"}}},
@@ -92,5 +92,6 @@ false,
 [" M a.ts","?? b.ts"],
 ["?? b.ts"],
 ["?? whiphand.md","?? sub/.whiphand-not/x"," M b.ts"],
-["a.ts","old name.ts","new name.ts","\"quoted path\"","dir/",""," x","y"]
+["a.ts","old name.ts","new name.ts","\"quoted path\"","dir/",""," x","y"],
+{"ok":{"args":["/v:off","/d","/s","/c","\"x.cmd \"100%\"\""],"argv0":"cmd.exe","commandLine":"/v:off /d /s /c \"x.cmd \"100%\"\"","file":"cmd.exe"}}
 ]

@@ -37,6 +37,32 @@ pub struct LoopBudget {
     pub completed: u64,
 }
 
+/// A replan a stages step recorded in its row's `replans`: stage `stage_id` was rejected at
+/// `gate` and the run went back to the loop `target`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordedReplan {
+    pub stage_id: String,
+    pub gate: String,
+    pub target: String,
+}
+
+/// A replan round the run stopped in: the last recorded replan of a stages step that no
+/// later stage start follows. The runner goes back into the target loop with the rejection
+/// note instead of building the rejected stage again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PendingReplan {
+    /// The stages step that replanned.
+    pub stages_id: String,
+    pub stage_id: String,
+    pub gate: String,
+    pub target: String,
+    /// The rejected attempt's note at the gate, when it left one.
+    pub feedback: Option<String>,
+    /// What the journal recorded of the stage, for when its file is gone from the list.
+    pub title: Option<String>,
+    pub index: Option<u64>,
+}
+
 #[derive(Clone, Debug)]
 pub struct ResumePlan {
     pub run_id: String,
@@ -59,6 +85,16 @@ pub struct ResumePlan {
     pub stage_budgets: HashMap<String, u64>,
     pub stages_interrupted: HashMap<String, u64>,
     pub stages_started: Vec<String>,
+    /// The replans each stages step recorded, by the stages step's execution key.
+    pub replans: HashMap<String, Vec<RecordedReplan>>,
+    /// The replan round a stages step (by execution key) stopped in.
+    pub replan_pending: HashMap<String, PendingReplan>,
+    /// For each replan target loop (by execution key), the iteration its next round
+    /// numbers on from: the last one recorded, or, for a round that was interrupted, the
+    /// one before that round began.
+    pub loop_last_iteration: HashMap<String, u64>,
+    /// For each replanned stage (by stage budget key), the highest attempt recorded.
+    pub stage_last_attempt: HashMap<String, u64>,
     pub warnings: Vec<String>,
     /// The worktree the run executed in, when it had one.
     pub worktree: Option<WorktreeRecord>,
@@ -459,12 +495,164 @@ fn read_stages(detail: &JsObject) -> StagesRecord {
     }
 }
 
+/// What the journal says about replans: see `ResumePlan`'s fields of the same names.
+#[derive(Default)]
+struct ReplanRecord {
+    replans: HashMap<String, Vec<RecordedReplan>>,
+    pending: HashMap<String, PendingReplan>,
+    loop_last_iteration: HashMap<String, u64>,
+    stage_last_attempt: HashMap<String, u64>,
+    /// Target loop key -> iterations its latest round has run (not the rounds before it).
+    round_progress: HashMap<String, u64>,
+}
+
+/// The execution key of the loop at `chain[k]`, as `stage_of_row` keys its stages step.
+fn loop_key_at(chain: &[LoopRef], k: usize) -> String {
+    let parent = if k == 0 { None } else { Some(&chain[k - 1]) };
+    execution_key(
+        &chain[k].id,
+        parent.map(|p| p.iteration),
+        &chain[..k.saturating_sub(1)],
+        parent.and_then(|p| p.stage.as_deref()),
+    )
+}
+
+fn read_replans(detail: &JsObject, workflow: &Workflow, stages: &StagesRecord) -> ReplanRecord {
+    let all = rows(detail);
+    let mut out = ReplanRecord::default();
+    // Target loop key -> (loop id, replans recorded for it).
+    let mut targets: HashMap<String, (String, usize)> = HashMap::new();
+    for r in &all {
+        let row = Row(r);
+        if row.kind() != "stages" {
+            continue;
+        }
+        let list: Vec<RecordedReplan> = r
+            .prop("replans")
+            .as_arr()
+            .unwrap_or(&[])
+            .iter()
+            .map(|e| RecordedReplan {
+                stage_id: e.get("stageId").to_js_string(),
+                gate: e.get("gate").to_js_string(),
+                target: e.get("target").to_js_string(),
+            })
+            .collect();
+        if list.is_empty() {
+            continue;
+        }
+        let key = row_key(&row.id(), &row);
+        for rp in &list {
+            targets
+                .entry(row_key(&rp.target, &row))
+                .or_insert_with(|| (rp.target.clone(), 0))
+                .1 += 1;
+            let skey = stage_budget_key(&key, &rp.stage_id);
+            if let Some(used) = stages.used.get(&skey) {
+                out.stage_last_attempt.insert(skey, *used as u64);
+            }
+        }
+        out.replans.insert(key, list);
+    }
+    if out.replans.is_empty() {
+        return out;
+    }
+    let mut last: HashMap<String, u64> = HashMap::new();
+    let mut passes: HashMap<String, Vec<u64>> = HashMap::new();
+    for r in &all {
+        let row = Row(r);
+        let chain = loop_context(&row);
+        for k in 0..chain.len() {
+            if chain[k].stage.is_some() {
+                continue;
+            }
+            let key = loop_key_at(&chain, k);
+            let Some((loop_id, _)) = targets.get(&key) else {
+                continue;
+            };
+            let iteration = chain[k].iteration as u64;
+            let e = last.entry(key.clone()).or_insert(0);
+            *e = (*e).max(iteration);
+            let passed = k + 1 == chain.len()
+                && row.status() == "done"
+                && row.s("verdict").as_deref() != Some("fail");
+            if passed
+                && let Some(Step::Loop(l)) = find_step(&workflow.steps, loop_id)
+                && l.until == row.id()
+            {
+                passes.entry(key).or_default().push(iteration);
+            }
+        }
+    }
+    // Every replan began a round after one pass of the loop, so the latest round starts
+    // after the pass that many replans in.
+    let mut round_start: HashMap<String, u64> = HashMap::new();
+    for (key, (_, count)) in &targets {
+        let mut p = passes.remove(key).unwrap_or_default();
+        p.sort_unstable();
+        p.dedup();
+        let max = last.get(key).copied().unwrap_or(0);
+        out.loop_last_iteration.insert(key.clone(), max);
+        if let Some(pass) = p.get(count - 1) {
+            round_start.insert(key.clone(), pass + 1);
+            out.round_progress
+                .insert(key.clone(), max.saturating_sub(*pass));
+        }
+    }
+    for r in &all {
+        let row = Row(r);
+        if row.kind() != "stages"
+            || row.status() == "done"
+            || r.prop("currentStage").as_obj().is_some()
+        {
+            continue;
+        }
+        let key = row_key(&row.id(), &row);
+        let Some(rp) = out.replans.get(&key).and_then(|l| l.last()).cloned() else {
+            continue;
+        };
+        let feedback = all
+            .iter()
+            .filter_map(|g| {
+                let gr = Row(g);
+                let w = stage_of_row(&gr)?;
+                let gate = matches!(gr.kind().as_str(), "manual" | "approval")
+                    && gr.id() == rp.gate
+                    && w.stages_key == key
+                    && w.stage_id == rp.stage_id;
+                gate.then(|| (w.attempt, gr.s("artifact")))
+            })
+            .filter(|(_, a)| a.is_some())
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .and_then(|(_, a)| a);
+        let started = r.prop("startedStages").get(&rp.stage_id).clone();
+        if let Some(start) = round_start.get(&row_key(&rp.target, &row)) {
+            out.loop_last_iteration
+                .insert(row_key(&rp.target, &row), start - 1);
+        }
+        out.pending.insert(
+            key,
+            PendingReplan {
+                stages_id: row.id(),
+                feedback,
+                title: started.get("title").as_str().map(str::to_string),
+                index: started.get("index").as_f64().map(|n| n as u64),
+                stage_id: rp.stage_id,
+                gate: rp.gate,
+                target: rp.target,
+            },
+        );
+    }
+    out
+}
+
 fn compute_loop_budgets(
     detail: &JsObject,
     workflow: &Workflow,
     config: &WorkspaceConfig,
     extra_iterations: Option<u64>,
     stages: &StagesRecord,
+    replans: &ReplanRecord,
     warnings: &mut Vec<String>,
 ) -> (HashMap<String, LoopBudget>, HashMap<String, LoopBudget>) {
     let extra = extra_iterations.unwrap_or(1);
@@ -488,7 +676,12 @@ fn compute_loop_budgets(
             .map(|n| n as u64)
             .or_else(|| declared.get(&id).and_then(|l| l.max_iterations))
             .unwrap_or(config.loop_.max_iterations);
-        let completed = row.n("iterations").unwrap_or(0.0) as u64;
+        // A loop that replans ran again: only its latest round counts against its budget.
+        let completed = replans
+            .round_progress
+            .get(&row_key(&id, &row))
+            .copied()
+            .unwrap_or_else(|| row.n("iterations").unwrap_or(0.0) as u64);
         if let Some(w) = &where_
             && stages.closed(w)
         {
@@ -830,17 +1023,25 @@ pub async fn plan_resume(
     }
     heal_orphaned_done(&mut detail, &run_dir, &workflow, &mut warnings);
     let stages = read_stages(&detail);
+    let replans = read_replans(&detail, &workflow, &stages);
     let (loop_budgets, closed_loops) = compute_loop_budgets(
         &detail,
         &workflow,
         config,
         extra_iterations,
         &stages,
+        &replans,
         &mut warnings,
     );
     let stage_budgets = compute_stage_budgets(&detail, &stages, &mut warnings);
     let stages_interrupted = compute_stages_interrupted(&detail, &stages);
     warnings.extend(stages_resume_warnings(&detail));
+    for p in replans.pending.values() {
+        warnings.push(format!(
+            "stages step '{}' stopped while replanning after stage '{}' was rejected; it resumes in loop '{}'",
+            p.stages_id, p.stage_id, p.target
+        ));
+    }
 
     let mut done = HashMap::new();
     let mut artifacts = Record::new();
@@ -951,6 +1152,10 @@ pub async fn plan_resume(
         stage_budgets,
         stages_interrupted,
         stages_started: stages.started.clone(),
+        replans: replans.replans,
+        replan_pending: replans.pending,
+        loop_last_iteration: replans.loop_last_iteration,
+        stage_last_attempt: replans.stage_last_attempt,
         warnings,
         worktree,
         ran_in_place,
@@ -998,6 +1203,10 @@ mod tests {
             stage_budgets: HashMap::new(),
             stages_interrupted: HashMap::new(),
             stages_started: Vec::new(),
+            replans: HashMap::new(),
+            replan_pending: HashMap::new(),
+            loop_last_iteration: HashMap::new(),
+            stage_last_attempt: HashMap::new(),
             warnings: Vec::new(),
             worktree: None,
             ran_in_place: false,
@@ -1039,5 +1248,118 @@ mod tests {
         assert_eq!(p.session_ids.get("b").map(String::as_str), Some("sid-b"));
         let ids = p.manifest.prop("sessionIds").as_obj().unwrap();
         assert_eq!(ids.str_prop("b"), Some("sid-b"));
+    }
+
+    const REPLAN_FLOW: &str = "name: w
+steps:
+  - id: planning
+    kind: loop
+    until: check
+    steps:
+      - { id: draft, kind: command, run: 'true' }
+      - { id: check, kind: command, run: 'true', verdict: true }
+  - id: build
+    kind: stages
+    items: 'plans/*.md'
+    replan: planning
+    steps:
+      - { id: impl, kind: command, run: 'true' }
+      - { id: gate, kind: approval, title: t, instructions: i, output: gate.md }
+";
+
+    fn replan_detail(rows: &str, build_extra: &str) -> JsObject {
+        jsval::parse(&format!(
+            r#"{{"steps":[
+              {{"id":"planning","kind":"loop","status":"done","iterations":3}},
+              {{"id":"draft","kind":"command","status":"done","loopId":"planning","iteration":1}},
+              {{"id":"check","kind":"command","status":"done","loopId":"planning","iteration":1,"verdict":"pass"}},
+              {{"id":"build","kind":"stages","status":"interrupted","completedStages":[],
+                "replans":[{{"stageId":"01-a","gate":"gate","target":"planning"}}]{build_extra}}},
+              {{"id":"impl","kind":"command","status":"done","loopId":"build","stage":"01-a","iteration":1}},
+              {{"id":"gate","kind":"approval","status":"done","loopId":"build","stage":"01-a","iteration":1,
+                "verdict":"fail","artifact":"/r/build/01-a/attempt-1/gate.md"}},
+              {rows}]}}"#
+        ))
+        .unwrap()
+        .as_obj()
+        .unwrap()
+        .clone()
+    }
+
+    fn record(detail: &JsObject) -> ReplanRecord {
+        let wf = parse_workflow(REPLAN_FLOW).unwrap();
+        read_replans(detail, &wf, &read_stages(detail))
+    }
+
+    #[test]
+    fn a_manifest_without_replans_records_none() {
+        let detail = jsval::parse(
+            r#"{"steps":[{"id":"build","kind":"stages","status":"interrupted","completedStages":[]}]}"#,
+        )
+        .unwrap()
+        .as_obj()
+        .unwrap()
+        .clone();
+        let r = record(&detail);
+        assert!(r.replans.is_empty() && r.pending.is_empty());
+        assert!(r.loop_last_iteration.is_empty() && r.stage_last_attempt.is_empty());
+        assert!(r.round_progress.is_empty());
+    }
+
+    #[test]
+    fn a_stop_in_the_replan_round_is_pending_and_numbers_on_from_the_round_before() {
+        // Round two ran iterations 2 (check failed) and 3 (draft not done).
+        let detail = replan_detail(
+            r#"{"id":"draft","kind":"command","status":"done","loopId":"planning","iteration":2},
+               {"id":"check","kind":"command","status":"done","loopId":"planning","iteration":2,"verdict":"fail"},
+               {"id":"draft","kind":"command","status":"failed","loopId":"planning","iteration":3}"#,
+            "",
+        );
+        let r = record(&detail);
+        assert_eq!(r.replans["build"].len(), 1);
+        let p = &r.pending["build"];
+        assert_eq!(
+            (p.stage_id.as_str(), p.gate.as_str(), p.target.as_str()),
+            ("01-a", "gate", "planning")
+        );
+        assert_eq!(
+            p.feedback.as_deref(),
+            Some("/r/build/01-a/attempt-1/gate.md")
+        );
+        // The next round begins at iteration 2: the first round passed at 1.
+        assert_eq!(r.loop_last_iteration["planning"], 1);
+        assert_eq!(r.round_progress["planning"], 2);
+        assert_eq!(r.stage_last_attempt["build@01-a"], 1);
+    }
+
+    #[test]
+    fn a_stop_while_building_is_not_pending_and_numbers_after_every_attempt() {
+        // The round passed at iteration 2; the rebuilt stage ran attempts 2 and 3.
+        let detail = replan_detail(
+            r#"{"id":"draft","kind":"command","status":"done","loopId":"planning","iteration":2},
+               {"id":"check","kind":"command","status":"done","loopId":"planning","iteration":2,"verdict":"pass"},
+               {"id":"impl","kind":"command","status":"done","loopId":"build","stage":"01-a","iteration":2},
+               {"id":"impl","kind":"command","status":"failed","loopId":"build","stage":"01-a","iteration":3}"#,
+            r#","currentStage":{"id":"01-a","title":"A","index":1}"#,
+        );
+        let r = record(&detail);
+        assert!(r.pending.is_empty());
+        assert_eq!(r.stage_last_attempt["build@01-a"], 3);
+        assert_eq!(r.loop_last_iteration["planning"], 2);
+    }
+
+    #[test]
+    fn a_finished_replan_round_before_the_next_stage_starts_is_still_pending() {
+        // The round passed at 2, then the run stopped before any stage started again: the
+        // runner goes back in, finds every execution done and moves on.
+        let detail = replan_detail(
+            r#"{"id":"draft","kind":"command","status":"done","loopId":"planning","iteration":2},
+               {"id":"check","kind":"command","status":"done","loopId":"planning","iteration":2,"verdict":"pass"}"#,
+            "",
+        );
+        let r = record(&detail);
+        assert!(r.pending.contains_key("build"));
+        assert_eq!(r.loop_last_iteration["planning"], 1);
+        assert_eq!(r.round_progress["planning"], 1);
     }
 }

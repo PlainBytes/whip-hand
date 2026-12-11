@@ -2830,6 +2830,7 @@ impl<F: Frontend> Run<'_, F> {
             .map(|v| v.iter().cloned().collect())
             .unwrap_or_default();
         let max_attempts = 1 + stages.max_retries.unwrap_or(DEFAULT_STAGE_RETRIES);
+        let mut pending = self.seed_replans(&skey, outer.as_ref());
         let mut started = false;
         loop {
             if self.aborted() {
@@ -2865,6 +2866,41 @@ impl<F: Frontend> Run<'_, F> {
                 self.emit(obj! { "type" => "stages:start", "id" => stages.id.as_str(), "total" => list.len() as u64 });
                 started = true;
             }
+            if let Some(p) = pending.take() {
+                // The run stopped while replanning: go back into that round, not on to
+                // another attempt at the rejected stage.
+                let stage = list
+                    .iter()
+                    .find(|s| s.id == p.stage_id)
+                    .cloned()
+                    .unwrap_or_else(|| Stage {
+                        index: p.index.unwrap_or(0),
+                        total: list.len() as u64,
+                        id: p.stage_id.clone(),
+                        title: p.title.clone().unwrap_or_else(|| p.stage_id.clone()),
+                        path: String::new(),
+                    });
+                let accepted: Vec<String> = list
+                    .iter()
+                    .filter(|s| completed.contains(&s.id))
+                    .map(|s| s.path.clone())
+                    .collect();
+                if let Some(outcome) = self
+                    .replan_round(
+                        stages,
+                        &stage,
+                        &p.gate,
+                        p.feedback.clone(),
+                        &accepted,
+                        outer.as_ref(),
+                        false,
+                    )
+                    .await?
+                {
+                    return Ok(outcome);
+                }
+                continue;
+            }
             let Some(stage) = next_stage(&list, &completed).cloned() else {
                 break;
             };
@@ -2889,7 +2925,15 @@ impl<F: Frontend> Run<'_, F> {
                     .map(|s| s.path.clone())
                     .collect();
                 if let Some(outcome) = self
-                    .replan_round(stages, &stage, &gate, feedback, &accepted, outer.as_ref())
+                    .replan_round(
+                        stages,
+                        &stage,
+                        &gate,
+                        feedback,
+                        &accepted,
+                        outer.as_ref(),
+                        true,
+                    )
                     .await?
                 {
                     return Ok(outcome);
@@ -2900,9 +2944,40 @@ impl<F: Frontend> Run<'_, F> {
         Ok(Outcome::Continue)
     }
 
+    /// Seeds the counters a replan numbers on from with what a resumed run recorded, once
+    /// the walk reaches the stages step (the planning loop before it has to be walked from
+    /// its first iteration to skip what it finished). Returns the replan round the run
+    /// stopped in, if any.
+    fn seed_replans(
+        &self,
+        skey: &str,
+        outer: Option<&Frame>,
+    ) -> Option<crate::engine::resume::PendingReplan> {
+        let resume = self.opts.resume.as_ref()?;
+        let mut st = self.st.borrow_mut();
+        for rp in resume.replans.get(skey)? {
+            let target = self.stages_key(&rp.target, outer);
+            if let Some(n) = resume.loop_last_iteration.get(&target) {
+                let e = st.loop_last_iteration.entry(target).or_insert(0);
+                *e = (*e).max(*n);
+            }
+            let stage = stage_budget_key(skey, &rp.stage_id);
+            if let Some(n) = resume.stage_last_attempt.get(&stage) {
+                let e = st.stage_last_attempt.entry(stage.clone()).or_insert(0);
+                *e = (*e).max(*n);
+            }
+            st.replanned_stages.insert(stage);
+        }
+        resume.replan_pending.get(skey).cloned()
+    }
+
     /// A human rejected `stage` at `gate` and the stages step names a replan loop: run
     /// that loop again with the feedback, then let the caller discover the stage files
     /// anew. `Some` ends the stages step (the loop did not pass, or the run ended).
+    ///
+    /// `announce` is false when a resume goes back into a round the journal already holds
+    /// the `stages:replan` of.
+    #[allow(clippy::too_many_arguments)]
     async fn replan_round(
         &self,
         stages: &crate::types::StagesStep,
@@ -2911,12 +2986,15 @@ impl<F: Frontend> Run<'_, F> {
         feedback: Option<String>,
         accepted: &[String],
         outer: Option<&Frame>,
+        announce: bool,
     ) -> Result<Option<Outcome>, String> {
         let target_id = stages.replan.as_deref().expect("replan is set");
-        self.emit(obj! {
-            "type" => "stages:replan", "id" => stages.id.as_str(), "stageId" => stage.id.as_str(),
-            "gate" => gate, "target" => target_id, "feedback" => feedback.clone(),
-        });
+        if announce {
+            self.emit(obj! {
+                "type" => "stages:replan", "id" => stages.id.as_str(), "stageId" => stage.id.as_str(),
+                "gate" => gate, "target" => target_id, "feedback" => feedback.clone(),
+            });
+        }
         let Some(target) = flatten_steps(&self.effective.steps)
             .into_iter()
             .map(|f| f.step)
@@ -3066,12 +3144,19 @@ impl<F: Frontend> Run<'_, F> {
         let mut rejection: Option<(String, Option<String>)> = None;
         // A stage built again after a replan numbers its attempts on, so no attempt
         // folder or execution key is reused.
-        let first_attempt = self
+        let last_attempt = self
             .st
             .borrow()
             .stage_last_attempt
             .get(&resume_key)
-            .map_or(1, |k| k + 1);
+            .copied();
+        let first_attempt = last_attempt.map_or(1, |k| k + 1);
+        // Attempts numbered on from the recorded ones leave no attempt number to match an
+        // interrupted one: the first attempt of this build stands in for it.
+        let interrupted_attempt = match (last_attempt, interrupted_attempt) {
+            (Some(_), Some(_)) if resume.is_some() => Some(first_attempt),
+            (_, other) => other,
+        };
         for attempt in first_attempt..first_attempt + allowed {
             if attempt > first_attempt {
                 restore();

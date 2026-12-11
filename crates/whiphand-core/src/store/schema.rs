@@ -152,6 +152,14 @@ fn step_schema() -> S {
         ),
         opt("completedStages", S::Arr(Box::new(str0()))),
         opt(
+            "replans",
+            S::Arr(Box::new(S::Obj(vec![
+                req("stageId", str0()),
+                req("gate", str0()),
+                req("target", str0()),
+            ]))),
+        ),
+        opt(
             "currentStage",
             S::Obj(vec![
                 req("id", str0()),

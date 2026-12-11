@@ -509,7 +509,7 @@ Every step declares a `kind`; a step with no `kind` defaults to `agent`.
 | `manual` | A human checkpoint | `title`, `instructions`, `capture`, `show_diff`, `default` |
 | `approval` | The same machinery under a clearer name | as `manual` |
 | `loop` | A cycle over its own `steps` | `steps`, `until`, `max_iterations`, `on_exhausted` |
-| `stages` | Runs its own `steps` once per file in a directory | `items`, `steps`, `max_retries` |
+| `stages` | Runs its own `steps` once per file in a directory | `items`, `steps`, `max_retries`, `replan` |
 
 Every kind except `loop` and `stages` may carry `inputs` (artifacts of other steps, injected
 as paths, or the reserved `attachments` — see "Attachments", below),
@@ -942,6 +942,7 @@ so no single review has to hold the whole feature in its head at once.
   kind: stages
   items: "{{ run.dir }}/plans/*.md"     # templated glob, re-evaluated before every stage
   max_retries: 2                        # default: 2 (so 3 attempts total); non-negative
+  replan: planning                      # optional: id of a loop to go back to on a rejection
   steps: [...]
 ```
 
@@ -1032,6 +1033,21 @@ the last `writes: true` agent step before the gate, by the same mechanism a top-
 `on_findings: loop` re-run uses. This can happen up to `max_retries` times (default 2, so 3
 attempts total). Once they run out, the stage opens a live triage session seeded with the last
 rejection and the run stops, resumable at that stage with one more attempt.
+
+**`replan`.** A stages step that sets `replan: <loop id>` does not retry a rejected stage.
+The id names a loop that is an earlier sibling of the stages step, in the same step list (in
+the shipped workflows, `planning`), and the stages body needs a gate to reject at. A rejection at the body-level gate goes back to that loop
+instead: the stage's rejection note, with the stage and the files already committed, is handed
+to the loop's agent steps as a note, and the loop runs another round. The stage is built again
+from the reworked plan files. `replan` replaces the retries, so a stages step that sets it
+may not set `max_retries` (validation refuses both). Each replan is recorded in the journal
+and shown in the CLI and the desktop. The shipped `develop` and `factory` workflows set
+`replan: planning`: a human who rejects a stage is taken back to the interactive planning
+session with their feedback, because the headless executor tends to weigh that feedback
+against the approved plan and decline it. The planner reworks the rejected stage and the later
+ones with the human, leaves the stages already committed alone, and knows the rejected attempt's
+changes are still uncommitted in the tree. The factory's `issue` step is not run again after a
+replan.
 
 **A loop that runs out inside a stage** does not fail the run. It ends the attempt's work at
 that point: the loop and every loop enclosing it inside the stages body stop there, at

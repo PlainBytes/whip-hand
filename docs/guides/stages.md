@@ -10,7 +10,7 @@ time instead: build stage 1, get it reviewed and accepted, commit it, then move 
 - id: build
   kind: stages
   items: "{{ run.dir }}/plans/*.md"   # a templated glob; one stage per file
-  max_retries: 2                      # default 2, so 3 attempts per stage
+  replan: planning                    # a rejected stage goes back to this loop
   steps: [...]
 ```
 
@@ -52,9 +52,15 @@ names the gate to add when one is missing. This makes sure a person sees every s
 or review failed.
 
 - **Accept** (*continue*) at that gate accepts the stage, even if its review failed.
-- **Request changes** (*retry*) runs the whole stage again, with your comment handed to the last
-  `writes: true` step before the gate. After `max_retries` rejections, the stage opens a live
-  session with the last rejection, and the run stops, resumable at that stage.
+- **Request changes** (*retry*) rejects the stage. In `develop` and `factory`, the stages step
+  sets `replan: planning`, so the run goes back to the interactive planning session with your
+  comment. You rework that stage and the later ones with the planner; the stages already
+  committed stay as they are, and the rejected attempt's changes are still uncommitted in the
+  tree. The stage is then built again from the new plan. (The `factory` workflow does not open
+  a second issue.) Without `replan`, a rejection runs the whole stage again with your comment
+  handed to the last `writes: true` step before the gate; after `max_retries` (default 2, so 3
+  attempts) the stage opens a live session with the last rejection, and the run stops,
+  resumable at that stage.
 - **A loop that runs out inside a stage** ends the stage's work there and hands it to the gate,
   with the loop's last findings attached, instead of failing the run.
 - A stage that changed nothing still goes to the gate, which says so.

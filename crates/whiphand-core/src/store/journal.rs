@@ -313,6 +313,25 @@ impl Inner {
     /// Resolves (appending if need be) the row this execution belongs to:
     /// by id, iteration, `outerLoops` and stage, or a virgin seeded row for
     /// a first execution. See `manifest.ts`'s `beginStep`.
+    /// The row `begin_step` would reuse for this loop start, if one exists.
+    fn find_loop_row(
+        &self,
+        step_id: &str,
+        iteration: &JsValue,
+        outer_loops: &JsValue,
+        stage: &JsValue,
+    ) -> Option<usize> {
+        let wanted = or_default(iteration, JsValue::Num(1.0));
+        let wanted_outer = or_default(outer_loops, JsValue::Arr(Vec::new()));
+        let one = JsValue::Num(1.0);
+        self.steps().iter().position(|s| {
+            s.get("id").as_str() == Some(step_id)
+                && strict_eq(&or_default(s.get("iteration"), one.clone()), &wanted)
+                && same_loop_refs(s.get("outerLoops"), &wanted_outer)
+                && strict_eq(s.get("stage"), stage)
+        })
+    }
+
     fn begin_step(
         &mut self,
         step_id: &str,
@@ -633,8 +652,22 @@ impl Inner {
                 }
             }
             "loop:start" => {
+                // A loop that starts again on the same row (a replan runs it a second
+                // time) keeps the rounds it already recorded; its new iterations
+                // continue the numbering.
+                let kept = self
+                    .find_loop_row(
+                        &id_of("loopId"),
+                        &p("parentIteration"),
+                        &p("outerLoops"),
+                        &p("parentStage"),
+                    )
+                    .map_or(JsValue::Undefined, |i| {
+                        self.row(i).prop("iterations").clone()
+                    });
                 let patch = obj! {
-                    "kind" => "loop", "status" => "running", "startedAt" => now.as_str(), "iterations" => 0u32,
+                    "kind" => "loop", "status" => "running", "startedAt" => now.as_str(),
+                    "iterations" => or_default(&kept, JsValue::Num(0.0)),
                     "maxIterations" => p("maxIterations"), "endedAt" => undef.clone(), "verdict" => undef.clone(),
                     "loopId" => p("parentLoopId"), "iteration" => p("parentIteration"),
                     "outerLoops" => p("outerLoops"), "stage" => p("parentStage"),
@@ -721,6 +754,24 @@ impl Inner {
                 }
             }
             "stages:exhausted" => self.upsert_step(&id_of("id"), &obj! { "exhausted" => true }),
+            "stages:replan" => {
+                let stage_id = p("stageId");
+                if let Some(i) = self.find_step(&id_of("id")) {
+                    let row = self.row_mut(i);
+                    let mut replans = row
+                        .prop("replans")
+                        .as_arr()
+                        .map(<[JsValue]>::to_vec)
+                        .unwrap_or_default();
+                    replans.push(JsValue::Obj(
+                        obj! { "stageId" => stage_id.clone(), "gate" => p("gate"), "target" => p("target") },
+                    ));
+                    row.set("replans", replans);
+                    if strict_eq(row.prop("currentStage").get("id"), &stage_id) {
+                        row.remove("currentStage");
+                    }
+                }
+            }
             "stages:done" => {
                 let id = id_of("id");
                 self.end_step_wait(&id, &now);

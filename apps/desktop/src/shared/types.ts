@@ -807,6 +807,8 @@ export type WhiphandEvent =
   | { type: 'stages:accepted'; id: string; stageId: string }
   /** A stage was rejected on every one of its `attempts` and is being handed to a triage session — the run stops at it. */
   | { type: 'stages:exhausted'; id: string; stageId: string; attempts: number }
+  /** A human rejected `stageId` at `gate`; the run goes back to the `target` loop to replan. `feedback` is a path, when there is one. */
+  | { type: 'stages:replan'; id: string; stageId: string; gate: string; target: string; feedback?: string }
   | { type: 'stages:done'; id: string; completed: number }
   /** `stepId` is absent for a workflow-level warning (a dropped ref, an exhausted loop) — present when one step's own guard tripped. */
   | { type: 'guard:warning'; message: string; stepId?: string }

@@ -582,6 +582,16 @@ pub fn summarize_event(event: &JsObject) -> Option<LogRow> {
                 s(p("attempts"))
             ),
         ),
+        "stages:replan" => row(
+            ty,
+            Some(p("id")),
+            format!(
+                "stage {} rejected at {}: back to {} to replan",
+                s(p("stageId")),
+                s(p("gate")),
+                s(p("target"))
+            ),
+        ),
         "stages:done" => row(
             ty,
             Some(p("id")),

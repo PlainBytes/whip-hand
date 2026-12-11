@@ -90,6 +90,8 @@ export interface StepState {
   currentStage?: { id: string; title: string; index: number };
   /** On a `stages` step's own row: `currentStage` ran out of retries and went to triage. */
   exhausted?: boolean;
+  /** On a `stages` step's own row: each rejection that sent the run back to its replan loop, in order. */
+  replans?: Array<{ stageId: string; gate: string; target: string }>;
   /**
    * On a `stages` step's own row: every stage started so far, by stage id —
    * title, position and attempt budget. Mirrors the manifest row's own field,
@@ -740,8 +742,12 @@ export function reduceJobEvent(job: JobState, params: WhiphandEventParams): JobS
       // round's, once that one is already 'done'. See core's manifest.ts.
       // Inside a stages body the parent is a stage frame, and `parentStage`
       // is what keeps stage 2's loop row off stage 1's.
+      // A loop that starts again on the same row (a replan runs it a second
+      // time) keeps the iterations it already recorded.
       job = upsertStep(job, event.loopId, {
-        kind: 'loop', status: 'running', startedAt: params.ts, iterations: 0,
+        kind: 'loop', status: 'running', startedAt: params.ts,
+        iterations: job.steps[executionKey(event.loopId, event.parentIteration, event.outerLoops, event.parentStage)]
+          ?.iterations ?? 0,
         maxIterations: event.maxIterations, endedAt: undefined, verdict: undefined,
         loopId: event.parentLoopId, iteration: event.parentIteration, outerLoops: event.outerLoops,
         stage: event.parentStage, inferred: undefined,
@@ -809,6 +815,18 @@ export function reduceJobEvent(job: JobState, params: WhiphandEventParams): JobS
     case 'stages:exhausted':
       job = patchCurrent(job, event.id, { exhausted: true });
       break;
+    case 'stages:replan': {
+      const key = job.currentExecution[event.id] ?? findLatestExecutionKey(job, event.id);
+      const row = key === undefined ? undefined : job.steps[key];
+      if (key === undefined || row === undefined) break;
+      const next: StepState = {
+        ...row,
+        replans: [...(row.replans ?? []), { stageId: event.stageId, gate: event.gate, target: event.target }],
+        ...(row.currentStage?.id === event.stageId ? { currentStage: undefined } : {}),
+      };
+      job = { ...job, steps: { ...job.steps, [key]: next } };
+      break;
+    }
     case 'stages:done':
       job = patchCurrent(job, event.id, {
         status: 'done', completed: event.completed, endedAt: params.ts, inferred: undefined,

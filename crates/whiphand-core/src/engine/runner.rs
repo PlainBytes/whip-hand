@@ -278,6 +278,17 @@ struct State {
     extra_findings: Vec<(String, Vec<String>)>,
     extra_notes: Vec<(String, Vec<String>)>,
     loops_used: u64,
+    /// The last iteration each loop execution ran, by identity key: a replan round
+    /// numbers on from it.
+    loop_last_iteration: HashMap<String, u64>,
+    /// The last attempt each stage ran, by stage budget key: a stage built again after
+    /// a replan numbers on from it.
+    stage_last_attempt: HashMap<String, u64>,
+    /// Stages (by stage budget key) a human rejected and a replan reworked.
+    replanned_stages: HashSet<String>,
+    /// The identity key of the loop a replan round is running. If it is exhausted, it
+    /// reports `VerdictFail` to the replan instead of failing the run itself.
+    replan_loop: Option<String>,
     stage_notes: HashMap<String, StageNotes>,
     skippable: HashMap<String, DoneExecution>,
     warned_no_git: bool,
@@ -755,6 +766,10 @@ pub async fn run_workflow<F: Frontend>(
             extra_findings: Vec::new(),
             extra_notes: Vec::new(),
             loops_used: 0,
+            loop_last_iteration: HashMap::new(),
+            stage_last_attempt: HashMap::new(),
+            replanned_stages: HashSet::new(),
+            replan_loop: None,
             stage_notes: HashMap::new(),
             skippable: opts
                 .resume
@@ -2652,11 +2667,22 @@ impl<F: Frontend> Run<'_, F> {
         };
         self.emit(event(obj! { "type" => "loop:start", "loopId" => lp.id.as_str(), "maxIterations" => max_iterations }));
         let mut passed = false;
-        let mut iteration = 1;
-        while iteration <= max_iterations && !passed {
+        let first_iteration = self
+            .st
+            .borrow()
+            .loop_last_iteration
+            .get(&key)
+            .map_or(1, |k| k + 1);
+        let last_allowed = first_iteration - 1 + max_iterations;
+        let mut iteration = first_iteration;
+        while iteration <= last_allowed && !passed {
             if self.aborted() {
                 return Ok(self.cancelled());
             }
+            self.st
+                .borrow_mut()
+                .loop_last_iteration
+                .insert(key.clone(), iteration);
             self.emit(event(obj! {
                 "type" => "loop:iteration", "loopId" => lp.id.as_str(), "iteration" => iteration, "maxIterations" => max_iterations,
             }));
@@ -2688,11 +2714,7 @@ impl<F: Frontend> Run<'_, F> {
             }
             iteration += 1;
         }
-        let iterations = if passed {
-            iteration - 1
-        } else {
-            max_iterations
-        };
+        let iterations = iteration - 1;
         self.emit(event(obj! {
             "type" => "loop:done", "loopId" => lp.id.as_str(), "iterations" => iterations, "passed" => passed,
         }));
@@ -2729,6 +2751,9 @@ impl<F: Frontend> Run<'_, F> {
                     .push((lp.id.clone(), lp.until.clone(), max_iterations));
             }
             return Ok(Outcome::StageExhausted);
+        }
+        if self.st.borrow().replan_loop.as_deref() == Some(key.as_str()) {
+            return Ok(Outcome::VerdictFail);
         }
         let policy = lp.on_exhausted.unwrap_or(self.on_findings);
         let until_step = lp.steps.iter().find(|s| s.id() == lp.until);
@@ -2843,17 +2868,124 @@ impl<F: Frontend> Run<'_, F> {
             let Some(stage) = next_stage(&list, &completed).cloned() else {
                 break;
             };
+            let mut rejected = None;
             if let Some(outcome) = self
-                .run_stage(stages, &stage, max_attempts, outer.as_ref(), &mut completed)
+                .run_stage(
+                    stages,
+                    &stage,
+                    max_attempts,
+                    outer.as_ref(),
+                    &mut completed,
+                    &mut rejected,
+                )
                 .await?
             {
                 return Ok(outcome);
+            }
+            if let Some((gate, feedback)) = rejected {
+                let accepted: Vec<String> = list
+                    .iter()
+                    .filter(|s| completed.contains(&s.id))
+                    .map(|s| s.path.clone())
+                    .collect();
+                if let Some(outcome) = self
+                    .replan_round(stages, &stage, &gate, feedback, &accepted, outer.as_ref())
+                    .await?
+                {
+                    return Ok(outcome);
+                }
             }
         }
         self.emit(obj! { "type" => "stages:done", "id" => stages.id.as_str(), "completed" => completed.len() as u64 });
         Ok(Outcome::Continue)
     }
 
+    /// A human rejected `stage` at `gate` and the stages step names a replan loop: run
+    /// that loop again with the feedback, then let the caller discover the stage files
+    /// anew. `Some` ends the stages step (the loop did not pass, or the run ended).
+    async fn replan_round(
+        &self,
+        stages: &crate::types::StagesStep,
+        stage: &Stage,
+        gate: &str,
+        feedback: Option<String>,
+        accepted: &[String],
+        outer: Option<&Frame>,
+    ) -> Result<Option<Outcome>, String> {
+        let target_id = stages.replan.as_deref().expect("replan is set");
+        self.emit(obj! {
+            "type" => "stages:replan", "id" => stages.id.as_str(), "stageId" => stage.id.as_str(),
+            "gate" => gate, "target" => target_id, "feedback" => feedback.clone(),
+        });
+        let Some(target) = flatten_steps(&self.effective.steps)
+            .into_iter()
+            .map(|f| f.step)
+            .find(|s| s.id() == target_id && matches!(s, Step::Loop(_)))
+        else {
+            return Ok(Some(self.fail(
+                &format!(
+                    "stages step '{}': replan loop '{target_id}' is not in the workflow",
+                    stages.id
+                ),
+                Some(&stages.id),
+            )));
+        };
+        let Step::Loop(target_loop) = target else {
+            unreachable!()
+        };
+        let agents: Vec<String> = flatten_steps(&target_loop.steps)
+            .iter()
+            .filter_map(|f| match f.step {
+                Step::Agent(a) => Some(a.id.clone()),
+                _ => None,
+            })
+            .collect();
+        let shown = feedback.as_deref().map(|p| to_workspace(p, &self.tree()));
+        let note = crate::engine::replan::replan_note(stage, gate, shown.as_deref(), accepted);
+        self.st
+            .borrow_mut()
+            .replanned_stages
+            .insert(stage_budget_key(
+                &self.stages_key(&stages.id, outer),
+                &stage.id,
+            ));
+        {
+            let mut st = self.st.borrow_mut();
+            for id in &agents {
+                let mut notes = get_vec(&st.extra_notes, id);
+                notes.push(note.clone());
+                set_vec(&mut st.extra_notes, id, notes);
+            }
+        }
+        self.st.borrow_mut().replan_loop = Some(self.stages_key(target_id, outer));
+        let outcome = self.execute_step(target, outer.cloned()).await;
+        self.st.borrow_mut().replan_loop = None;
+        {
+            let mut st = self.st.borrow_mut();
+            for id in &agents {
+                let mut notes = get_vec(&st.extra_notes, id);
+                if let Some(i) = notes.iter().position(|n| n == &note) {
+                    notes.remove(i);
+                }
+                set_vec(&mut st.extra_notes, id, notes);
+            }
+        }
+        match outcome? {
+            Outcome::Continue => Ok(None),
+            Outcome::Done(r) => Ok(Some(Outcome::Done(r))),
+            _ => Ok(Some(self.fail(
+                &format!(
+                    "stages step '{}': replan after stage {} of {} ('{}') was rejected, but loop '{target_id}' did not pass",
+                    stages.id, stage.index, stage.total, stage.title
+                ),
+                Some(&stages.id),
+            ))),
+        }
+    }
+
+    /// Runs one stage to acceptance. With a replan loop named, a rejection at a gate ends
+    /// the stage at once: it is left in `rejected` (gate id, its artifact path), not
+    /// retried and not added to `completed`.
     async fn run_stage(
         &self,
         stages: &crate::types::StagesStep,
@@ -2861,6 +2993,7 @@ impl<F: Frontend> Run<'_, F> {
         max_attempts: u64,
         outer: Option<&Frame>,
         completed: &mut HashSet<String>,
+        replan_rejection: &mut Option<(String, Option<String>)>,
     ) -> Result<Option<Outcome>, String> {
         if let Err(e) = assert_artifact(&stage.path, &to_workspace(&stage.path, &self.workspace)) {
             let base = stage.path.rsplit(['/', '\\']).next().unwrap_or(&stage.path);
@@ -2931,10 +3064,22 @@ impl<F: Frontend> Run<'_, F> {
             }
         };
         let mut rejection: Option<(String, Option<String>)> = None;
-        for attempt in 1..=allowed {
-            if attempt > 1 {
+        // A stage built again after a replan numbers its attempts on, so no attempt
+        // folder or execution key is reused.
+        let first_attempt = self
+            .st
+            .borrow()
+            .stage_last_attempt
+            .get(&resume_key)
+            .map_or(1, |k| k + 1);
+        for attempt in first_attempt..first_attempt + allowed {
+            if attempt > first_attempt {
                 restore();
             }
+            self.st
+                .borrow_mut()
+                .stage_last_attempt
+                .insert(resume_key.clone(), attempt);
             {
                 let mut st = self.st.borrow_mut();
                 for id in &body_ids {
@@ -2953,6 +3098,9 @@ impl<F: Frontend> Run<'_, F> {
                         }
                     }
                 }
+            }
+            if attempt == first_attempt && self.st.borrow().replanned_stages.contains(&resume_key) {
+                tell_implementers(&crate::engine::replan::rebuilt_stage_note());
             }
             if Some(attempt) == interrupted_attempt {
                 tell_implementers(
@@ -3006,6 +3154,11 @@ impl<F: Frontend> Run<'_, F> {
                     Outcome::Done(r) => return Ok(Some(Outcome::Done(r))),
                     Outcome::Continue => {}
                 }
+            }
+            if rejected && stages.replan.is_some() {
+                restore();
+                *replan_rejection = rejection;
+                return Ok(None);
             }
             if !rejected {
                 completed.insert(stage.id.clone());

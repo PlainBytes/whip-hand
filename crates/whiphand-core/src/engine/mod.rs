@@ -13,6 +13,7 @@ pub mod frontend;
 pub mod guidance;
 pub mod manual;
 pub mod progress;
+pub mod replan;
 pub mod restrictions;
 pub mod resume;
 pub mod run_overrides;

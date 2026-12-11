@@ -1223,6 +1223,7 @@ mod tests {
                 "issue",
                 "build",
                 "push",
+                "pr-summary",
                 "pr-body",
                 "pr",
                 "ci-loop"
@@ -1351,8 +1352,29 @@ mod tests {
         agents_in(&wf.steps, &mut agents);
         assert_eq!(
             agents,
-            ["plan", "issue-body", "execute", "review", "ci-fix"]
+            [
+                "plan",
+                "issue-body",
+                "execute",
+                "review",
+                "pr-summary",
+                "ci-fix"
+            ]
         );
+        for id in ["issue-body", "pr-summary"] {
+            let a = agent(id);
+            assert_eq!(a.mode, StepMode::Headless, "{id}");
+            assert_eq!(a.tools.as_deref(), Some(&[T::Read, T::Search][..]), "{id}");
+            assert_eq!(a.effort, Some(EffortLevel::Low), "{id}");
+            assert_eq!(a.model.as_deref(), Some("sonnet"), "{id}");
+            assert!(!a.writes, "{id}");
+            assert_eq!(a.inputs.as_deref(), Some(&["plan".into()][..]), "{id}");
+            assert_eq!(
+                effective_context(&wf, &a).unwrap().inputs,
+                ContextInputs::Inline,
+                "{id}"
+            );
+        }
         let issue_body = agent("issue-body");
         assert_eq!(issue_body.mode, StepMode::Headless);
         assert_eq!(issue_body.tools.as_deref(), Some(&[T::Read, T::Search][..]));
@@ -1367,6 +1389,10 @@ mod tests {
         assert_eq!(
             command("issue").inputs.as_deref(),
             Some(&["plan".into(), "issue-body".into()][..])
+        );
+        assert_eq!(
+            command("pr-body").inputs.as_deref(),
+            Some(&["plan".into(), "pr-summary".into()][..])
         );
 
         // Inputs reach the shell only as quoted variables, and only the two
@@ -1442,78 +1468,70 @@ mod tests {
         as_shell(&find(&wf.steps, id).expect("a factory command step"))
     }
 
-    /// factory's pr-body script, run through the shell, awk and git command
-    /// steps use: the plan's summary (its title and first ## section left
-    /// out), each stage's title and ## Goal (a CRLF file, a fenced block
-    /// with a `#` line, a stage with no title, one with no goal), the
-    /// commits since the start commit, and the issue it closes.
+    /// factory's pr-body script, run through the shell and awk command steps
+    /// use: the agent's body (`pr-summary`) as it is, or, when that is
+    /// missing, empty or blank, the plan's summary (its title and `## `
+    /// section left out, a `## ` inside a fence kept), then `Closes #<issue>`;
+    /// with neither, just the `Closes` line. No stage or commit lists.
     #[test]
     fn factory_writes_the_pr_body_from_the_run() {
         let Some(rig) = ShellRig::new() else {
             eprintln!("skipped: no POSIX shell");
             return;
         };
-        for tool in ["awk", "git"] {
-            if !rig.has(tool) {
-                eprintln!("skipped: no {tool}");
-                return;
-            }
+        if !rig.has("awk") {
+            eprintln!("skipped: no awk");
+            return;
         }
         let dir = tempfile::tempdir().unwrap();
         let run = dir.path().join("run");
-        std::fs::create_dir_all(run.join("plans")).unwrap();
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("issue-number"), "42\n").unwrap();
+        let plan = run.join("plan.md");
+        let agent = run.join("pr-summary.md");
+        let script = factory_command("pr-body");
+        let go = |with_agent: bool| {
+            let mut cmd = rig.sh(&script, dir.path());
+            cmd.env("WHIPHAND_RUN_DIR", &run)
+                .env("WHIPHAND_ARTIFACT_PLAN", &plan);
+            if with_agent {
+                cmd.env("WHIPHAND_ARTIFACT_PR_SUMMARY", &agent);
+            }
+            let out = cmd.output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let body = std::fs::read_to_string(run.join("pr-body.md")).unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), body);
+            assert!(!body.contains("## Stages") && !body.contains("## Commits"));
+            body
+        };
         std::fs::write(
-            run.join("plan.md"),
+            &plan,
             "# Plan: OAuth support\n\n\
              Sign in with GitHub instead\nof a password.\n\n\
              ```sh\n## not a heading\n```\n\n\
              ## Stages\n\n1. not in the summary\n",
         )
         .unwrap();
-        std::fs::write(
-            run.join("plans/01-store.md"),
-            "# Add the token store\n\n## Goal\nKeep tokens encrypted.\n\n- one\n\
-             ```sh\n# not a heading\n```\n## Scope\nnot this\n"
-                .replace('\n', "\r\n"),
-        )
-        .unwrap();
-        std::fs::write(run.join("plans/02-untitled.md"), "## Goal\nNo title.\n").unwrap();
-        std::fs::write(
-            run.join("plans/03-button.md"),
-            "# Wire the button #\n## Files\na\n",
-        )
-        .unwrap();
-        std::fs::write(run.join("issue-number"), "42\n").unwrap();
-        let repo = dir.path().join("repo");
-        std::fs::create_dir(&repo).unwrap();
-        let git = "git -c user.name=t -c user.email=t@t -c commit.gpgsign=false";
-        let setup = format!(
-            "git init -q && {git} commit -q --allow-empty -m base && \
-             git rev-parse HEAD > ../run/start-commit && \
-             {git} commit -q --allow-empty -m 'Add the token store' -m 'Refs: #42' && \
-             {git} commit -q --allow-empty -m 'Wire the button'"
+        let fallback = "Sign in with GitHub instead\nof a password.\n\n\
+            ```sh\n## not a heading\n```\n\nCloses #42\n";
+
+        std::fs::write(&agent, "Adds GitHub sign-in.\n\n- one\n- two\n\n").unwrap();
+        assert_eq!(
+            go(true),
+            "Adds GitHub sign-in.\n\n- one\n- two\n\nCloses #42\n"
         );
-        let out = rig.sh(&setup, &repo).output().unwrap();
-        assert!(out.status.success(), "{out:?}");
-        let out = rig
-            .sh(&factory_command("pr-body"), &repo)
-            .env("WHIPHAND_RUN_DIR", &run)
-            .env("WHIPHAND_ARTIFACT_PLAN", run.join("plan.md"))
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-        let expected = "Sign in with GitHub instead\nof a password.\n\n\
-            ```sh\n## not a heading\n```\n\n\
-            ## Stages\n\n\
-            - [x] Add the token store\n\n  Keep tokens encrypted.\n\n  - one\n\
-            \x20 ```sh\n  # not a heading\n  ```\n\n\
-            - [x] 02-untitled\n\n  No title.\n\n\
-            - [x] Wire the button\n\n\
-            ## Commits\n\n- Add the token store\n- Wire the button\n\n\
-            Closes #42\n";
-        let body = std::fs::read_to_string(run.join("pr-body.md")).unwrap();
-        assert_eq!(body, expected);
-        assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+        // A missing, empty or whitespace-only agent body falls back.
+        std::fs::remove_file(&agent).unwrap();
+        assert_eq!(go(true), fallback);
+        assert_eq!(go(false), fallback);
+        std::fs::write(&agent, "").unwrap();
+        assert_eq!(go(true), fallback);
+        std::fs::write(&agent, " \n\t\n\n").unwrap();
+        assert_eq!(go(true), fallback);
+
+        // No summary and no agent body: only the issue link.
+        std::fs::write(&plan, "# Title only\n\n## Stages\n\nx\n").unwrap();
+        assert_eq!(go(true), "Closes #42\n");
     }
 
     /// factory's issue script with a stand-in `gh`: the title is the plan's

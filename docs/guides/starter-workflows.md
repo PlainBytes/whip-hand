@@ -88,11 +88,12 @@ CLI, logged in, and an `origin` remote on GitHub.
 
 After the same planning and Verify gate, it:
 
-1. Opens one GitHub issue for the run, or links the one its `issue` input names.
+1. Opens one GitHub issue for the run, or links the one its `issue` input names. An agent writes
+   the body from the plan, using the repository's issue template.
 2. Builds the stages, each commit referring to that issue. It stops the run at a stage whose AI
    review never passed, instead of accepting it.
-3. Pushes, and opens the pull request, or updates the branch's open one. A command writes the
-   body from the plan's summary, the stages' titles and goals, and the commits.
+3. Pushes, and opens the pull request, or updates the branch's open one. An agent writes the
+   description from the plan, using the repository's pull request template.
 4. Waits for CI. A failed or cancelled check's log goes to a fixing agent, for up to four rounds.
 
 A pull request that reports no checks fails the wait, so the run stops for you. Set the

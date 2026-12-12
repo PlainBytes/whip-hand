@@ -21,6 +21,7 @@ pub mod glob;
 pub mod js;
 pub mod jsval;
 pub mod log_rows;
+pub mod migrate;
 pub mod node_path;
 pub mod path_form;
 pub mod process;

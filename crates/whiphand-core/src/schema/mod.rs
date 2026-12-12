@@ -26,7 +26,7 @@ pub const WORKFLOW_FORMAT_VERSION: u32 = 1;
 /// The one problem for a workflow written for a newer format than this build
 /// reads, checked before anything else: such a file may use keys this build
 /// does not know, and listing each of them would bury the actual fix.
-fn newer_format_problem(raw: &Raw) -> Option<String> {
+pub(crate) fn newer_format_problem(raw: &Raw) -> Option<String> {
     let Some(Raw::Num(n)) = raw.get("version") else {
         return None;
     };

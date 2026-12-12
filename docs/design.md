@@ -1899,11 +1899,12 @@ push
 GitHub, and needs the `gh` CLI, logged in, and an `origin` remote there (its `description` says
 so; `whiphand doctor` reports `gh` and its login). Planning, the Verify gate and each stage's
 `execute`, `checks` and `review` are `develop`'s; the planner is told that the run may go on
-unattended after the gate, and that `plan.md` becomes the issue and opens the pull request. The
-planner opens `plan.md` with a `#` title, which the issue and the pull request take.
+unattended after the gate, and that agents write the issue and the pull request from `plan.md`.
+The planner opens `plan.md` with a `#` title, which the issue and the pull request take.
 
 ```
 planning                  as develop (approve-verify: default: ask)
+issue-body     sonnet, low; read, search; inputs [plan]; fills in the repo's issue template, briefly
 issue          command: opens one GitHub issue (or links the `issue` input), records the start commit and the title
 build (stages)
   do-review               as develop
@@ -1911,7 +1912,8 @@ build (stages)
   accept       approval, default: continue
   stage-changes, commit-message (develop's + `Refs: #<issue>`), commit
 push           git push -u origin HEAD
-pr-body        command: plan summary, stage titles and goals, commits, Closes #<issue>
+pr-summary     sonnet, low; read, search; inputs [plan]; fills in the repo's pull request template, briefly
+pr-body        command: the agent's body (or the plan's summary), Closes #<issue>
 pr             gh pr create, or gh pr edit (title and body) on the branch's open pull request
 ci-loop (loop, until ci, 4 rounds)
   ci-fix       sonnet, medium; read, search, edit, shell; inputs [ci]; { inputs: inline, tests: tail }
@@ -1925,15 +1927,16 @@ ci-loop (loop, until ci, 4 rounds)
   pass; a resume starts the stage's attempt again. The run's state lives in the run folder:
   `issue-number`, `title.txt` (the plan's first `# ` heading, before its first `##` and outside
   code fences, or the feature's first line when the plan has none, cut at 120 bytes on a UTF-8
-  boundary) and `start-commit` (HEAD after planning, which cannot move it). The issue body leaves
-  out the plan's `#` title, as the pull request body does. A resumed run reuses the issue, and
+  boundary) and `start-commit` (HEAD after planning, which cannot move it). The issue body is
+  `issue-body`'s output, or the plan's summary when that is blank, with no stage list. A resumed run reuses the issue, and
   `pr` sets the open pull request's title and body with `gh pr edit` rather than opening another.
-- **No model writes the pull request.** `pr-body` writes `{{ run.dir }}/pr-body.md`: what
-  `plan.md` says before its first `##` heading (its `#` title left out), each stage as a
-  checked item with its `## Goal` indented under it (a stage with no `#` title shows its id),
-  `git log --reverse --format='- %s' <start-commit>..HEAD`, and `Closes #<issue>`. It is
-  `awk` under `LC_ALL=C`, like the commit message, and the stage files are read in byte
-  order, the order the build took them.
+- **Agents write the pull request body.** `pr-summary` looks for the repository's pull request
+  template, fills it in from the plan in a few sentences per section, and without a template
+  writes a short summary and a bullet list. It is told to leave out the stage and commit lists
+  and any `Closes` line. `pr-body` writes `{{ run.dir }}/pr-body.md`: that text, or the plan's
+  summary (what `plan.md` says before its first `##` heading, its `#` title left out) when it is
+  blank, then `Closes #<issue>`, which the command adds. The stage and commit lists repeated each
+  other and the commits tab, so the body no longer has them.
 - **CI.** `ci` sleeps a minute so a fresh push registers its checks, then reads every check's
   bucket with `gh pr checks --json bucket,name,link` every 30 seconds while any is `pending`,
   up to `ci_timeout_minutes` (checked to be a whole number by `issue`, before any stage is

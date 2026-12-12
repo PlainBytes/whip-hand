@@ -18,7 +18,7 @@ whiphand-protocol = { path = "../whiphand-protocol" }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"], optional = true }
 base64 = "0.23"
 getrandom = { version = "0.4", optional = true }
-if-addrs = { version = "0.15", optional = true }
+if-addrs = { version = "0.16", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
@@ -29,7 +29,7 @@ libc = "0.2"
 portable-pty = "0.9"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Storage_FileSystem",

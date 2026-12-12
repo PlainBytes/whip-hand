@@ -92,5 +92,6 @@
 {"after":" M a.ts\n?? b.ts","before":"","op":"diffSnapshots"},
 {"after":" M a.ts\n?? b.ts\n\n?? .whiphand/runs/x/run.json","before":" M a.ts","op":"diffSnapshots"},
 {"after":"R  old.ts -> new/.whiphand/x\n?? whiphand.md\n?? sub/.whiphand-not/x\n M b.ts","before":"?? b.ts","op":"diffSnapshots"},
-{"lines":[" M a.ts","R  old name.ts -> new name.ts","?? \"quoted path\"","A  dir/","M"," -> x -> y"],"op":"pathsFromStatusLines"}
+{"lines":[" M a.ts","R  old name.ts -> new name.ts","?? \"quoted path\"","A  dir/","M"," -> x -> y"],"op":"pathsFromStatusLines"},
+{"args":["100%"],"env":{},"file":"x.cmd","op":"cmdInvocation"}
 ]

@@ -204,7 +204,9 @@ fn excerpt(arg: &str) -> String {
     }
 }
 
-/// The two argument shapes no quoting can carry through cmd.exe.
+/// The three shapes no quoting can carry through cmd.exe: a raw newline, a
+/// quote beside a metacharacter, and two or more `%` across the whole line
+/// (cmd expands `%NAME%` even inside quotes and has no escape for it there).
 fn assert_carryable(args: &[&str]) -> Result<(), String> {
     for arg in args {
         if arg.contains(['\r', '\n']) {
@@ -221,6 +223,13 @@ fn assert_carryable(args: &[&str]) -> Result<(), String> {
                 excerpt(arg)
             ));
         }
+    }
+    if args.iter().map(|a| a.matches('%').count()).sum::<usize>() >= 2 {
+        return Err(
+            "cannot pass more than one % through cmd.exe on Windows: cmd expands %NAME% \
+                    even inside quotes and has no escape for it there"
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -415,6 +424,26 @@ mod tests {
         assert!(cmd_invocation("x.cmd", &["\"a&b\"".into()], &env).is_err());
         let ok = cmd_invocation("C:\\n\\x.cmd", &["a b".into()], &env).unwrap();
         assert_eq!(ok.command_line, "/v:off /d /s /c \"C:\\n\\x.cmd \"a b\"\"");
+    }
+
+    #[test]
+    fn cmd_percent_refusals() {
+        let env = Env::Map(BTreeMap::new());
+        let msg = "cannot pass more than one % through cmd.exe on Windows: cmd expands %NAME% \
+                   even inside quotes and has no escape for it there";
+        assert_eq!(
+            cmd_invocation("x.cmd", &["%PATH%".into()], &env).unwrap_err(),
+            msg
+        );
+        assert_eq!(
+            cmd_invocation("x.cmd", &["a%".into(), "%b".into()], &env).unwrap_err(),
+            msg
+        );
+        assert_eq!(
+            cmd_invocation("C:\\%HOME%\\x.cmd", &["a".into()], &env).unwrap_err(),
+            msg
+        );
+        assert!(cmd_invocation("x.cmd", &["100%".into()], &env).is_ok());
     }
 
     fn win32_deps(path_dir: &std::path::Path) -> LaunchDeps {

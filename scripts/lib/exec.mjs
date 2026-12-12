@@ -111,10 +111,12 @@ function excerpt(arg) {
 }
 
 /**
- * Refuses the two argument shapes no quoting can carry through cmd.exe: a raw
+ * Refuses the argument shapes no quoting can carry through cmd.exe: a raw
  * newline (cmd ends the command line there, before quote processing happens)
  * and a `"` sharing an argument with one of `& | < > ^ ( )` (cmd has no `\"`
- * escape and MSVCRT has no `^`, so no encoding satisfies both parsers).
+ * escape and MSVCRT has no `^`, so no encoding satisfies both parsers). The
+ * third shape, a `%NAME%` pair, spans the whole line and is refused by
+ * `assertNoPercentPair`.
  * Failing loudly here beats shipping a corrupted prompt to a model.
  */
 function assertCarryable(args) {
@@ -131,6 +133,22 @@ function assertCarryable(args) {
         + `cmd.exe on Windows: no encoding satisfies both parsers (argument: "${excerpt(arg)}")`,
       );
     }
+  }
+}
+
+/**
+ * The third uncarryable shape: cmd expands `%NAME%` even inside quotes and has
+ * no escape for it there. A lone `%` is never expanded, but a pair can span
+ * arguments (cmd parses the whole line), so two or more `%` anywhere across
+ * the file and arguments are refused.
+ */
+function assertNoPercentPair(args) {
+  const percents = args.reduce((n, arg) => n + (arg.match(/%/g) ?? []).length, 0);
+  if (percents >= 2) {
+    throw new Error(
+      'cannot pass more than one % through cmd.exe on Windows: cmd expands %NAME% even '
+      + 'inside quotes and has no escape for it there',
+    );
   }
 }
 
@@ -160,11 +178,16 @@ function assertLength(commandLine) {
  * instead of heuristically hunting for where the command starts. `/v:off`
  * closes the `!` failure mode outright rather than leaving it to a registry
  * setting we cannot see from here.
+ *
+ * Throws for three uncarryable shapes: a raw newline, a quote beside a cmd
+ * metacharacter, and two or more `%` across the file and arguments (cmd
+ * expands `%NAME%` even inside quotes).
  */
 export function cmdInvocation(
   file, args, env = process.env,
 ) {
   assertCarryable([file, ...args]);
+  assertNoPercentPair([file, ...args]);
   const comspec = env.COMSPEC ?? env.ComSpec ?? 'cmd.exe';
   const argv0 = msvcrtQuote(comspec);
   const blob = `"${[file, ...args].map(msvcrtQuote).join(' ')}"`;

@@ -133,10 +133,11 @@ steps:
               A human approves every stage's Verify commands when planning ends; the workflow
               then runs them, exactly as approved, after every attempt at the stage.
               Change nothing in the repository. The artifact you write is the agreed plan as it
-              now stands, not a transcript of our conversation. It becomes the GitHub issue's
-              body, and what it says before its first ## heading opens the pull request's
-              description. Start plan.md with a `# ` heading line, then a short summary of the
-              change. The heading is the title the GitHub issue and the pull request take: name
+              now stands, not a transcript of our conversation. Agents write the GitHub issue
+              and the pull request description from it, filling in the repository's templates,
+              and what it says before its first ## heading is the fallback for both, so make
+              that a short summary of the change. Start plan.md with a `# ` heading line, then
+              that summary. The heading is the title the GitHub issue and the pull request take: name
               the change as it is now planned rather than repeating the request's wording, in
               at most 72 characters.
               If a note says a human rejected a stage, start from their feedback: it outranks the
@@ -180,7 +181,38 @@ steps:
         capture: review
         output: verify-feedback.md
 
-  # One issue per run, opened from the approved plan with the stage list, or
+  # A cheap agent fills in the repository's own issue template from the plan,
+  # briefly; the 'issue' step posts what it wrote.
+  - id: issue-body
+    kind: agent
+    runner: claude
+    model: sonnet
+    effort: low
+    mode: headless
+    writes: false
+    tools: [read, search]
+    inputs: [plan]
+    context: { inputs: inline }
+    output: issue-body.md
+    prompt: |
+      Write the body of the GitHub issue for the plan included above.
+      First look for this repository's issue template, in this order:
+      .github/ISSUE_TEMPLATE/ (*.md files, or *.yml / *.yaml issue forms), then
+      .github/ISSUE_TEMPLATE.md, .github/issue_template.md, ISSUE_TEMPLATE.md and
+      docs/ISSUE_TEMPLATE.md. When the folder holds several templates, pick the one
+      that fits a feature or change request.
+      If there is a template, fill it in from the plan, briefly: a few sentences per
+      section. Leave out its front matter, its HTML comments and its hint text, and
+      drop a section the plan gives nothing for. For an issue form, write each field's
+      label as a `### ` heading with its answer under it.
+      If there is no template, write a short summary of a few sentences, plus a
+      `## Motivation` section only when the plan states why.
+      Never include a `# ` title heading (the issue already has a title), the stages,
+      file lists, acceptance criteria or Verify commands.
+      Your report is the issue body and nothing else: write nothing before or after it.
+
+  # One issue per run, opened from the body 'issue-body' wrote (or, when it
+  # wrote nothing, the plan's summary: its text before the first `## `), or
   # the one the `issue` input names. Its number stays in the run folder for
   # every later step, and a resumed run reuses it instead of opening a second
   # issue. The step also records the commit the stages build on (planning
@@ -192,7 +224,7 @@ steps:
   # this step: the issue keeps the body it was opened with.
   - id: issue
     kind: command
-    inputs: [plan]
+    inputs: [plan, issue-body]
     run: |
       LC_ALL=C; export LC_ALL   # stage files in byte order, as the build takes them
       # The CI inputs are checked here, before any stage is built, rather than
@@ -250,25 +282,26 @@ steps:
         printf 'linking issue #%s\n' "$given"
         exit 0
       fi
-      body="$dir/issue-body.md"
-      {
-        # The title heading and the blank lines after it are left out.
-        if [ -n "$at" ]; then
-          LC_ALL=C awk -v at="$at" '
-            NR == at { drop = 1; next }
-            drop && /^[ \t\r]*$/ { next }
-            { drop = 0; print }' "$WHIPHAND_ARTIFACT_PLAN" || exit 1
-        else
-          cat "$WHIPHAND_ARTIFACT_PLAN" || exit 1
-        fi
-        printf '\n## Stages\n\n'
-        for f in "$dir"/plans/*.md; do
-          [ -f "$f" ] || continue
-          LC_ALL=C awk -v id="$(basename "$f" .md)" '
-            /^# / { t = $0; sub(/^# +/, "", t); sub(/[ \t#\r]*$/, "", t); if (t != "") { print "- [ ] " t; found = 1; exit } }
-            END { if (!found) print "- [ ] " id }' "$f"
-        done
-      } > "$body" || exit 1
+      # The agent's body is posted as it is (its artifact is the run folder's
+      # issue-body.md, so the fallback goes to a file of its own).
+      body="${WHIPHAND_ARTIFACT_ISSUE_BODY:-}"
+      if [ -z "$body" ] || [ ! -f "$body" ] || ! grep -q '[^[:space:]]' "$body"; then
+        body="$dir/issue-summary.md"
+        # The plan's summary: what it says before its first `## ` heading
+        # outside fenced blocks, without the title heading, the blank lines
+        # around it and at the end.
+        LC_ALL=C awk -v at="${at:-0}" '
+          function keep(line) {
+            if (line ~ /^[ \t]*$/) { if (seen) gap = gap "\n"; return }
+            printf "%s%s\n", gap, line; gap = ""; seen = 1
+          }
+          { sub(/\r$/, ""); t = $0; sub(/^ */, "", t) }
+          fence != "" { if (substr(t, 1, 3) == fence) fence = ""; keep($0); next }
+          /^ *(```|~~~)/ { fence = substr(t, 1, 3); keep($0); next }
+          /^ *## / { exit }
+          NR == at { next }
+          { keep($0) }' "$WHIPHAND_ARTIFACT_PLAN" > "$body" || exit 1
+      fi
       url=$(gh issue create --title "$(cat "$dir/title.txt")" --body-file "$body") || exit 1
       printf '%s\n' "$url"
       n=${url##*/}
@@ -534,55 +567,68 @@ steps:
     run: git push -u origin HEAD
     output: push.log
 
-  # No model: the plan's summary (what plan.md says before its first ##
-  # heading, its # title left out), every stage as a checked item with its
-  # ## Goal, the commits since the stages began, and `Closes #<issue>`. As
-  # with the commit message, the body goes to its own file, which 'pr' reads.
+  # A cheap agent fills in the repository's own pull request template from the
+  # plan, briefly; the 'pr-body' step posts what it wrote.
+  - id: pr-summary
+    kind: agent
+    runner: claude
+    model: sonnet
+    effort: low
+    mode: headless
+    writes: false
+    tools: [read, search]
+    inputs: [plan]
+    context: { inputs: inline }
+    output: pr-summary.md
+    prompt: |
+      Write the body of the GitHub pull request for the plan included above.
+      First look for this repository's pull request template, in this order:
+      .github/pull_request_template.md, .github/PULL_REQUEST_TEMPLATE.md,
+      .github/PULL_REQUEST_TEMPLATE/*.md (when the folder holds several, pick the one
+      that fits), pull_request_template.md, PULL_REQUEST_TEMPLATE.md and
+      docs/pull_request_template.md.
+      If there is a template, fill it in from the plan, briefly: a few sentences per
+      section. Leave out its HTML comments and its hint text, and drop a section the
+      plan gives nothing for. Leave a checklist's boxes unchecked unless the plan shows
+      the item is done.
+      If there is no template, write a short summary of a few sentences, then a short
+      bullet list of what changed, at most one line per bullet.
+      Never include a `# ` title heading (the pull request already has a title), a list
+      of stages or commits, file lists, acceptance criteria, Verify commands or a
+      `Closes` or `Fixes` line (the workflow adds the issue link).
+      Your report is the pull request body and nothing else: write nothing before or
+      after it.
+
+  # No model here: the body is what 'pr-summary' wrote, or, when it wrote
+  # nothing, the plan's summary (what plan.md says before its first ##
+  # heading, its # title left out), then `Closes #<issue>`. As with the commit
+  # message, the body goes to its own file, which 'pr' reads.
   - id: pr-body
     kind: command
-    inputs: [plan]
+    inputs: [plan, pr-summary]
     run: |
       LC_ALL=C; export LC_ALL
       dir="{{ run.dir }}"
       n=$(cat "$dir/issue-number") || exit 1
-      start=$(cat "$dir/start-commit") || exit 1
-      summary=$(awk '
-        { sub(/\r$/, ""); t = $0; sub(/^ */, "", t) }
-        fence != "" { if (substr(t, 1, 3) == fence) fence = ""; keep($0); next }
-        /^ *(```|~~~)/ { fence = substr(t, 1, 3); keep($0); next }
-        /^ *## / { exit }
-        /^ *# / && !seen { next }
-        { keep($0) }
-        function keep(line) {
-          if (line ~ /^[ \t]*$/) { if (seen) gap = gap "\n"; return }
-          printf "%s%s\n", gap, line; gap = ""; seen = 1
-        }' "$WHIPHAND_ARTIFACT_PLAN") || exit 1
+      agent="${WHIPHAND_ARTIFACT_PR_SUMMARY:-}"
+      if [ -n "$agent" ] && [ -f "$agent" ] && grep -q '[^[:space:]]' "$agent"; then
+        summary=$(cat "$agent") || exit 1
+      else
+        summary=$(awk '
+          { sub(/\r$/, ""); t = $0; sub(/^ */, "", t) }
+          fence != "" { if (substr(t, 1, 3) == fence) fence = ""; keep($0); next }
+          /^ *(```|~~~)/ { fence = substr(t, 1, 3); keep($0); next }
+          /^ *## / { exit }
+          /^ *# / && !seen { next }
+          { keep($0) }
+          function keep(line) {
+            if (line ~ /^[ \t]*$/) { if (seen) gap = gap "\n"; return }
+            printf "%s%s\n", gap, line; gap = ""; seen = 1
+          }' "$WHIPHAND_ARTIFACT_PLAN") || exit 1
+      fi
       {
         if [ -n "$summary" ]; then printf '%s\n\n' "$summary"; fi
-        printf '## Stages\n'
-        for f in "$dir"/plans/*.md; do
-          [ -f "$f" ] || continue
-          awk -v id="$(basename "$f" .md)" '
-            function keep(line) {
-              if (line ~ /^[ \t]*$/) { if (seen) gap = gap "\n"; return }
-              printf "%s  %s\n", gap, line; gap = ""; seen = 1
-            }
-            { sub(/\r$/, ""); t = $0; sub(/^ */, "", t) }
-            fence != "" { if (goal) keep($0); if (substr(t, 1, 3) == fence) fence = ""; next }
-            /^ *(```|~~~)/ { if (goal) keep($0); fence = substr(t, 1, 3); next }
-            /^# / && title == "" { title = $0; sub(/^# +/, "", title); sub(/[ \t#]*$/, "", title)
-              if (title != "") { printf "\n- [x] %s\n", title; gap = "\n" }; next }
-            /^ *##?([ \t]|$)/ {
-              if (title == "") { title = id; printf "\n- [x] %s\n", id; gap = "\n" }
-              if (goal) exit
-              goal = (tolower($0) ~ /^ *## +goal[ \t#]*$/); next
-            }
-            goal { keep($0) }
-            END { if (title == "") printf "\n- [x] %s\n", id }' "$f" || exit 1
-        done
-        printf '\n## Commits\n\n'
-        git log --reverse --format='- %s' "$start..HEAD" || exit 1
-        printf '\nCloses #%s\n' "$n"
+        printf 'Closes #%s\n' "$n"
       } > "$dir/pr-body.md" || exit 1
       cat "$dir/pr-body.md"
     output: pr-body.log

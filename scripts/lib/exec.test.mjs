@@ -139,6 +139,36 @@ test('cmdInvocation refuses a quote sharing an argument with a cmd metacharacter
   assert.doesNotThrow(() => cmdInvocation('claude.cmd', ['a&b'], {}));
 });
 
+const PERCENT_MESSAGE = 'cannot pass more than one % through cmd.exe on Windows: '
+  + 'cmd expands %NAME% even inside quotes and has no escape for it there';
+
+test('cmdInvocation refuses a %NAME% pair, which cmd expands even inside quotes', () => {
+  assert.throws(() => cmdInvocation('claude.cmd', ['%PATH%'], {}), { message: PERCENT_MESSAGE });
+  // The pair can span arguments, because cmd parses the whole line.
+  assert.throws(() => cmdInvocation('claude.cmd', ['10%', 'to 20%'], {}), { message: PERCENT_MESSAGE });
+  // ...and can sit in the file path.
+  assert.throws(() => cmdInvocation('C:\\a%b%\\x.cmd', [], {}), { message: PERCENT_MESSAGE });
+});
+
+test('cmdInvocation still carries a single %', () => {
+  const inv = cmdInvocation('claude.cmd', ['100%'], {});
+  assert.equal(inv.commandLine, '/v:off /d /s /c "claude.cmd "100%""');
+});
+
+test('planLaunch refuses a %X% argument only when it must go through cmd.exe', () => {
+  const opts = (dir) => ({ platform: 'win32', env: { PATH: dir, PATHEXT: '.COM;.EXE;.BAT;.CMD' } });
+  const unreadable = shimDir({ body: '@echo off\r\nsome-other-program.exe %*\r\n' });
+  const bypassed = shimDir();
+  try {
+    assert.throws(() => planLaunch(['claude', '-p', '%X%'], opts(unreadable)), { message: PERCENT_MESSAGE });
+    const plan = planLaunch(['claude', '-p', '%X%'], opts(bypassed));
+    assert.equal(plan.invocation, null);
+  } finally {
+    rmSync(unreadable, { recursive: true, force: true });
+    rmSync(bypassed, { recursive: true, force: true });
+  }
+});
+
 test('cmdInvocation refuses a command line over cmd.exe\'s limit', () => {
   assert.throws(() => cmdInvocation('claude.cmd', ['-p', 'x'.repeat(9000)], {}), /over cmd\.exe's/);
 });

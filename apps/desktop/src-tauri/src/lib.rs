@@ -43,12 +43,14 @@ fn grant_workspace(app: tauri::AppHandle, path: String) -> Result<(), String> {
 /// The AppImage runtime sets `APPIMAGE` in its own process's environment
 /// before exec-ing the contained app, and this process inherits it — the same
 /// signal Tauri's own AppImage updater support uses internally. On macOS the
-/// updater replaces the whole `.app`, so it needs the executable to sit in one.
+/// updater replaces the whole `.app`, so it needs the executable to sit in one
+/// it can write to: a bundle run from the mounted .dmg or translocated out of
+/// Downloads is read-only, so it gets the release-page link like a `.deb`.
 #[tauri::command]
 fn install_kind() -> &'static str {
     #[cfg(target_os = "macos")]
     {
-        if std::env::current_exe().is_ok_and(|exe| is_app_bundle(&exe)) {
+        if std::env::current_exe().is_ok_and(|exe| is_updatable_app_bundle(&exe)) {
             return "app";
         }
     }
@@ -77,6 +79,24 @@ fn is_app_bundle(path: &std::path::Path) -> bool {
     name_of(macos) == Some("MacOS")
         && name_of(contents) == Some("Contents")
         && name_of(bundle).is_some_and(|n| n.len() > ".app".len() && n.ends_with(".app"))
+}
+
+/// True when `path` is an executable in an app bundle the updater can replace:
+/// [`is_app_bundle`], and not somewhere macOS keeps read-only. That is a
+/// mounted disk image under `/Volumes/` (the .dmg opened and the app run from
+/// it) or an `AppTranslocation` folder, where Gatekeeper runs a quarantined
+/// app that was never moved out of Downloads. Only macOS calls it at runtime;
+/// tests run it on every OS.
+#[cfg(any(target_os = "macos", test))]
+fn is_updatable_app_bundle(path: &std::path::Path) -> bool {
+    use std::path::Component;
+    let mut components = path.components();
+    let on_volume = components.next() == Some(Component::RootDir)
+        && components.next() == Some(Component::Normal("Volumes".as_ref()));
+    let translocated = path
+        .components()
+        .any(|c| c == Component::Normal("AppTranslocation".as_ref()));
+    is_app_bundle(path) && !on_volume && !translocated
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -116,7 +136,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::is_app_bundle;
+    use super::{is_app_bundle, is_updatable_app_bundle};
     use std::path::Path;
 
     #[test]
@@ -165,5 +185,33 @@ mod tests {
         assert!(!is_app_bundle(Path::new("Contents/MacOS/whiphand")));
         assert!(!is_app_bundle(Path::new("/")));
         assert!(!is_app_bundle(Path::new("")));
+    }
+
+    #[test]
+    fn an_app_bundle_outside_read_only_locations_is_updatable() {
+        assert!(is_updatable_app_bundle(Path::new(
+            "/Applications/Whiphand.app/Contents/MacOS/whiphand-desktop"
+        )));
+        assert!(is_updatable_app_bundle(Path::new(
+            "/Users/me/Applications/Whiphand.app/Contents/MacOS/whiphand-desktop"
+        )));
+        // `Volumes` further down is an ordinary folder, not a mount.
+        assert!(is_updatable_app_bundle(Path::new(
+            "/Users/me/Volumes/Whiphand.app/Contents/MacOS/whiphand-desktop"
+        )));
+    }
+
+    #[test]
+    fn an_app_bundle_on_a_mounted_image_or_translocated_is_not_updatable() {
+        assert!(!is_updatable_app_bundle(Path::new(
+            "/Volumes/Whiphand/Whiphand.app/Contents/MacOS/whiphand-desktop"
+        )));
+        assert!(!is_updatable_app_bundle(Path::new(
+            "/private/var/folders/ab/cd/T/AppTranslocation/0A1B-2C3D/d/Whiphand.app/Contents/MacOS/whiphand-desktop"
+        )));
+        // Not a bundle at all stays not updatable.
+        assert!(!is_updatable_app_bundle(Path::new(
+            "/Users/me/whip-hand/target/debug/whiphand-desktop"
+        )));
     }
 }

@@ -24,8 +24,9 @@ export const RELEASE_PAGE_URL = 'https://github.com/PlainBytes/whip-hand/release
 
 /**
  * Mirrors the strings `install_kind` in src-tauri/src/lib.rs returns. `'app'` is
- * a macOS `.app` bundle; `'deb'` is everything with no in-place update, a dev
- * build included.
+ * a macOS `.app` bundle the updater can write to; `'deb'` is everything with no
+ * in-place update, a dev build and a `.app` run from the mounted .dmg or
+ * translocated out of Downloads included.
  */
 export type InstallKind = 'appimage' | 'nsis' | 'app' | 'deb';
 

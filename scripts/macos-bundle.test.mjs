@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  expectedBundle, findDmg, isAdhocSignature, parseArchs, parseVersion, updaterArtifacts,
+  expectedBundle, findDmg, isAdhocSignature, parseArchs, parseArgs, parseVersion, runThenCleanUp, updaterArtifacts,
 } from './package/macos-bundle.mjs';
 
 // The macOS bundle check only runs on a Mac (CI's macos-app job). Its parsers
@@ -100,4 +100,45 @@ test('updaterArtifacts names the archive and signature in bundle/macos', () => {
     archive: path.join('/b', 'macos', 'Whiphand.app.tar.gz'),
     signature: path.join('/b', 'macos', 'Whiphand.app.tar.gz.sig'),
   });
+});
+
+test('parseArgs takes an optional bundle folder and --updater, in any order', () => {
+  assert.deepEqual(parseArgs([]), { bundleRoot: undefined, updater: false });
+  assert.deepEqual(parseArgs(['out/bundle']), { bundleRoot: 'out/bundle', updater: false });
+  assert.deepEqual(parseArgs(['--updater', 'out/bundle']), { bundleRoot: 'out/bundle', updater: true });
+  assert.deepEqual(parseArgs(['out/bundle', '--updater']), { bundleRoot: 'out/bundle', updater: true });
+});
+
+test('parseArgs refuses unknown options and a second folder with the usage', () => {
+  assert.throws(() => parseArgs(['--bogus']), /unknown option --bogus\nusage: /);
+  assert.throws(() => parseArgs(['--updatr', 'out/bundle']), /unknown option --updatr/);
+  assert.throws(() => parseArgs(['-u']), /unknown option -u/);
+  assert.throws(() => parseArgs(['a', 'b']), /at most one bundle folder, got 2\nusage: /);
+});
+
+test('runThenCleanUp cleans up after a passing body, and a failed cleanup alone fails', () => {
+  const calls = [];
+  runThenCleanUp(() => calls.push('body'), () => calls.push('cleanup'), () => calls.push('warn'));
+  assert.deepEqual(calls, ['body', 'cleanup']);
+  assert.throws(
+    () => runThenCleanUp(() => {}, () => { throw new Error('detach failed'); }, () => assert.fail('no warning')),
+    /detach failed/,
+  );
+});
+
+test('runThenCleanUp keeps the body error when the cleanup fails too', () => {
+  const warned = [];
+  assert.throws(
+    () => runThenCleanUp(
+      () => { throw new Error('check failed'); },
+      () => { throw new Error('detach failed'); },
+      error => warned.push(error.message),
+    ),
+    /check failed/,
+  );
+  assert.deepEqual(warned, ['detach failed']);
+  // The cleanup still runs, and the body error is rethrown, when only the body fails.
+  let cleaned = false;
+  assert.throws(() => runThenCleanUp(() => { throw new Error('check failed'); }, () => { cleaned = true; }, () => {}), /check failed/);
+  assert.equal(cleaned, true);
 });

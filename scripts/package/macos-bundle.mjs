@@ -12,7 +12,8 @@
  * also checks the updater's Whiphand.app.tar.gz and its signature are there.
  *
  * Prints one line per check and stops at the first failure, exiting non-zero.
- * The image is always detached again, failure or not.
+ * The image is always detached again, failure or not; a failed detach fails
+ * the run too, but never hides the check failure that came before it.
  *
  * The parsers below are pure and exported so scripts/macos-bundle.test.mjs
  * can hold them on any OS; only the main block needs macOS.
@@ -82,6 +83,48 @@ export function parseVersion(output) {
 export function updaterArtifacts(bundleRoot, appName) {
   const archive = path.join(bundleRoot, 'macos', `${appName}.tar.gz`);
   return { archive, signature: `${archive}.sig` };
+}
+
+const USAGE = 'usage: node scripts/package/macos-bundle.mjs [<bundle folder>] [--updater]';
+
+/**
+ * The command line's bundle folder (undefined when none is given) and whether
+ * `--updater` was passed. Throws a usage error on an unknown option or a
+ * second folder, so a typo such as `--updatr` fails instead of skipping a check.
+ */
+export function parseArgs(args) {
+  let updater = false;
+  const positional = [];
+  for (const arg of args) {
+    if (arg === '--updater') updater = true;
+    else if (arg.startsWith('-')) throw new Error(`unknown option ${arg}\n${USAGE}`);
+    else positional.push(arg);
+  }
+  if (positional.length > 1) throw new Error(`expected at most one bundle folder, got ${positional.length}\n${USAGE}`);
+  return { bundleRoot: positional[0], updater };
+}
+
+/**
+ * Runs `body`, then `cleanup` whatever happened. When both throw, the body's
+ * error is the one rethrown and the cleanup's is passed to `warn`, so a failed
+ * detach cannot hide the failed check; a cleanup error alone is rethrown.
+ */
+export function runThenCleanUp(body, cleanup, warn) {
+  let failed = false;
+  let bodyError;
+  try {
+    body();
+  } catch (error) {
+    failed = true;
+    bodyError = error;
+  }
+  try {
+    cleanup();
+  } catch (cleanupError) {
+    if (!failed) throw cleanupError;
+    warn(cleanupError);
+  }
+  if (failed) throw bodyError;
 }
 
 function ok(message) {
@@ -162,33 +205,35 @@ export function checkMacosBundle({ bundleRoot, updater }) {
   const dmg = path.join(dmgDir, findDmg(fs.readdirSync(dmgDir)));
   ok(`found ${path.basename(dmg)}`);
 
-  const mountpoint = fs.mkdtempSync(path.join(os.tmpdir(), 'whiphand-dmg-'));
+  // Real path: os.tmpdir() is under /var, a symlink to /private/var, and
+  // hdiutil reports the mount by its real path.
+  const mountpoint = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'whiphand-dmg-')));
   try {
     capture(['hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', mountpoint, dmg]);
   } catch (error) {
     fs.rmSync(mountpoint, { recursive: true, force: true });
     throw error;
   }
-  try {
-    ok(`mounted at ${mountpoint}`);
-    const app = path.join(mountpoint, expected.appName);
-    if (!fs.existsSync(app)) throw new Error(`${path.basename(dmg)} does not hold ${expected.appName}`);
-    ok(`the image holds ${expected.appName}`);
-    checkApp(app, expected);
-  } finally {
-    detach(mountpoint);
-  }
+  runThenCleanUp(
+    () => {
+      ok(`mounted at ${mountpoint}`);
+      const app = path.join(mountpoint, expected.appName);
+      if (!fs.existsSync(app)) throw new Error(`${path.basename(dmg)} does not hold ${expected.appName}`);
+      ok(`the image holds ${expected.appName}`);
+      checkApp(app, expected);
+    },
+    () => detach(mountpoint),
+    error => process.stderr.write(`  also  could not detach ${mountpoint}: ${error.message}\n`),
+  );
 
   if (updater) checkUpdater(bundleRoot, expected);
 }
 
 if (import.meta.filename === process.argv[1]) {
-  const args = process.argv.slice(2);
-  const updater = args.includes('--updater');
-  const positional = args.filter(arg => !arg.startsWith('--'));
-  const bundleRoot = path.resolve(positional[0] ?? defaultBundleRoot);
   try {
-    checkMacosBundle({ bundleRoot, updater });
+    const args = parseArgs(process.argv.slice(2));
+    const bundleRoot = path.resolve(args.bundleRoot ?? defaultBundleRoot);
+    checkMacosBundle({ bundleRoot, updater: args.updater });
     process.stdout.write('\n  the macOS bundle is good\n');
   } catch (error) {
     process.stderr.write(`  FAIL  ${error.message}\n`);

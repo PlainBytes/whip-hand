@@ -120,7 +120,7 @@ Both the CLI and the desktop app build as self-contained executables that need n
 ```sh
 npm run package:cli       # dist/whiphand (dist/whiphand.exe on Windows): the CLI, a native Rust binary
 npm run package:cli-deb   # Linux: dist/whiphand-cli_<version>_<amd64|arm64>.deb, from dist/whiphand
-npm run package:desktop   # dist/*.deb + dist/*.AppImage on Linux, an NSIS installer on Windows
+npm run package:desktop   # dist/*.deb + dist/*.AppImage on Linux, an NSIS installer on Windows, a .dmg on macOS
 npm run package           # the CLI and the desktop app
 npm run reinstall         # Ubuntu: build the .deb, then apt-remove and reinstall it
 ```
@@ -174,7 +174,13 @@ two apt steps, so expect a password prompt). The removal matters: the version is
 builds, so `apt-get install` over an already-installed copy of the same version is a no-op and the
 new bundle would silently not land.
 
-The desktop bundles are built natively and link this machine's glibc, so they run on the Ubuntu
+On a Mac with Apple silicon, `npm run package:desktop` builds the ad-hoc signed `Whiphand.app`,
+which stays in `apps/desktop/src-tauri/target/release/bundle/macos/`, and the .dmg that carries it;
+only `Whiphand_<version>_aarch64.dmg` goes to `dist/`. CI's `macos-app` job builds the same on pull
+requests that touch packaging and on every push to `main`, then checks the .dmg, the app inside it
+and the updater archive with `scripts/package/macos-bundle.mjs`.
+
+The Linux desktop bundles are built natively and link this machine's glibc, so they run on the Ubuntu
 release that built them, not on older ones (the CLI inside them is the static one). Building for
 wider reach means building in an older-glibc container.
 

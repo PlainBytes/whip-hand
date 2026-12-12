@@ -10,8 +10,10 @@ Whiphand comes in two shapes, from the same
 - **`whiphand`**: the CLI and the terminal UI in one file, for terminals, tmux and SSH. Linux
   x86_64 and aarch64 (static, so any distribution), macOS on Apple silicon, and Windows x86_64.
   On an Intel Mac, build from source.
-- **The desktop app** (`whiphand-desktop`): a `.deb`, an `.AppImage` or a Windows installer. The
-  `.deb` and the Windows installer also install `whiphand`, so installing the app gets you both.
+- **The desktop app** (`whiphand-desktop`): a `.deb`, an `.AppImage`, a Windows installer or a
+  macOS `.dmg` (Apple silicon only). The `.deb` and the Windows installer also install `whiphand`,
+  so installing the app gets you both. The macOS app carries `whiphand` too, but doesn't put it on
+  your PATH; see [The desktop app on macOS](#the-desktop-app-on-macos).
 
 ```sh
 # Linux and macOS: the binary into ~/.local/bin, checked against the release's SHA256SUMS
@@ -39,8 +41,59 @@ The Windows downloads are not code-signed yet, so Windows SmartScreen shows "Win
 your PC" on first run, and antivirus software may flag them.
 
 The standalone CLI doesn't update itself: update it with winget, apt or the install script. The
-`.AppImage` and the Windows installer update themselves; the desktop `.deb` links you to the
-release page instead.
+`.AppImage`, the Windows installer and the macOS app update themselves; the desktop `.deb` links
+you to the release page instead.
+
+### The desktop app on macOS
+
+The `.dmg` holds `Whiphand.app`, built for Apple silicon. Like the CLI, it is ad-hoc signed, not
+notarized by Apple.
+
+Open the `.dmg` and drag Whiphand to Applications. Run it from there, not from the mounted `.dmg`
+or from Downloads: the app updates itself only where it can replace its own files. The `.dmg` is
+read-only, and macOS runs a quarantined app in Downloads from a read-only copy.
+
+Because the app isn't notarized, macOS blocks the first open of a copy downloaded in a browser.
+Do one of these once:
+
+- Remove the quarantine flag in a terminal:
+
+  ```sh
+  xattr -dr com.apple.quarantine /Applications/Whiphand.app
+  ```
+
+  (or `~/Applications/Whiphand.app`, if you put it there).
+
+- Or open the app and click **Done** on the warning. Then go to **System Settings → Privacy &
+  Security**, click **Open Anyway** next to the message about Whiphand, and confirm with your
+  password or Touch ID.
+
+Since macOS 15 (Sequoia), Control-click → **Open** no longer gets past this prompt.
+
+The app updates itself in place. Because the ad-hoc signature changes with each version, macOS
+may ask again for access to folders such as Desktop or Documents after an update.
+
+The app carries the CLI at `Whiphand.app/Contents/MacOS/whiphand`. To use that copy in a
+terminal, link it into a folder on your PATH:
+
+```sh
+mkdir -p ~/.local/bin
+ln -s /Applications/Whiphand.app/Contents/MacOS/whiphand ~/.local/bin/whiphand
+# once, if ~/.local/bin isn't on your PATH yet (zsh, the macOS default shell):
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
+# or system-wide, in a folder already on PATH:
+sudo mkdir -p /usr/local/bin && sudo ln -s /Applications/Whiphand.app/Contents/MacOS/whiphand /usr/local/bin/whiphand
+```
+
+After editing `~/.zprofile`, open a new terminal. The link follows the app's updates. Or install the CLI on its own with the install script above;
+it goes to the same `~/.local/bin/whiphand`, so use one or the other.
+
+The app reads PATH from your login shell when it starts, so it finds agents installed through
+Homebrew, npm and the like even when you open it from the Dock or Finder. It waits up to 5 seconds
+for the shell; if the shell takes longer, or is csh or tcsh, the app keeps macOS's minimal PATH.
+If the Doctor page doesn't find an agent, a slow shell startup is the likely cause. Check what your
+login shell's PATH holds, and how long it takes, with `time zsh -ilc 'echo $PATH'`, and fix it in
+your shell's startup files.
 
 To build from source, see [CONTRIBUTING.md](../CONTRIBUTING.md#building-from-source).
 

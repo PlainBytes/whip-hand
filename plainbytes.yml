@@ -29,3 +29,4 @@ docs:
     title: Workflow format
   - docs/reference/configuration.md
   - docs/reference/doctor.md
+  - docs/reference/run-store.md

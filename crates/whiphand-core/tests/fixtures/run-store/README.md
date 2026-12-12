@@ -9,6 +9,10 @@ that was done.
 
 Versions 1 and 2 never shipped, so the corpus starts at version 3.
 
+The promise this corpus enforces, its exceptions and what it does not cover
+are in [Run store](../../../../../docs/reference/run-store.md), for users and
+contributors alike. This README is the contributor's detail behind it.
+
 ## Layout
 
 - `index.json`: one entry per folder, with the release `tag`, its `commit`, the

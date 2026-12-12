@@ -17,25 +17,26 @@ by role (`plan`, `findings`, `report`) rather than by guessing a filename.
 ## Summary
 
 `whiphand` executes **workflows**: an ordered list of steps against a working folder, each step
-pinned to its own runner (`claude`, `copilot`, …), model, and tool policy. The canonical
-workflow is *plan* interactively with Opus → *execute* headlessly with Copilot/GPT →
-*review* headlessly with Haiku.
+pinned to its own runner (`claude`, `copilot`, `opencode`), model, and tool policy. The canonical
+workflow (`crates/whiphand-core/templates/iterate.yaml`) is *plan* interactively with Opus →
+*execute* headlessly with Sonnet → *review* with Opus, with Haiku writing the commit message.
 
 Decisions carried in from research and from direct discussion:
 
-1. Node + TypeScript.
+1. A Rust workspace (`crates/`); only the desktop webview is TypeScript.
 2. Plan-type steps are a **live interactive chat** in the terminal; execute/review steps
    run headless.
 3. Plan and review steps are read-only; only execute steps may modify the working tree.
 4. What happens after a review finds problems is **configurable per workspace**, not fixed
    by the tool.
-5. A future frontend is planned as **Tauri**, not a web server or Electron app. This shapes
-   the architecture from the start (see "The TTY seam" below) rather than being retrofitted.
+5. The desktop frontend is **Tauri** (`apps/desktop`), not a web server or Electron app. This
+   shaped the architecture from the start (see "The TTY seam" below) rather than being
+   retrofitted.
 
-## Why the two target CLIs make a thin adapter layer viable
+## Why the three runner CLIs make a thin adapter layer viable
 
-All flags below were confirmed directly against `claude --help` and `copilot --help` at
-the time this table was written — not taken from memory or documentation that could be
+All flags below were confirmed directly against `claude --help`, `copilot --help` and
+`opencode run --help` at the time this table was written — not taken from memory or documentation that could be
 stale. Re-check against a current install before relying on an exact flag spelling; `whiphand
 doctor` reports the installed versions.
 
@@ -82,7 +83,7 @@ apps/desktop      Tauri. Runs the agent (crates/whiphand-agent: the JSON-RPC
                   via its own PTY widget instead of inherited stdio.
 ```
 
-The engine was first written in TypeScript and ported to Rust (docs/migration.md).
+The engine was first written in TypeScript and ported to Rust.
 Module names in this document that end in `.ts` name the TS original; each Rust
 module's header names the TS file it ports.
 
@@ -114,15 +115,16 @@ each attach the human its own way:
   terminal inherited, so the harness has the user's terminal to itself;
 - the **desktop app** (`apps/desktop`) runs the agent's `Host` in-process; the
   agent spawns the step in a PTY it owns and the webview shows it in xterm.js;
-- the **TUI** (`whiphand tui`, `crates/whiphand-tui`, docs/tui-plan.md) is one
+- the **TUI** (`whiphand tui`, `crates/whiphand-tui`) is one
   more in-process client of a `Host`. It attaches to the same agent-owned PTY
   by leaving its own screen and passing the PTY's bytes straight through to
   the real terminal, and the user's keys back, until a detach key.
 
 The CLI and the TUI are one executable, `whiphand`: `whiphand tui`, or bare
 `whiphand` when both stdin and stdout are a terminal (from a script or a pipe,
-bare `whiphand` stays the usage error). It ships on its own (a static Linux
-binary, a Windows exe, a `whiphand-cli` .deb, winget) and inside the desktop
+bare `whiphand` stays the usage error). It ships on its own (a static
+Linux binary for x86_64 and aarch64, a macOS binary for Apple silicon, a Windows x86_64 exe, the
+install scripts, a `whiphand-cli` .deb for amd64 and arm64, winget) and inside the desktop
 bundle as a sidecar. The desktop's own executable is `whiphand-desktop`, and
 `whiphand desktop` starts it, so `whiphand` is the one name a user types.
 
@@ -165,7 +167,7 @@ doesn't have (e.g. `mode: interactive` on an adapter without `sessionResume`) mu
 
 A headless step's stdout is a pure side-channel — the model writes its artifact through
 its own Write tool, and the verdict is read back out of that *file* — so `headless()`
-switches both runners to structured output and sets `SpawnSpec.progress.format`. Whoever
+switches every runner to structured output and sets `SpawnSpec.progress.format`. Whoever
 spawns the process (the CLI, or the desktop's agent) hands raw lines back through
 `spawnHeadless`'s optional `onLine`; only `crates/whiphand-core/src/engine/progress.rs` parses
 them, so neither frontend knows a runner's schema.
@@ -517,8 +519,8 @@ step", below). See "Stages", below, for `kind: stages` in full.
 
 `enabled` belongs on a step, not on the workflow — putting it (or any other unknown key) at
 the workflow root fails to parse with `workflow: '<key>' belongs on a step, not on the
-workflow`, naming the key. This is a root-level allow-list (`name`, `description`, `inputs`,
-`on_findings`, `steps`), separate from the per-step misplaced-field diagnostic that catches a
+workflow`, naming the key. This is a root-level allow-list (`ROOT_KEYS` in
+`crates/whiphand-core/src/schema/mod.rs`), separate from the per-step misplaced-field diagnostic that catches a
 `run:` on a step that forgot `kind: command`: that one maps a field to the single step kind
 that owns it, and `enabled` has no single owner — it is valid on every kind — so it cannot be
 registered there and gets its own check instead.
@@ -2304,8 +2306,7 @@ Three principles hold the desktop shell to the same guarantees as the CLI:
 2. **The agent owns all disk I/O.** App-state persistence goes through the agent's RPCs
    (`crates/whiphand-agent`),
    same as `readArtifact`. The webview gets no fs capability of its own beyond the Files
-   tab's explicitly-granted scope (see the desktop webview security notes in
-   `docs/review-backlog.md` if present, or `apps/desktop/src-tauri/src/lib.rs`).
+   tab's explicitly-granted scope (see `apps/desktop/src-tauri/src/lib.rs`).
 3. **CLI/UI parity holds.** `whiphand-core` is never given a UI-only code path, and no
    desktop feature does something the CLI cannot — see `parity/`.
 
@@ -2339,7 +2340,7 @@ it through the same `openRun` path as a click on the sidebar's "Ongoing runs", s
 tab opens or is activated, and a run in another workspace switches workspace first. Limits:
 
 - On GNOME Wayland, focus-stealing prevention may show a "ready" prompt instead of raising
-  the window, because no xdg-activation token is passed (tracked in `docs/review-backlog.md`).
+  the window, because no xdg-activation token is passed.
 - On Windows a click only navigates while the app is running.
 
 **The run's step strip.** The strip above the tabs on the run screen follows five rules, so
@@ -2457,7 +2458,8 @@ source of truth for how the app looks; this section records only how Whiphand wi
 ## Out of scope
 
 DAG or parallel steps, `codex`/`gemini` adapters, per-step git worktree isolation, merging a run's branch back, and
-spend ceilings/telemetry (`max_spend_usd` — cycles are bounded by `max_iterations` only).
+telemetry. (Spend is bounded by a step's `max_budget_usd`, a run's `budget:`, `--max-cost` and
+`--extra-budget`.)
 These are plausible follow-ups, not commitments.
 
 ## Releases

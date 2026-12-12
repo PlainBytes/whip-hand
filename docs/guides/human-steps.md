@@ -47,8 +47,9 @@ person, and without a terminal it fails there, resumable. Use it for a gate whos
 something run unattended later, like the starter workflows' Verify gate.
 
 `show_diff` shows the working tree against `HEAD`, so tell the implementing agent to leave its
-work uncommitted. An agent that commits as it goes leaves you approving an empty diff. The
-starter workflows' prompts say this.
+work uncommitted. An agent that commits as it goes leaves you approving an empty diff, so an
+agent step that moves `HEAD` fails unless it sets `allow_commits: true`. The starter workflows'
+prompts say this.
 
 ## Sending work back
 

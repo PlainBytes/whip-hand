@@ -74,6 +74,12 @@ jobs:
           src="dist/whiphand"
           [ -f "$src.exe" ] && src="$src.exe"
           cp "$src" "$ASSET"
+      # Unix only (Windows installs with install.ps1): install.sh, with the
+      # real uname, fetches this binary under its asset name from a local
+      # server and installs it.
+      - name: Install with install.sh
+        if: matrix.os != 'windows'
+        run: node scripts/package/install-check.mjs
       # Linux only: the whiphand-cli .deb around the binary just built, checked
       # for its Architecture and installed the way a user would.
       - name: Build, check and install the .deb

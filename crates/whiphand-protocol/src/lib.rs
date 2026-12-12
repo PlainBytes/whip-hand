@@ -1,6 +1,6 @@
 //! The agent RPC's wire types: NDJSON, one
-//! JSON value per line, between the webview's `AgentClient` and the agent,
-//! whether the agent runs in the Tauri process or behind the remote server.
+//! JSON value per line, between a front end (the webview's `AgentClient`, the
+//! TUI) and the agent it runs in-process.
 //!
 //! The same types generate the webview's TS (`apps/desktop/src/shared/
 //! protocol.gen.ts`, see `tests/codegen.rs`), so a protocol change is a
@@ -1589,40 +1589,6 @@ pub type GetJobScrollbackParams = JobParams;
 #[ts(type = "JobScrollback | null")]
 pub struct GetJobScrollbackResult(pub Option<JobScrollback>);
 
-// ----------------------------------------------------------- remote access
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteAccessState {
-    pub enabled: bool,
-    pub port: u32,
-    /// Only in the get and rotate results, never in a notification.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub token: Option<String>,
-    pub listening: bool,
-    pub error: Option<String>,
-    pub client_count: u32,
-    pub addresses: Vec<String>,
-    pub web_root_present: bool,
-}
-
-pub type RemoteAccessGetParams = Empty;
-pub type RemoteAccessGetResult = RemoteAccessState;
-pub type RemoteAccessRotateTokenParams = Empty;
-pub type RemoteAccessRotateTokenResult = RemoteAccessState;
-pub type RemoteAccessSetResult = RemoteAccessState;
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
-pub struct RemoteAccessSetParams {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub port: Option<u32>,
-}
-
 // ----------------------------------------------------------- notifications
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -1744,19 +1710,6 @@ pub struct ManualResolvedParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub choice: Option<ManualChoice>,
-}
-
-/// `RemoteAccessState` without `token`: notifications reach every client.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteAccessChangedParams {
-    pub enabled: bool,
-    pub port: u32,
-    pub listening: bool,
-    pub error: Option<String>,
-    pub client_count: u32,
-    pub addresses: Vec<String>,
-    pub web_root_present: bool,
 }
 
 pub type AppStateChangedParams = AppState;
@@ -1903,21 +1856,6 @@ pub const METHODS: &[(&str, &str, &str)] = &[
         "GetJobScrollbackParams",
         "GetJobScrollbackResult",
     ),
-    (
-        "remoteAccessGet",
-        "RemoteAccessGetParams",
-        "RemoteAccessGetResult",
-    ),
-    (
-        "remoteAccessSet",
-        "RemoteAccessSetParams",
-        "RemoteAccessSetResult",
-    ),
-    (
-        "remoteAccessRotateToken",
-        "RemoteAccessRotateTokenParams",
-        "RemoteAccessRotateTokenResult",
-    ),
 ];
 
 /// Every notification, with its params type.
@@ -1932,7 +1870,6 @@ pub const NOTIFICATIONS: &[(&str, &str)] = &[
     ("stepLog", "StepLogParams"),
     ("manualRequest", "ManualRequestParams"),
     ("manualResolved", "ManualResolvedParams"),
-    ("remoteAccessChanged", "RemoteAccessChangedParams"),
     ("appStateChanged", "AppStateChangedParams"),
 ];
 
@@ -2066,7 +2003,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), METHODS.len());
-        assert_eq!(METHODS.len(), 56);
-        assert_eq!(NOTIFICATIONS.len(), 12);
+        assert_eq!(METHODS.len(), 53);
+        assert_eq!(NOTIFICATIONS.len(), 11);
     }
 }

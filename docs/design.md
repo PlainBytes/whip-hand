@@ -1298,7 +1298,7 @@ workspace folder for both storage modes, since a local workspace's data dir is i
 Only the marker decides storage, so the file doesn't change a workspace's mode. It records its
 workspace because two can share a `<basename>-<hash6>` key, and one must never read or overwrite the
 other's values. The store's errors don't repeat the YAML parser's message, which can quote a line of
-the file. The RPCs answer with names only and are left out of `REMOTE_METHODS`. A private file was
+the file. The RPCs answer with names only. A private file was
 chosen over an OS keychain so desktop, CLI, TUI and headless Linux behave the same; it isn't
 encrypted, and agents run as the same user.
 

@@ -19,7 +19,6 @@ npm run build:web -w desktop
 if command -v cargo >/dev/null 2>&1; then
   cargo fmt --all --check
   cargo clippy --workspace --all-targets -- -D warnings
-  cargo clippy -p whiphand-agent --no-default-features --all-targets -- -D warnings
   # Same bundle-input override as ci.yml's tauri job: the web resource and
   # the CLI sidecar only exist after `npm run package`.
   TAURI_CONFIG='{"bundle":{"resources":null,"externalBin":null}}' \

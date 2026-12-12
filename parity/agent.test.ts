@@ -15,7 +15,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,19 +29,6 @@ import { agentCommand } from './agent-command.ts';
 const FIXTURES = fileURLToPath(new URL(`./fixtures/agent/${process.platform === 'win32' ? 'win32' : 'posix'}`, import.meta.url));
 const PROTOCOL = fileURLToPath(new URL('../apps/desktop/src/shared/protocol.gen.ts', import.meta.url));
 const RECORD = process.env.PARITY_RECORD === '1';
-
-/** A port free right now, for the remote-access scenario. */
-async function freePort(): Promise<number> {
-  return new Promise(resolve => {
-    const s = createServer();
-    s.listen(0, '127.0.0.1', () => {
-      const port = (s.address() as { port: number }).port;
-      s.close(() => resolve(port));
-    });
-  });
-}
-
-process.env.PARITY_REMOTE_PORT ??= String(await freePort());
 
 /** Every method `protocol.gen.ts` (generated from whiphand-protocol) lists. */
 function protocolMethods(): string[] {
@@ -77,7 +63,7 @@ const fixtureFile = (name: string): string => path.join(FIXTURES, `${name.replac
 
 test('agent regression: the scenarios call every method', () => {
   const methods = protocolMethods();
-  assert.equal(methods.length, 56);
+  assert.equal(methods.length, 53);
   const called = new Set(SCENARIOS.flatMap(s => s.steps.flatMap(step => ('call' in step ? [step.call] : []))));
   assert.deepEqual(methods.filter(m => !called.has(m)), []);
 });

@@ -33,7 +33,7 @@ function renderSidebar(page: PageId = 'runs', capabilities?: AppCapabilities, co
   return { onSelectPage, onOpenRun, onToggleCollapsed };
 }
 
-afterEach(() => useAppStore.setState({ workspacePath: null, appState: null, remoteAccess: null, jobs: {} }));
+afterEach(() => useAppStore.setState({ workspacePath: null, appState: null, jobs: {} }));
 
 describe('Sidebar', () => {
   describe('collapse toggle', () => {
@@ -145,40 +145,6 @@ describe('Sidebar', () => {
     expect(screen.getByRole('button', { name: 'Runs' })).not.toHaveAttribute('aria-current');
   });
 
-  it('shows nothing about remote access while it is off', () => {
-    useAppStore.setState({ workspacePath: '/ws' });
-    renderSidebar();
-    expect(screen.queryByText(/remote access on/i)).not.toBeInTheDocument();
-  });
-
-  it('marks the app persistently while this machine is reachable', () => {
-    // Remote access survives a restart once enabled, so a listening port with
-    // nothing on screen saying so is exactly the state to avoid.
-    useAppStore.setState({
-      workspacePath: '/ws',
-      remoteAccess: {
-        enabled: true, port: 61338, listening: true, error: null,
-        clientCount: 2, addresses: ['192.168.1.20'], webRootPresent: true,
-      },
-    });
-    renderSidebar();
-
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByText(/remote access on/i)).toBeInTheDocument();
-  });
-
-  it('does not mark the app when remote access is enabled but failed to bind', () => {
-    useAppStore.setState({
-      workspacePath: '/ws',
-      remoteAccess: {
-        enabled: true, port: 61338, listening: false, error: 'Port 61338 is already in use',
-        clientCount: 0, addresses: [], webRootPresent: true,
-      },
-    });
-    renderSidebar();
-    expect(screen.queryByText(/remote access on/i)).not.toBeInTheDocument();
-  });
-
   it('omits the Files page where there is no local filesystem', () => {
     useAppStore.setState({ workspacePath: '/ws' });
     renderSidebar('runs', BROWSER_CAPS);
@@ -263,23 +229,6 @@ describe('Sidebar', () => {
       cleanup();
       renderSidebar();
       expect(screen.getByLabelText('Ongoing runs')).toBeInTheDocument();
-    });
-
-    it('keeps the remote access marker as a named dot, and only while listening', () => {
-      useAppStore.setState({
-        workspacePath: '/ws',
-        remoteAccess: {
-          enabled: true, port: 61338, listening: true, error: null,
-          clientCount: 1, addresses: [], webRootPresent: true,
-        },
-      });
-      renderSidebar('runs', undefined, true);
-      const marker = screen.getByRole('img', { name: 'Remote access on' });
-      expect(marker.textContent).toBe('');
-      cleanup();
-      useAppStore.setState({ remoteAccess: null });
-      renderSidebar('runs', undefined, true);
-      expect(screen.queryByRole('img', { name: 'Remote access on' })).not.toBeInTheDocument();
     });
 
     it('gives the compact switcher the workspace name, without its path', async () => {
@@ -481,10 +430,6 @@ describe('Sidebar', () => {
         jobs: Object.fromEntries(
           Array.from({ length: 6 }, (_, i) => [`j${i}`, job(`j${i}`, { runName: `Run ${i}` })]),
         ),
-        remoteAccess: {
-          enabled: true, port: 61338, listening: true, error: null,
-          clientCount: 1, addresses: ['192.168.1.20'], webRootPresent: true,
-        },
       });
       renderSidebar();
       const nav = screen.getByRole('navigation', { name: 'Main' });
@@ -493,14 +438,13 @@ describe('Sidebar', () => {
       const workspaceButton = within(nav).getAllByRole('button')[0];
       const runRowButton = within(runsSection).getByRole('button', { name: /Run 0/ });
       const moreRowButton = within(runsSection).getByRole('button', { name: '+1 more' });
-      const remoteRow = within(nav).getByText(/remote access on/i).closest('div') as HTMLElement;
 
-      const rows = [workspaceButton, runRowButton, moreRowButton, remoteRow];
+      const rows = [workspaceButton, runRowButton, moreRowButton];
       const glyphWidths = rows.map(r => (r.querySelector('span[aria-hidden]') as HTMLElement).style.width);
       const paddingLefts = rows.map(r => r.style.paddingLeft);
 
-      expect(glyphWidths).toEqual(['20px', '20px', '20px', '20px']);
-      expect(paddingLefts).toEqual(['12px', '12px', '12px', '12px']);
+      expect(glyphWidths).toEqual(['20px', '20px', '20px']);
+      expect(paddingLefts).toEqual(['12px', '12px', '12px']);
     });
 
     // The 24px status markers only fit the 32px rail because every row — nav
@@ -511,19 +455,14 @@ describe('Sidebar', () => {
       useAppStore.setState({
         workspacePath: '/ws',
         jobs: { j1: job('j1', { runName: 'Run 0' }) },
-        remoteAccess: {
-          enabled: true, port: 61338, listening: true, error: null,
-          clientCount: 1, addresses: ['192.168.1.20'], webRootPresent: true,
-        },
       });
       renderSidebar();
       const nav = screen.getByRole('navigation', { name: 'Main' });
 
       const navButton = within(nav).getByRole('button', { name: /^Activity/ });
       const runRowButton = within(nav).getByRole('button', { name: /Run 0/ });
-      const remoteRow = within(nav).getByText(/remote access on/i).closest('div') as HTMLElement;
 
-      for (const row of [navButton, runRowButton, remoteRow]) {
+      for (const row of [navButton, runRowButton]) {
         expect(row.style.padding).toBe('3px 12px');
         expect(row.style.minHeight).toBe('32px');
       }

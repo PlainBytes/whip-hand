@@ -59,7 +59,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(agent::AgentState::default())
         .setup(|app| {
-            app.state::<agent::AgentState>().start(app.handle())?;
+            app.state::<agent::AgentState>().start()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

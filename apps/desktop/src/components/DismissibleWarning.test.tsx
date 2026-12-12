@@ -56,15 +56,13 @@ describe('DismissibleWarning', () => {
 
 /**
  * Every warning bar must be dismissible, so a raw warning MessageBar anywhere
- * else fails here. The exceptions are not really warnings to wave away: the
- * PDF password bar is the viewer's whole content, and the rotate-token bar is
- * a confirm prompt with its own Cancel.
+ * else fails here. The exception is not really a warning to wave away: the
+ * PDF password bar is the viewer's whole content.
  */
 describe('warning bars across the app', () => {
   const ALLOWED: Record<string, number> = {
     'DismissibleWarning.tsx': 1,
     'PdfView.tsx': 1,
-    'RemoteAccessCard.tsx': 1,
   };
 
   it('all go through DismissibleWarning', () => {

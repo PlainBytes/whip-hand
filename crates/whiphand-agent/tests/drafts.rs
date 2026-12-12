@@ -25,10 +25,7 @@ impl Harness {
     fn start(dir: tempfile::TempDir, kind: ClientKind) -> Harness {
         let host = Host::start(HostConfig {
             app_state_path: dir.path().join("app-state.json"),
-            remote_config_path: dir.path().join("remote-access.json"),
-            web_root: None,
             timings: SessionTimings::default(),
-            remote: false,
         })
         .unwrap();
         let (tx, lines) = mpsc::channel();
@@ -381,41 +378,6 @@ fn an_invalid_state_file_costs_no_stashes() {
     let mut h = Harness::start(dir, ClientKind::Desktop);
     h.state();
     assert!(stash.join("a.png").exists());
-}
-
-fn inside(base: &Path, id: &str) -> Value {
-    json!([{ "path": base.join("drafts").join(id).join("a.png").to_string_lossy() }])
-}
-
-#[test]
-fn a_remote_save_may_only_name_files_in_its_own_stash() {
-    let mut remote = Harness::new(ClientKind::Remote);
-    let base = remote.dir.path().to_path_buf();
-    let outside = std::env::temp_dir().join("passwd-like");
-    let sneaky = base
-        .join("drafts")
-        .join("d1")
-        .join("..")
-        .join("..")
-        .join("x");
-    for attachments in [
-        json!([{ "path": outside.to_string_lossy() }]),
-        inside(&base, "someone-else"),
-        json!([{ "path": sneaky.to_string_lossy() }]),
-        json!([{ "path": base.join("drafts").join("d1").to_string_lossy() }]),
-    ] {
-        let m = remote.call(
-            "saveRunDraft",
-            json!({ "draft": draft("d1", "n", attachments) }),
-        );
-        assert!(m["error"].is_object(), "{m}");
-    }
-    assert_eq!(remote.state()["runDrafts"], json!([]));
-    remote.ok(
-        "saveRunDraft",
-        json!({ "draft": draft("d1", "n", inside(&base, "d1")) }),
-    );
-    assert_eq!(remote.state()["runDrafts"][0]["id"], "d1");
 }
 
 #[test]

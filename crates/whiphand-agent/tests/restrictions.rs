@@ -21,10 +21,7 @@ impl Harness {
     fn new(dir: tempfile::TempDir) -> Harness {
         let host = Host::start(HostConfig {
             app_state_path: dir.path().join("app-state.json"),
-            remote_config_path: dir.path().join("remote-access.json"),
-            web_root: None,
             timings: SessionTimings::default(),
-            remote: false,
         })
         .unwrap();
         let (tx, lines) = mpsc::channel();

@@ -89,9 +89,6 @@ methods! {
 /// method lists it here (docs/tui-plan.md, track rule 3); the TUI track picks
 /// it up later if a terminal has a use for it.
 pub const DESKTOP_ONLY: &[&str] = &[
-    "remoteAccessGet",
-    "remoteAccessSet",
-    "remoteAccessRotateToken",
     // `listWorkflows` already carries each workflow.
     "getWorkflow",
     // The desktop's Resume with different MCP servers and plugins dialog.

@@ -484,40 +484,10 @@ fn empty_default() -> S {
     Default(b(object! {}), empty)
 }
 
-/// A method's params schema as a browser on the LAN may call it. `startRun`
-/// takes attachments only as uploaded bytes, never a path on this machine:
-/// that would make "copy any readable file into a run, then read it back"
-/// a single call.
-pub fn remote_params(method: &str) -> Option<S> {
-    if method != "startRun" {
-        return params(method);
-    }
-    Some(object! {
-        "workdir" => StrMin1,
-        "workflow" => StrMin1,
-        "inputs" => o(Rec(b(Str))),
-        "dryRun" => o(Bool),
-        "maxIterations" => o(Num(Num::POSITIVE_INT)),
-        "maxCost" => o(Num(Num::POSITIVE)),
-        "name" => o(Str),
-        "attachments" => o(Arr(b(object!(Strictness::Strict; "name" => StrMin1, "base64" => Str)))),
-        "worktree" => o(Bool),
-        "continueIn" => o(StrMin1),
-        "subdir" => o(Str),
-        "yes" => o(Bool),
-        "restrictions" => o(restrictions()),
-    })
-}
-
 /// Every method's params schema, by name.
 pub fn params(method: &str) -> Option<S> {
     Some(match method {
-        "hello"
-        | "getAppState"
-        | "describeWorkspaces"
-        | "listJobs"
-        | "remoteAccessGet"
-        | "remoteAccessRotateToken" => empty_default(),
+        "hello" | "getAppState" | "describeWorkspaces" | "listJobs" => empty_default(),
         "listWorkflows" | "listRuns" | "listWorkDirs" => workdir(),
         "initWorkspace" => object! {
             "workdir" => StrMin1,
@@ -652,10 +622,6 @@ pub fn params(method: &str) -> Option<S> {
             b(object! { "limit" => o(Num(Num { max: Some(100.0), ..Num::POSITIVE_INT })) }),
             empty,
         ),
-        "remoteAccessSet" => object! {
-            "enabled" => o(Bool),
-            "port" => o(Num(Num { min: Some(1024.0), max: Some(65535.0), ..Num::INT })),
-        },
         _ => return None,
     })
 }
@@ -811,22 +777,12 @@ mod tests {
 
     #[test]
     fn start_run_accepts_a_boolean_yes_and_rejects_others() {
-        let remote = |params: serde_json::Value| {
-            validate(
-                &super::remote_params("startRun").unwrap(),
-                Some(&Raw::from_json(&params)),
-            )
-            .map(|r| r.to_json())
-        };
         let with = serde_json::json!({ "workdir": "/w", "workflow": "f", "yes": true });
-        assert_eq!(check("startRun", with.clone()), Ok(with.clone()));
-        assert_eq!(remote(with.clone()), Ok(with));
+        assert_eq!(check("startRun", with.clone()), Ok(with));
         let without = serde_json::json!({ "workdir": "/w", "workflow": "f" });
-        assert_eq!(check("startRun", without.clone()), Ok(without.clone()));
-        assert_eq!(remote(without.clone()), Ok(without));
+        assert_eq!(check("startRun", without.clone()), Ok(without));
         let bad = serde_json::json!({ "workdir": "/w", "workflow": "f", "yes": "true" });
-        assert!(check("startRun", bad.clone()).is_err());
-        assert!(remote(bad).is_err());
+        assert!(check("startRun", bad).is_err());
     }
 
     #[test]
@@ -875,21 +831,12 @@ mod tests {
                 "restrictions": r, "attachments": [], "createdAt": "", "updatedAt": "",
             } })
         };
-        let remote = |params: serde_json::Value| {
-            validate(
-                &super::remote_params("startRun").unwrap(),
-                Some(&Raw::from_json(&params)),
-            )
-            .map(|r| r.to_json())
-        };
 
         assert_eq!(check("startRun", start(&valid)), Ok(start(&valid)));
-        assert_eq!(remote(start(&valid)), Ok(start(&valid)));
         assert_eq!(check("resumeRun", resume(&valid)), Ok(resume(&valid)));
         assert_eq!(check("saveRunDraft", draft(&valid)), Ok(draft(&valid)));
         for r in &bad {
             assert!(check("startRun", start(r)).is_err(), "{r}");
-            assert!(remote(start(r)).is_err(), "{r}");
             assert!(check("resumeRun", resume(r)).is_err(), "{r}");
             assert!(check("saveRunDraft", draft(r)).is_err(), "{r}");
         }

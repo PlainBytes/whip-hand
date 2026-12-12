@@ -1,17 +1,15 @@
 //! The agent, in-process: the webview's end of `whiphand-agent`'s host.
 //!
-//! The host starts with the app, so remote access is up before any window
-//! attaches, and outlives a webview reload. The webview attaches with two
+//! The host starts with the app, before any window attaches, and outlives a
+//! webview reload. The webview attaches with two
 //! channels, one for batches of protocol lines and one that fires when the agent goes
 //! away, which `AgentClient` treats as a crashed sidecar: it reattaches with
 //! backoff, and a reattach restarts a host whose engine thread has died.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::ipc::Channel;
-use tauri::Manager;
 use whiphand_agent::batch::{
     batched_sink, is_notification, WEBVIEW_BATCH_MAX_LINES, WEBVIEW_BATCH_WINDOW,
 };
@@ -44,25 +42,9 @@ impl Drop for ExitGuard {
     }
 }
 
-/// The bundled web UI, when this build has one. Without it the agent falls
-/// back to `WHIPHAND_WEB_ROOT` and the repo's `dist-web`, which is what
-/// `tauri dev` serves.
-fn web_root(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let dir = app
-        .path()
-        .resource_dir()
-        .ok()?
-        .join("resources")
-        .join("web");
-    dir.join("index.html").is_file().then_some(dir)
-}
-
 impl AgentState {
-    pub fn start(&self, app: &tauri::AppHandle) -> std::io::Result<()> {
-        let config = HostConfig {
-            web_root: web_root(app),
-            ..HostConfig::from_env()
-        };
+    pub fn start(&self) -> std::io::Result<()> {
+        let config = HostConfig::from_env();
         let host = Host::start(config.clone())?;
         let mut inner = self.0.lock().unwrap();
         inner.config = Some(config);

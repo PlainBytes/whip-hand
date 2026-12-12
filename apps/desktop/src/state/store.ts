@@ -19,7 +19,6 @@ import type {
   StepLogParams,
   ManualRequestParams,
   ManualResolvedParams,
-  RemoteAccessChangedParams,
   JobScrollback,
   JobSummary,
 } from '../shared/protocol.gen.ts';
@@ -1059,16 +1058,6 @@ export interface AppState {
   /** Seeds jobs a client could not otherwise know about (see listJobs). */
   applyJobSummaries: (summaries: JobSummary[]) => void;
 
-  /**
-   * Last known state of the remote-access channel, or null before the first
-   * remoteAccessGet. Lives in the store rather than in RemoteAccessCard's own
-   * state so the sidebar indicator can show that this machine is listening
-   * from anywhere in the app. Never carries the token — the notification that
-   * feeds it deliberately omits it.
-   */
-  remoteAccess: RemoteAccessChangedParams | null;
-  applyRemoteAccessChanged: (params: RemoteAccessChangedParams) => void;
-
   appState: AppStateData | null;
   setAppState: (state: AppStateData | null) => void;
   patchAppState: (patch: Partial<AppStateData>) => void;
@@ -1552,8 +1541,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     return { jobs };
   }),
 
-  remoteAccess: null,
-  applyRemoteAccessChanged: params => set({ remoteAccess: params }),
 
   appState: null,
   setAppState: appState => set({ appState }),

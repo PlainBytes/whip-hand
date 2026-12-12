@@ -25,10 +25,7 @@ pub const WAIT: Duration = Duration::from_secs(60);
 pub fn host(app_dir: &Path) -> Host {
     Host::start(HostConfig {
         app_state_path: app_dir.join("app-state.json"),
-        remote_config_path: app_dir.join("remote-access.json"),
-        web_root: None,
         timings: SessionTimings::default(),
-        remote: false,
     })
     .unwrap()
 }

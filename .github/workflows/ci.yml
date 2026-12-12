@@ -34,6 +34,7 @@ jobs:
       tauri: ${{ steps.area_filter.outputs.tauri }}
       rust: ${{ steps.area_filter.outputs.rust }}
       cli: ${{ steps.area_filter.outputs.cli }}
+      bundle: ${{ steps.area_filter.outputs.bundle }}
     steps:
       # Everything except docs and Markdown. `every` makes the negations
       # subtract from `**`; it applies to the whole step, hence a step of its own.
@@ -103,6 +104,25 @@ jobs:
               - 'scripts/package/**'
               - 'scripts/install/**'
               - '.github/workflows/**'
+            # What decides how the macOS .dmg is assembled and signed: the
+            # packaging scripts and the exec seam they run through, the Tauri
+            # crate and its config, icons and lockfile, the Tauri CLI's version
+            # (package-lock.json) and the workspace version (Cargo.toml). The
+            # desktop frontend and crates/** are left out: the `desktop` and
+            # `tauri` jobs above (macOS included) cover them on every PR, and
+            # this job still runs on every push to main.
+            bundle:
+              - 'scripts/package/**'
+              - 'scripts/lib/exec.mjs'
+              - 'apps/desktop/src-tauri/**'
+              - 'apps/desktop/package.json'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.nvmrc'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/release.yml'
 
   test:
     needs: changes
@@ -299,6 +319,63 @@ jobs:
       # and smoke.mjs fails a binary that imports VCRUNTIME140.dll.
       - run: npm run package
 
+  # The macOS app end to end: the ad-hoc signed Whiphand.app, its .dmg and
+  # the updater archive, built on Apple silicon the way release.yml builds a
+  # desktop leg, then mounted and checked by scripts/package/macos-bundle.mjs.
+  # On PRs that touch packaging and on every push to main: there is no Mac
+  # to build it on locally.
+  macos-app:
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.bundle == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop/src-tauri -> target
+      - run: npm ci
+      - name: Build the CLI sidecar
+        id: prepare
+        shell: bash
+        run: node scripts/package/prepare-release.mjs | tee "$RUNNER_TEMP/prepare.out" && grep '^bundles=' "$RUNNER_TEMP/prepare.out" >> "$GITHUB_OUTPUT"
+      # A key made for this run only, never a repo secret: the build just has
+      # to be able to sign. Its public half goes into the build's config so
+      # the CLI does not see a key that disagrees with the shipped pubkey;
+      # what this job builds is never published.
+      - name: Generate a throwaway updater key
+        run: |
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          npx tauri signer generate --ci --password "$password" --write-keys "$RUNNER_TEMP/updater.key"
+          jq -n --arg pubkey "$(cat "$RUNNER_TEMP/updater.key.pub")" \
+            '{bundle: {createUpdaterArtifacts: true}, plugins: {updater: {pubkey: $pubkey}}}' \
+            > "$RUNNER_TEMP/updater-config.json"
+          {
+            echo "TAURI_SIGNING_PRIVATE_KEY=$RUNNER_TEMP/updater.key"
+            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$password"
+          } >> "$GITHUB_ENV"
+      # The same `tauri build` release.yml hands to tauri-action, with the
+      # updater artifacts on (`--config`: the Tauri CLI does not read a
+      # TAURI_CONFIG merge from the environment). The cached target/ may hold
+      # an older version's bundle, and the check wants exactly one .dmg.
+      - name: Build the app and the .dmg
+        working-directory: apps/desktop
+        env:
+          BUNDLES: ${{ steps.prepare.outputs.bundles }}
+        run: |
+          rm -rf src-tauri/target/release/bundle
+          npx tauri build --bundles "$BUNDLES" --config "$RUNNER_TEMP/updater-config.json"
+      - name: Check the .dmg
+        run: node scripts/package/macos-bundle.mjs apps/desktop/src-tauri/target/release/bundle --updater
+
   # The one check the branch ruleset requires. A job skipped by the path
   # filters reports under its bare name ("test", not "test (ubuntu-latest)"),
   # so requiring the matrix checks themselves would hold docs-only PRs forever.
@@ -306,7 +383,7 @@ jobs:
   # skipped counts as passing.
   ci:
     if: always()
-    needs: [changes, test, parity, desktop, tauri, rust, cli, package]
+    needs: [changes, test, parity, desktop, tauri, rust, cli, package, macos-app]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

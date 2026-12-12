@@ -2,8 +2,6 @@
 //! `releases/latest` redirect (no API, no token, no rate limit), the asset
 //! for this platform, and the release's `SHA256SUMS`.
 
-use std::collections::BTreeMap;
-
 use semver::Version;
 use ureq::Agent;
 
@@ -108,24 +106,6 @@ pub(crate) fn asset_url(base: &str, version: &Version, asset: &str) -> String {
 /// `<base>/download/v<version>/SHA256SUMS`.
 pub(crate) fn sums_url(base: &str, version: &Version) -> String {
     asset_url(base, version, SUMS_ASSET)
-}
-
-/// A `sha256sum` listing as asset name → lowercase hex digest. A line is a
-/// 64-digit hex digest, a space, then a space (text) or `*` (binary), then
-/// the name. Lines that are not (blank, a comment, an odd name) are skipped
-/// rather than failing the file: a release that adds an asset this version
-/// can't read must not break every update. A name listed twice keeps its
-/// first digest; [`asset_digest`] is what refuses an ambiguous line for the
-/// asset actually being installed.
-pub(crate) fn parse_sums(text: &str) -> BTreeMap<String, String> {
-    let mut sums = BTreeMap::new();
-    for line in text.lines() {
-        if let Some((digest, name)) = parse_sums_line(line) {
-            sums.entry(name.to_owned())
-                .or_insert_with(|| digest.to_ascii_lowercase());
-        }
-    }
-    sums
 }
 
 /// The lowercase hex digest `SHA256SUMS` lists for `asset`. Other lines may
@@ -298,34 +278,6 @@ mod tests {
     }
 
     const A: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-
-    #[test]
-    fn parses_sums() {
-        let upper = A.to_ascii_uppercase();
-        let text =
-            format!("{A}  whiphand-linux-x86_64\n\n{upper} *whiphand-windows-x86_64.exe\r\n");
-        let sums = parse_sums(&text);
-        assert_eq!(sums.len(), 2);
-        assert_eq!(sums["whiphand-linux-x86_64"], A);
-        assert_eq!(sums["whiphand-windows-x86_64.exe"], A);
-        assert!(parse_sums("").is_empty());
-    }
-
-    #[test]
-    fn skips_lines_it_cannot_read() {
-        let text = format!(
-            "# a comment\n{A}  ok\nnot a sum\n{A} one-space\n{A}\tname\n{A}  \n\
-             {}  short\n{}g  nothex\n{A}0  long\n{B}  ok\n",
-            &A[1..],
-            &A[1..]
-        );
-        let sums = parse_sums(&text);
-        // The first digest for a doubled name wins.
-        assert_eq!(
-            sums.into_iter().collect::<Vec<_>>(),
-            [("ok".into(), A.into())]
-        );
-    }
 
     const B: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 

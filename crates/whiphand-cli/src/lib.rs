@@ -189,6 +189,10 @@ pub fn run_cli(args: Vec<OsString>) -> i32 {
     if let Some(("desktop", _)) = matches.subcommand() {
         return desktop::launch();
     }
+    // Blocking HTTP, so it runs outside the async runtime.
+    if let Some(("update", m)) = matches.subcommand() {
+        return update::command(flag(m, "check"));
+    }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

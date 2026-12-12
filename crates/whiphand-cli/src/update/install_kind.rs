@@ -44,16 +44,16 @@ impl InstallKind {
     /// One line telling the user how this kind is updated.
     pub(crate) fn hint(self) -> String {
         match self {
-            Self::Desktop => "updated with the desktop app".to_owned(),
+            Self::Desktop => "Update it with the desktop app.".to_owned(),
             Self::AptCli => format!(
-                "download the new {CLI_DEB} .deb from {DEFAULT_RELEASES_URL}/latest and run \
-                 sudo apt install ./{CLI_DEB}_<version>_<arch>.deb"
+                "Download the new {CLI_DEB} .deb from {DEFAULT_RELEASES_URL}/latest and run \
+                 `sudo apt install ./{CLI_DEB}_<version>_<arch>.deb`."
             ),
-            Self::Winget => format!("winget upgrade {WINGET_ID}"),
+            Self::Winget => format!("Update it with `winget upgrade {WINGET_ID}`."),
             Self::SourceBuild => {
-                "rebuild from source: cargo install --path crates/whiphand-cli".to_owned()
+                "Rebuild it from source: `cargo install --path crates/whiphand-cli`.".to_owned()
             }
-            Self::Standalone => "whiphand update".to_owned(),
+            Self::Standalone => "Update it with `whiphand update`.".to_owned(),
         }
     }
 }
@@ -477,16 +477,22 @@ mod tests {
 
     #[test]
     fn hints_name_the_way_to_update() {
-        assert_eq!(InstallKind::Desktop.hint(), "updated with the desktop app");
+        assert_eq!(
+            InstallKind::Desktop.hint(),
+            "Update it with the desktop app."
+        );
         assert_eq!(
             InstallKind::Winget.hint(),
-            "winget upgrade PlainBytes.Whiphand"
+            "Update it with `winget upgrade PlainBytes.Whiphand`."
         );
         let apt = InstallKind::AptCli.hint();
         assert!(apt.contains("releases/latest"), "{apt}");
         assert!(apt.contains("sudo apt install ./whiphand-cli_"), "{apt}");
         assert!(InstallKind::SourceBuild.hint().contains("cargo install"));
-        assert_eq!(InstallKind::Standalone.hint(), "whiphand update");
+        assert_eq!(
+            InstallKind::Standalone.hint(),
+            "Update it with `whiphand update`."
+        );
         for kind in [
             InstallKind::Desktop,
             InstallKind::AptCli,

@@ -424,6 +424,18 @@
       "options": []
     },
     {
+      "name": "update",
+      "args": [],
+      "options": [
+        {
+          "flags": "--check",
+          "required": false,
+          "hasDefault": true,
+          "long": "--check"
+        }
+      ]
+    },
+    {
       "name": "check-stage",
       "args": [
         {

@@ -456,6 +456,19 @@ pub fn build_cli() -> Command {
         .subcommand(sub("desktop", "start the desktop app").arg(extra()))
         .subcommand(
             sub(
+                "update",
+                "replace this binary with the latest release, checked against the release's SHA256SUMS; \
+                 a copy installed another way (the desktop app, a package manager, a source build) \
+                 is left alone and gets a hint instead",
+            )
+            .arg(flag(
+                "check",
+                "only report whether a newer release is available; download nothing",
+            ))
+            .arg(extra()),
+        )
+        .subcommand(
+            sub(
                 "check-stage",
                 "the deterministic checks a staged workflow runs before review (empty diff, scope, \
                  ## Changed, the stage file and its frozen Verify commands); --collect gathers every \

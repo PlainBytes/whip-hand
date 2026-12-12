@@ -1,6 +1,7 @@
 # research — settle the question with you, investigate and check the findings
 # in a cycle until the check passes, then a human read that can send the report
 # back for another round. Reference: docs/design.md
+version: 1
 name: research
 description: Settle a question with a human, then research and check it in a cycle until the report holds up.
 inputs:

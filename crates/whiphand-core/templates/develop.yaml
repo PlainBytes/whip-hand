@@ -1,6 +1,7 @@
 # develop — branch off trunk in a worktree, plan, cut the plan into stages,
 # approve the commands that will verify them, then build, check, review,
 # accept and commit one stage at a time, and push. Reference: docs/design.md
+version: 1
 name: develop
 description: Cut a large feature into stages, then build, review, accept and commit one stage at a time.
 inputs:

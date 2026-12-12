@@ -724,7 +724,21 @@ fn init_then_new_workflow() {
     let out = e.run(&["new-workflow", "triage"]);
     assert_eq!(out.code(), 0);
     let text = std::fs::read_to_string(e.ws().join(".whiphand/workflows/triage.yaml")).unwrap();
-    assert!(text.contains("\nname: triage\n"));
+    assert!(text.contains("\nversion: 1\nname: triage\n"), "{text}");
+    for name in [
+        "iterate",
+        "develop",
+        "factory",
+        "research",
+        "author-workflow",
+    ] {
+        let path = e.ws().join(format!(".whiphand/workflows/{name}.yaml"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains(&format!("\nversion: 1\nname: {name}\n")),
+            "{name}: {text}"
+        );
+    }
     let out = e.run(&["new-workflow", "triage"]);
     assert_eq!(out.code(), 1);
     assert!(
@@ -831,6 +845,7 @@ fn new_workflow_from_an_invalid_file_prints_problems_and_writes_nothing() {
 
 const STOCK_ITERATE: &str = include_str!("../../whiphand-core/templates/iterate.yaml");
 const STOCK_DEVELOP: &str = include_str!("../../whiphand-core/templates/develop.yaml");
+const STOCK_RESEARCH: &str = include_str!("../../whiphand-core/templates/research.yaml");
 
 /// The `<name>  <text>` lines `restore-workflows` printed, as pairs.
 fn restore_rows(out: &Out) -> Vec<(String, String)> {
@@ -900,6 +915,24 @@ fn restore_workflows_lists_keeps_and_replaces_an_edited_one() {
     assert_eq!(std::fs::read_to_string(&iterate).unwrap(), STOCK_ITERATE);
     let out = e.run(&["restore-workflows", "--list", "iterate"]);
     assert_eq!(restore_rows(&out), [("iterate".into(), "stock".into())]);
+}
+
+#[test]
+fn restore_workflows_lists_an_older_stock_copy_as_modified() {
+    // A copy written before the templates carried `version: 1` differs from
+    // today's template, as after any template edit.
+    let e = Env::new();
+    assert_eq!(e.run(&["init"]).code(), 0);
+    let research = e.ws().join(".whiphand/workflows/research.yaml");
+    let older = STOCK_RESEARCH.replacen("version: 1\n", "", 1);
+    assert_ne!(older, STOCK_RESEARCH);
+    std::fs::write(&research, older).unwrap();
+    let out = e.run(&["restore-workflows", "--list", "research"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert_eq!(restore_rows(&out), [("research".into(), "modified".into())]);
+    let out = e.run(&["restore-workflows", "research", "--replace"]);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert_eq!(std::fs::read_to_string(&research).unwrap(), STOCK_RESEARCH);
 }
 
 #[test]
@@ -2251,6 +2284,26 @@ fn migrate_leaves_an_up_to_date_file_untouched() {
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), then);
+}
+
+#[test]
+fn migrate_reports_every_shipped_template_up_to_date() {
+    let e = Env::new();
+    let dir = repo_root().join("crates/whiphand-core/templates");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|x| x != "yaml") {
+            continue;
+        }
+        seen += 1;
+        let text = std::fs::read_to_string(&path).unwrap();
+        let out = e.migrate_stdin(&text);
+        assert_eq!(out.code(), 0, "{}: {}", path.display(), out.stderr());
+        assert_eq!(out.stdout(), text, "{}", path.display());
+        assert_eq!(out.stderr(), "up to date: stdin\n", "{}", path.display());
+    }
+    assert_eq!(seen, 5);
 }
 
 #[test]

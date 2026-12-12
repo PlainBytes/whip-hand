@@ -699,6 +699,17 @@ mod tests {
     }
 
     #[test]
+    fn every_shipped_template_is_in_the_current_format() {
+        use crate::migrate::migrate_workflow_text;
+        use crate::schema::WORKFLOW_FORMAT_VERSION;
+        for (name, text) in SHIPPED_TEMPLATES {
+            let wf = parse_workflow(text).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            assert_eq!(wf.version, Some(WORKFLOW_FORMAT_VERSION), "{name}");
+            assert_eq!(migrate_workflow_text(text), Ok(None), "{name}");
+        }
+    }
+
+    #[test]
     fn no_shipped_template_writes_over_the_run_snapshot() {
         use crate::store::markers::WORKFLOW_SNAPSHOT_NAME;
         let forbidden = [
@@ -2328,6 +2339,49 @@ mod tests {
                 .iter()
                 .all(|(_, s)| *s == "missing")
         );
+    }
+
+    /// The `version:` line every file `init`, `new-workflow`, restore and
+    /// clone write carries, just above its `name:`.
+    fn assert_versioned(path: &Path, name: &str) {
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(
+            text.contains(&format!("\nversion: 1\nname: {name}\n")),
+            "{}: {text}",
+            path.display()
+        );
+        assert_eq!(parse_workflow(&text).unwrap().version, Some(1));
+    }
+
+    #[test]
+    fn init_new_workflow_restore_and_clone_write_the_version() {
+        let r = rig();
+        init_workspace(&r.ws, &r.home, InitOptions::default()).unwrap();
+        let dir = Path::new(&r.ws).join(".whiphand/workflows");
+        for (name, _) in SHIPPED_TEMPLATES {
+            assert_versioned(&dir.join(format!("{name}.yaml")), name);
+        }
+        create_workflow(&r.ws, "triage", Scope::Project, &r.home).unwrap();
+        assert_versioned(&dir.join("triage.yaml"), "triage");
+        clone_workflow(&r.ws, "develop", "copy", Scope::Project, &r.home).unwrap();
+        assert_versioned(&dir.join("copy.yaml"), "copy");
+        std::fs::remove_file(dir.join("factory.yaml")).unwrap();
+        restore_workflows(&r.ws, &r.home, Scope::Project, None, &[]).unwrap();
+        assert_versioned(&dir.join("factory.yaml"), "factory");
+    }
+
+    #[test]
+    fn an_older_stock_copy_reads_as_modified() {
+        // A copy `init` wrote before templates carried `version: 1` is the
+        // template without that line; like any template edit, it now
+        // differs from the template and reads as modified.
+        let r = rig();
+        let dir = Path::new(&r.ws).join(".whiphand/workflows");
+        std::fs::create_dir_all(&dir).unwrap();
+        let older = read_template("research").replacen("version: 1\n", "", 1);
+        assert_ne!(older, read_template("research"));
+        std::fs::write(dir.join("research.yaml"), older).unwrap();
+        assert_eq!(statuses(&r, Scope::Project)[3], ("research", "modified"));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 # small step on the same branch. Reference: docs/design.md
 # It neither switches nor creates a branch, and it starts from the working tree
 # as it is: changes already uncommitted there become part of its commit.
+version: 1
 name: iterate
 description: On the current branch, plan, implement, gate on checks, and review in a cycle, then commit on sign-off.
 inputs:

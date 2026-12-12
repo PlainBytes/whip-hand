@@ -680,13 +680,38 @@ fn render_map(outs: &[Out], indent: usize, out: &mut Vec<String>) -> Option<usiz
 // ------------------------------------------------------------------- entry
 
 /// Merges `workflow` (the edited workflow, as `parseWorkflow` produces it)
-/// onto `existing`, the file's current text.
+/// onto `existing`, the file's current text. A workflow without `version`
+/// keeps the file's `version` line as it is: an absent version means 1, so
+/// keeping it never changes what the file means, and dropping it would take
+/// the comments above it (a template's header) along. An explicit `version`
+/// in `workflow` still replaces the file's.
 pub fn merge_workflow(existing: &str, workflow: &JsValue) -> String {
+    let kept = keep_file_version(existing, workflow);
+    let workflow = kept.as_ref().unwrap_or(workflow);
     let full = || stringify_yaml(workflow);
     match try_merge(existing, workflow) {
         Some(text) if round_trips(&text, workflow) => text,
         _ => full(),
     }
+}
+
+/// `workflow` with the file's numeric top-level `version` put first, when
+/// `workflow` has none and the file has one; `None` otherwise.
+fn keep_file_version(existing: &str, workflow: &JsValue) -> Option<JsValue> {
+    let data = workflow.as_obj()?;
+    if data.contains_key("version") {
+        return None;
+    }
+    let raw = parse_yaml(existing).ok()?;
+    let Some(Raw::Num(n)) = raw.as_map()?.get("version") else {
+        return None;
+    };
+    let mut out = JsObject::new();
+    out.insert("version".to_string(), JsValue::Num(*n));
+    for (key, value) in data.iter() {
+        out.insert(key.to_string(), value.clone());
+    }
+    Some(JsValue::Obj(out))
 }
 
 /// The merge parses back to exactly the edited workflow.
@@ -794,6 +819,48 @@ mod tests {
             let crlf = text.replace('\n', "\r\n");
             assert_eq!(merge_workflow(&crlf, &js(&crlf)), crlf, "{file} as CRLF");
         }
+    }
+
+    #[test]
+    fn a_save_without_a_version_keeps_the_file_version_and_its_header() {
+        for file in [
+            "crates/whiphand-core/templates/iterate.yaml",
+            "crates/whiphand-core/templates/factory.yaml",
+        ] {
+            let text = fixture(file);
+            let header_end = text.find("\nversion: 1\nname: ").unwrap() + 1;
+            let mut wf = js(&text);
+            wf.as_obj_mut().unwrap().remove("version");
+            // Unchanged otherwise: the file comes back byte for byte.
+            assert_eq!(merge_workflow(&text, &wf), text, "{file}");
+            // An edit elsewhere keeps the header and the version line as they are.
+            wf.as_obj_mut()
+                .unwrap()
+                .insert("description".into(), "edited".into());
+            let out = merge_workflow(&text, &wf);
+            assert_eq!(
+                out[..header_end + "version: 1\n".len()],
+                text[..header_end + "version: 1\n".len()],
+                "{file}"
+            );
+            assert_eq!(parse_workflow(&out).unwrap().version, Some(1));
+            assert!(out.contains("\ndescription: edited\n"), "{file}: {out}");
+        }
+    }
+
+    #[test]
+    fn the_file_version_is_kept_only_when_the_save_has_none() {
+        let text = "# header\nversion: 1 # format\nname: w\nsteps:\n  - id: a\n    kind: command\n    run: echo a\n";
+        let mut wf = js(text);
+        wf.as_obj_mut()
+            .unwrap()
+            .insert("version".into(), JsValue::Num(1.0));
+        assert_eq!(merge_workflow(text, &wf), text);
+        // No file version: nothing is added.
+        let bare = text.replace("version: 1 # format\n", "");
+        let mut wf = js(&bare);
+        wf.as_obj_mut().unwrap().remove("version");
+        assert_eq!(merge_workflow(&bare, &wf), bare);
     }
 
     const RESTRICTED: &str = "name: w\n# what this workflow brings\nmcp:\n  servers:\n    docs: { type: http, url: 'https://example.test/mcp', headers: { A: b } } # remote\n    pw:\n      command: npx\n      args: ['@playwright/mcp@1.2.3']\n      env: { K: v }\n  allow: [github]\nplugins:\n  deny: [superpowers]\nsteps:\n  - id: a\n    runner: claude\n    mode: headless\n    writes: false\n    prompt: p\n    output: o\n    # only the docs server\n    mcp: { allow: [docs] } # narrow\n    plugins: { allow: [] }\n";

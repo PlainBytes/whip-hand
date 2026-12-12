@@ -290,6 +290,7 @@
             "path": "<WS>/ws/.whiphand/workflows/author-workflow.yaml",
             "source": "project",
             "workflow": {
+              "version": 1,
               "name": "author-workflow",
               "description": "Design or change a workflow with an AI session, validate it, sign it off, and save it.",
               "inputs": {
@@ -399,6 +400,7 @@
             "path": "<WS>/ws/.whiphand/workflows/develop.yaml",
             "source": "project",
             "workflow": {
+              "version": 1,
               "name": "develop",
               "description": "Cut a large feature into stages, then build, review, accept and commit one stage at a time.",
               "inputs": {
@@ -645,6 +647,7 @@
             "path": "<WS>/ws/.whiphand/workflows/factory.yaml",
             "source": "project",
             "workflow": {
+              "version": 1,
               "name": "factory",
               "description": "GitHub only (needs the gh CLI, logged in): plan stages, open an issue, build and commit AI-reviewed stages, open the pull request and fix CI until it passes.",
               "inputs": {
@@ -1045,6 +1048,7 @@
             "path": "<WS>/ws/.whiphand/workflows/iterate.yaml",
             "source": "project",
             "workflow": {
+              "version": 1,
               "name": "iterate",
               "description": "On the current branch, plan, implement, gate on checks, and review in a cycle, then commit on sign-off.",
               "inputs": {
@@ -1250,6 +1254,7 @@
             "path": "<WS>/ws/.whiphand/workflows/made.yaml",
             "source": "project",
             "workflow": {
+              "version": 1,
               "name": "made",
               "description": "On the current branch, plan, implement, gate on checks, and review in a cycle, then commit on sign-off.",
               "inputs": {
@@ -1455,6 +1460,7 @@
             "path": "<WS>/ws/.whiphand/workflows/research.yaml",
             "source": "project",
             "workflow": {
+              "version": 1,
               "name": "research",
               "description": "Settle a question with a human, then research and check it in a cycle until the report holds up.",
               "inputs": {

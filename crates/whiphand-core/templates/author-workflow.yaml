@@ -5,6 +5,7 @@
 #   whiphand run author-workflow --attach .whiphand/workflows/<name>.yaml \
 #     --input goal="what to change" --input name=<name>
 # The draft lives in the run folder until 'save'; nothing in the repository changes.
+version: 1
 name: author-workflow
 description: Design or change a workflow with an AI session, validate it, sign it off, and save it.
 inputs:

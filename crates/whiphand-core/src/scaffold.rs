@@ -662,6 +662,33 @@ mod tests {
     }
 
     #[test]
+    fn a_desktop_save_keeps_the_version_line() {
+        // The editor's round trip: the workflow as JSON, a field edited, the shape
+        // checked again (`updateWorkflow`), then merged onto the file.
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().to_string_lossy().into_owned();
+        let home = dir.path().join("home");
+        let authored = AUTHORED.replace("name: draft\n", "version: 1 # format\nname: draft\n");
+        let path = create_workflow_from_text(&ws, "demo", &authored, Scope::Project, &home, false)
+            .unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+        let save = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let mut json = serde_json::to_value(parse_workflow(&before).unwrap()).unwrap();
+            edit(&mut json);
+            let mut cx = crate::zod::Ctx::new();
+            let raw = crate::raw::Raw::from_json(&json);
+            let workflow = crate::schema::shape::workflow(&mut cx, Some(&raw)).unwrap();
+            assert_eq!(workflow.version, Some(1));
+            update_workflow(&ws, "demo", &workflow, Scope::Project, &home).unwrap();
+            std::fs::read_to_string(&path).unwrap()
+        };
+        assert_eq!(save(&|_| {}), before);
+        let edited = save(&|json| json["steps"][0]["run"] = "echo b".into());
+        assert_eq!(edited, before.replace("echo a", "echo b"));
+        assert!(edited.contains("\nversion: 1 # format\n"), "{edited}");
+    }
+
+    #[test]
     fn every_shipped_template_validates() {
         for (name, text) in SHIPPED_TEMPLATES {
             let wf = parse_workflow(text).unwrap_or_else(|e| panic!("{name}: {e:?}"));

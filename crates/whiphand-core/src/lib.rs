@@ -51,6 +51,8 @@ pub mod workspace_info;
 pub mod yaml_emit;
 pub mod zod;
 
+pub use schema::WORKFLOW_FORMAT_VERSION;
+
 #[doc(hidden)]
 pub mod parity;
 #[doc(hidden)]

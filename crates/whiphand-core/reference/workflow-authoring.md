@@ -1,6 +1,6 @@
 # Whiphand workflow format: reference for authors
 
-A workflow is one YAML file (`<name>.yaml`) that `whiphand run` executes step by step. This
+A workflow is one YAML file (`<name>.yaml`) that `whiphand run` executes. This
 reference lists every key the schema accepts. Check a file with `whiphand validate <file>`
 (see the last section) before you call it done.
 
@@ -10,6 +10,7 @@ Every `yaml` block below is a complete, valid workflow unless its first line is 
 
 | Key | Required | Value |
 |---|---|---|
+| `version` | no | Format version, a positive integer; absent = `1` (current). A newer one fails: upgrade Whiphand. |
 | `name` | yes | Non-blank string, shown in run lists. |
 | `description` | no | One line of text. |
 | `inputs` | no | Input name → input spec (below). |
@@ -290,8 +291,8 @@ a resolved `allow` names it. Write credentials as `${NAME}` references, never li
 `tools:` (agent steps only) lists the built-in tools a step gets, which shrinks every
 spawn's fixed prompt: `read`, `search` (find files, grep), `edit` (create and change
 files), `shell`, `web` (fetch, search), `task` (subagents). The file-writing tool always
-stays; leaving out `edit` only drops claude's Edit and
-NotebookEdit and changes nothing on copilot or opencode, so stop edits with `writes: false`.
+stays; leaving out `edit` only drops claude's Edit and NotebookEdit (nothing on copilot or
+opencode), so stop edits with `writes: false`.
 Runner extras outside these names (claude's Skill, TodoWrite, ToolSearch; copilot's skill,
 update_todo, store_memory) are gone too. An interactive step keeps the shell and asking the
 user. Where a runner can't apply the list, the run reports `run:degraded` and the step gets its defaults.
@@ -321,7 +322,6 @@ only `inputs` (a workflow default's `diff`/`tests` are dropped there).
 
 ```yaml
 name: plan-build
-description: Plan with a human, then implement and review until the review passes.
 inputs:
   feature:
     required: true
@@ -465,7 +465,6 @@ steps:
   - id: build
     kind: stages
     items: "{{ run.dir }}/plans/*.md"
-    max_retries: 2
     steps:
       - id: do-review
         kind: loop

@@ -388,6 +388,7 @@ mod tests {
             enabled: None,
         });
         Workflow {
+            version: None,
             name: "w".into(),
             description: None,
             inputs: None,

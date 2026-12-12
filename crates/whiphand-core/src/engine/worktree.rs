@@ -540,6 +540,7 @@ mod tests {
 
     fn workflow(worktree: Option<WorktreeSetting>) -> Workflow {
         Workflow {
+            version: None,
             name: "w".into(),
             description: None,
             inputs: None,

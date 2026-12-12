@@ -9,5 +9,7 @@ pub(crate) mod http;
 pub(crate) mod install_kind;
 #[allow(dead_code)]
 pub(crate) mod release;
+#[allow(dead_code)]
+pub(crate) mod replace;
 #[cfg(test)]
 pub(crate) mod test_server;

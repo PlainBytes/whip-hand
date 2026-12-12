@@ -110,38 +110,76 @@ pub(crate) fn sums_url(base: &str, version: &Version) -> String {
     asset_url(base, version, SUMS_ASSET)
 }
 
-/// A `sha256sum` listing as asset name → lowercase hex digest. Each line is
-/// a 64-digit hex digest, a space, then a space (text) or `*` (binary), then
-/// the name; blank lines are skipped, anything else is an error naming the
-/// line, as is a name listed twice.
-pub(crate) fn parse_sums(text: &str) -> Result<BTreeMap<String, String>, String> {
+/// A `sha256sum` listing as asset name → lowercase hex digest. A line is a
+/// 64-digit hex digest, a space, then a space (text) or `*` (binary), then
+/// the name. Lines that are not (blank, a comment, an odd name) are skipped
+/// rather than failing the file: a release that adds an asset this version
+/// can't read must not break every update. A name listed twice keeps its
+/// first digest; [`asset_digest`] is what refuses an ambiguous line for the
+/// asset actually being installed.
+pub(crate) fn parse_sums(text: &str) -> BTreeMap<String, String> {
     let mut sums = BTreeMap::new();
-    for (i, line) in text.lines().enumerate() {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if line.trim().is_empty() {
-            continue;
-        }
-        let bad = || format!("SHA256SUMS line {} is malformed: {line:?}", i + 1);
-        let (digest, rest) = line.split_at_checked(64).ok_or_else(bad)?;
-        if !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(bad());
-        }
-        let name = rest
-            .strip_prefix("  ")
-            .or_else(|| rest.strip_prefix(" *"))
-            .filter(|name| !name.is_empty())
-            .ok_or_else(bad)?;
-        if sums
-            .insert(name.to_owned(), digest.to_ascii_lowercase())
-            .is_some()
-        {
-            return Err(format!(
-                "SHA256SUMS line {} lists {name} a second time",
-                i + 1
-            ));
+    for line in text.lines() {
+        if let Some((digest, name)) = parse_sums_line(line) {
+            sums.entry(name.to_owned())
+                .or_insert_with(|| digest.to_ascii_lowercase());
         }
     }
-    Ok(sums)
+    sums
+}
+
+/// The lowercase hex digest `SHA256SUMS` lists for `asset`. Other lines may
+/// be anything; the asset's own line must be there, once, and well formed
+/// (64 hex digits, then `  ` or ` *`, then the name), so a garbled or doubled
+/// line for it is an error naming the line, not a silent miss.
+pub(crate) fn asset_digest(text: &str, asset: &str) -> Result<String, String> {
+    let mut found: Option<(usize, String)> = None;
+    for (i, line) in text.lines().enumerate() {
+        let n = i + 1;
+        let digest = match parse_sums_line(line) {
+            Some((digest, name)) if name == asset => digest.to_ascii_lowercase(),
+            Some(_) => continue,
+            // Not a sum line, but it names the asset where a name would
+            // end one (as the install script's `grep " $ASSET$"` reads it).
+            None if mentions(line, asset) => {
+                let line = line.strip_suffix('\r').unwrap_or(line);
+                return Err(format!(
+                    "SHA256SUMS line {n} for {asset} is malformed: {line:?}"
+                ));
+            }
+            None => continue,
+        };
+        if let Some((first, _)) = found {
+            return Err(format!(
+                "SHA256SUMS lists {asset} twice (lines {first} and {n})"
+            ));
+        }
+        found = Some((n, digest));
+    }
+    found
+        .map(|(_, digest)| digest)
+        .ok_or_else(|| format!("SHA256SUMS lists no {asset}"))
+}
+
+/// One `sha256sum` line as (digest, name), or `None` if it is not one.
+fn parse_sums_line(line: &str) -> Option<(&str, &str)> {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let (digest, rest) = line.split_at_checked(64)?;
+    if !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    rest.strip_prefix("  ")
+        .or_else(|| rest.strip_prefix(" *"))
+        .filter(|name| !name.is_empty())
+        .map(|name| (digest, name))
+}
+
+/// Whether `line` ends with `asset` after whitespace or a `*`.
+fn mentions(line: &str, asset: &str) -> bool {
+    let line = line.strip_suffix('\r').unwrap_or(line).trim_end();
+    line.strip_suffix(asset)
+        .and_then(|head| head.chars().next_back())
+        .is_some_and(|c| c.is_whitespace() || c == '*')
 }
 
 #[cfg(test)]
@@ -266,29 +304,81 @@ mod tests {
         let upper = A.to_ascii_uppercase();
         let text =
             format!("{A}  whiphand-linux-x86_64\n\n{upper} *whiphand-windows-x86_64.exe\r\n");
-        let sums = parse_sums(&text).unwrap();
+        let sums = parse_sums(&text);
         assert_eq!(sums.len(), 2);
         assert_eq!(sums["whiphand-linux-x86_64"], A);
         assert_eq!(sums["whiphand-windows-x86_64.exe"], A);
-        assert!(parse_sums("").unwrap().is_empty());
+        assert!(parse_sums("").is_empty());
     }
 
     #[test]
-    fn rejects_malformed_sums() {
+    fn skips_lines_it_cannot_read() {
+        let text = format!(
+            "# a comment\n{A}  ok\nnot a sum\n{A} one-space\n{A}\tname\n{A}  \n\
+             {}  short\n{}g  nothex\n{A}0  long\n{B}  ok\n",
+            &A[1..],
+            &A[1..]
+        );
+        let sums = parse_sums(&text);
+        // The first digest for a doubled name wins.
+        assert_eq!(
+            sums.into_iter().collect::<Vec<_>>(),
+            [("ok".into(), A.into())]
+        );
+    }
+
+    const B: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+    #[test]
+    fn finds_the_assets_digest_among_odd_lines() {
+        let upper = B.to_ascii_uppercase();
+        let text = format!(
+            "{A}  whiphand-linux-x86_64\nsomething new  whiphand-plan9\n\
+             {upper} *whiphand-windows-x86_64.exe\r\n"
+        );
+        assert_eq!(asset_digest(&text, "whiphand-linux-x86_64").unwrap(), A);
+        assert_eq!(
+            asset_digest(&text, "whiphand-windows-x86_64.exe").unwrap(),
+            B
+        );
+    }
+
+    #[test]
+    fn a_missing_asset_line_is_an_error() {
+        let text = format!("{A}  whiphand-linux-x86_64\n{A}  whiphand-linux-x86_64.sig\n");
+        let err = asset_digest(&text, "whiphand-linux-aarch64").unwrap_err();
+        assert_eq!(err, "SHA256SUMS lists no whiphand-linux-aarch64");
+        // A longer name that merely starts with the asset is not its line.
+        let err = asset_digest(&format!("{A}  xwhiphand\n"), "whiphand").unwrap_err();
+        assert_eq!(err, "SHA256SUMS lists no whiphand");
+    }
+
+    #[test]
+    fn a_malformed_asset_line_is_an_error() {
         for (text, line) in [
-            (format!("{A}  ok\nnot a sum\n"), 2),
-            (format!("{A} one-space"), 1),
-            (format!("{A}\tname"), 1),
-            (format!("{A}  "), 1),
-            (format!("{}  name", &A[1..]), 1),
-            (format!("{}g  name", &A[1..]), 1),
-            (format!("{A}0  name"), 1),
+            (format!("{A}  other\n{} *asset\n", &A[1..]), 2),
+            (format!("{}g  asset", &A[1..]), 1),
+            (format!("{A} asset"), 1),
+            (format!("{A}\tasset\r\n"), 1),
+            ("deadbeef  asset".to_owned(), 1),
         ] {
-            let err = parse_sums(&text).unwrap_err();
-            assert!(err.contains(&format!("line {line} ")), "{text:?}: {err}");
+            let err = asset_digest(&text, "asset").unwrap_err();
+            assert!(
+                err.starts_with(&format!("SHA256SUMS line {line} for asset is malformed")),
+                "{text:?}: {err}"
+            );
         }
-        let err = parse_sums(&format!("{A}  x\n{A} *x\n")).unwrap_err();
-        assert!(err.contains("line 2 lists x a second time"), "{err}");
+    }
+
+    #[test]
+    fn a_doubled_asset_line_is_an_error() {
+        let err = asset_digest(&format!("{A}  x\n{A}  y\n{B} *x\n"), "x").unwrap_err();
+        assert_eq!(err, "SHA256SUMS lists x twice (lines 1 and 3)");
+        // Another name listed twice does not matter.
+        assert_eq!(
+            asset_digest(&format!("{A}  y\n{B}  y\n{B}  x\n"), "x").unwrap(),
+            B
+        );
     }
 
     #[test]

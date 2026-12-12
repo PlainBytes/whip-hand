@@ -1,0 +1,93 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { CORPUS_HOST, corpusEnv, scrubHostname } from './run-store-corpus.mjs';
+
+// The corpus generator runs an old CLI on the caller's machine and keeps what
+// it writes, so nothing of the caller's may reach the run or the kept files:
+// the environment is an allowlist, and the hostname in `pidScope` is replaced.
+
+const HOME_VARS = {
+  HOME: '/h',
+  USERPROFILE: '/h',
+  APPDATA: '/h',
+  XDG_CONFIG_HOME: '/h',
+  WHIPHAND_CONFIG_HOME: '/h',
+  NO_COLOR: '1',
+};
+
+test('corpusEnv on Linux passes only PATH and the temp home', () => {
+  const env = corpusEnv('/h', {
+    PATH: '/usr/bin', USER: 'someone', HOSTNAME: 'box', OPENAI_API_KEY: 'sk', HOME: '/home/someone',
+  }, 'linux');
+  assert.deepEqual(env, { PATH: '/usr/bin', ...HOME_VARS });
+});
+
+test('corpusEnv on Windows also passes what a process needs to start, in any case', () => {
+  const env = corpusEnv('/h', {
+    Path: 'C:\\bin',
+    SYSTEMROOT: 'C:\\Windows',
+    ComSpec: 'C:\\Windows\\cmd.exe',
+    pathext: '.EXE',
+    TEMP: 'C:\\t',
+    TMP: 'C:\\t',
+    USERNAME: 'someone',
+    COMPUTERNAME: 'BOX',
+    ANTHROPIC_API_KEY: 'sk',
+    ProgramFiles: 'C:\\Program Files',
+  }, 'win32');
+  assert.deepEqual(env, {
+    Path: 'C:\\bin',
+    SYSTEMROOT: 'C:\\Windows',
+    ComSpec: 'C:\\Windows\\cmd.exe',
+    pathext: '.EXE',
+    TEMP: 'C:\\t',
+    TMP: 'C:\\t',
+    ...HOME_VARS,
+  });
+});
+
+/** Writes `text` as a run.json, scrubs it and returns what is left. */
+function scrub(text, host, platform) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'whiphand-corpus-test-'));
+  try {
+    const file = path.join(dir, 'run.json');
+    writeFileSync(file, text);
+    scrubHostname(file, host, platform);
+    return readFileSync(file, 'utf8');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('scrubHostname replaces the host in pidScope only', () => {
+  const text = '{\n  "workflow": "box",\n  "pidScope": "linux:box:pid:[4026531836]",\n  "note": "box"\n}\n';
+  assert.equal(
+    scrub(text, 'box', 'linux'),
+    `{\n  "workflow": "box",\n  "pidScope": "linux:${CORPUS_HOST}:pid:[4026531836]",\n  "note": "box"\n}\n`,
+  );
+  assert.equal(
+    scrub('{"pidScope": "darwin:box"}', 'box', 'darwin'),
+    `{"pidScope": "darwin:${CORPUS_HOST}"}`,
+  );
+});
+
+test('scrubHostname ignores case on Windows only', () => {
+  assert.equal(
+    scrub('{"pidScope": "win32:MyBox"}', 'mybox', 'win32'),
+    `{"pidScope": "win32:${CORPUS_HOST}"}`,
+  );
+  assert.equal(scrub('{"pidScope": "linux:MyBox"}', 'mybox', 'linux'), '{"pidScope": "linux:MyBox"}');
+});
+
+test('scrubHostname leaves another host, or a longer name, alone', () => {
+  for (const text of [
+    '{"pidScope": "linux:other:pid:[1]"}',
+    '{"pidScope": "linux:boxer:pid:[1]"}',
+    '{"workflow": "box"}',
+  ]) {
+    assert.equal(scrub(text, 'box', 'linux'), text);
+  }
+});

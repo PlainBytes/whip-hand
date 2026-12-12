@@ -1,0 +1,40 @@
+{
+  "version": 4,
+  "runId": "20261212-162650-8e49",
+  "workflow": "corpus",
+  "workdir": "/tmp/whiphand-corpus/ws",
+  "dryRun": false,
+  "pid": 1813570,
+  "startedAt": "2026-12-12T14:26:50.107Z",
+  "updatedAt": "2026-12-12T14:26:50.132Z",
+  "heartbeatAt": "2026-12-12T14:26:50.107Z",
+  "status": "failed",
+  "workflowSource": "project",
+  "inputs": {},
+  "sessionIds": {},
+  "steps": [
+    {
+      "id": "first",
+      "kind": "command",
+      "status": "done",
+      "startedAt": "2026-12-12T14:26:50.115Z",
+      "endedAt": "2026-12-12T14:26:50.126Z",
+      "exitCode": 0,
+      "artifact": "/tmp/whiphand-corpus/ws/.whiphand/runs/20261212-162650-8e49/first.log"
+    },
+    {
+      "id": "second",
+      "kind": "command",
+      "status": "failed",
+      "startedAt": "2026-12-12T14:26:50.127Z",
+      "endedAt": "2026-12-12T14:26:50.132Z",
+      "exitCode": 1
+    }
+  ],
+  "error": {
+    "stepId": "second",
+    "message": "command step 'second' exited with code 1"
+  },
+  "ok": false,
+  "endedAt": "2026-12-12T14:26:50.132Z"
+}

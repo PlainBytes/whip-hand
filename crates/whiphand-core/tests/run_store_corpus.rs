@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use whiphand_core::engine::resume::plan_resume;
 use whiphand_core::engine::runner::{RunOptions, run_workflow};
 use whiphand_core::jsval::{JsObject, JsValue, ObjExt};
+use whiphand_core::node_path;
 use whiphand_core::store::run_log::{ReadRunLogParams, read_run_log};
 use whiphand_core::store::runs::{get_run, list_runs, runs_dir};
 
@@ -141,12 +142,61 @@ async fn check(entry: Entry) {
         "{what}"
     );
     // Early stores recorded each artifact as an absolute path in the workspace the run
-    // ran in; it is kept as recorded, so here it names the generator's folder.
+    // ran in, and the reader keeps it as recorded, so it names the generator's folder.
+    // Later stores record it relative to the run dir, and the reader resolves it there.
+    let recorded: Value = serde_json::from_slice(
+        &std::fs::read(
+            corpus_dir()
+                .join(&entry.dir)
+                .join("runs")
+                .join(&entry.run_id)
+                .join("run.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let recorded = recorded["steps"][0]["artifact"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let artifact = row(&shown.obj, "first").prop("artifact").to_js_string();
+    if recorded.starts_with('/') {
+        assert_eq!(artifact, recorded, "{what}");
+        assert!(
+            artifact.ends_with(&format!(
+                "/whiphand-corpus/ws/.whiphand/runs/{}/first.log",
+                entry.run_id
+            )),
+            "{what}: {artifact}"
+        );
+    } else {
+        assert_eq!(recorded, "first.log", "{what}");
+        assert_eq!(
+            std::fs::canonicalize(&artifact).unwrap(),
+            std::fs::canonicalize(Path::new(&shown.run_dir()).join("first.log")).unwrap(),
+            "{what}: {artifact}"
+        );
+    }
+    // The artifact's content, found by name in the detail's listing and read inside
+    // the run dir, as the desktop's `readArtifact` does.
+    let listed = shown
+        .obj
+        .prop("artifacts")
+        .as_arr()
+        .unwrap()
+        .iter()
+        .filter_map(JsValue::as_obj)
+        .find(|a| a.prop("name").to_js_string() == "first.log")
+        .map(|a| a.prop("path").to_js_string())
+        .expect("first.log listed");
+    let real = std::fs::canonicalize(node_path::resolve(&listed)).unwrap();
     assert!(
-        artifact.replace('\\', "/").ends_with("/first.log"),
-        "{what}: {artifact}"
+        real.starts_with(std::fs::canonicalize(shown.run_dir()).unwrap()),
+        "{what}: {}",
+        real.display()
     );
+    let content = std::fs::read_to_string(&real).unwrap();
+    assert!(content.contains("first ran"), "{what}: {content}");
     let log = read_run_log(
         Path::new(&shown.run_dir()),
         &ReadRunLogParams {

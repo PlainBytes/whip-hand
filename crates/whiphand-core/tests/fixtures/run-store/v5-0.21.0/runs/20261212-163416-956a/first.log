@@ -1,0 +1,6 @@
+$ echo first >> first.txt && echo first ran
+# step 'first'
+
+first ran
+
+(exit code: 0)

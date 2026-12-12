@@ -8,15 +8,27 @@
  *   node scripts/run-store-corpus.mjs v0.1.4
  *
  * The tag is unpacked with `git archive` into a temp folder (this checkout is
- * never touched), built there, and made to run a small command-only workflow
- * in a temp workspace: step `first` succeeds, step `second` fails until a
- * file named `go` exists in the workspace. The run folder it leaves is copied
- * byte for byte to `v<manifest version>-<release>/runs/<run id>/`, and the
- * entry in index.json records the tag, its commit and the manifest version.
+ * never touched) and its CLI made ready there: a release with the TypeScript
+ * CLI (0.1.x to 0.3.x, `packages/cli`) gets `npm ci` and its `src/main.ts` is
+ * run with this node; a release with the Rust CLI (0.4.0 on,
+ * `crates/whiphand-cli`) is built with `cargo build -p whiphand-cli`, into a
+ * target folder inside the temp folder. That CLI then runs a small
+ * command-only workflow in a temp workspace, with an environment of its own
+ * (PATH, a temp home and, on Windows, what processes need to start; nothing
+ * else of yours): step `first` succeeds, step `second` fails until a file
+ * named `go` exists in the workspace. The run folder it leaves is copied byte
+ * for byte to `v<manifest version>-<release>/runs/<run id>/`, and the entry in
+ * index.json records the tag, its commit and the manifest version.
  *
- * Run by hand, once per release; needs git, tar, npm and the network (for
- * `npm ci` of the release). The workflow itself spawns no agent and uses no
- * network.
+ * Run by hand, once per release; needs git and tar, plus npm (TypeScript CLI)
+ * or cargo (Rust CLI). The build may use the network (`npm ci`; cargo only
+ * when its registry cache lacks a crate). The workflow itself spawns no agent
+ * and uses no network. The temp folder is fixed, `<os temp dir>/whiphand-corpus`;
+ * the script refuses to start while it exists.
+ *
+ * Generating is supported on Linux and macOS only: on Windows the temp folder
+ * sits under %USERPROFILE%, so every kept file would name the home folder and
+ * be refused. The corpus test itself runs on every OS.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -45,16 +57,126 @@ function run(argv, opts = {}) {
   return runSync(argv, { stdio: ['ignore', 'pipe', 'inherit'], check: true, ...opts }).stdout;
 }
 
-/** How to start the release's CLI, read from its own package files. */
-function cliOf(src) {
-  const pkgPath = path.join(src, 'packages/cli/package.json');
-  if (!fs.existsSync(pkgPath)) {
-    throw new Error(`no packages/cli/package.json in the tag; this script knows only the TypeScript CLI`);
-  }
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+/** The `version` of a Cargo.toml `[package]` (or its `[workspace.package]`). */
+function cargoVersion(toml, section) {
+  const body = toml.split(/^\[/m).find(part => part.startsWith(`${section}]`)) ?? '';
+  return body.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+}
+
+/** The TypeScript CLI (0.1.x to 0.3.x): install, then run `src/main.ts` with node. */
+function typescriptCli(src) {
+  const pkg = JSON.parse(fs.readFileSync(path.join(src, 'packages/cli/package.json'), 'utf8'));
   const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.whiphand;
   if (!bin) throw new Error('packages/cli/package.json has no whiphand bin');
+  console.log('installing its dependencies');
+  run(['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
+    cwd: src, stdio: ['ignore', 'ignore', 'inherit'],
+  });
   return { version: pkg.version, argv: [process.execPath, path.join(src, 'packages/cli', bin)] };
+}
+
+/** The Rust CLI (0.4.0 on): build it, offline when the registry cache allows. */
+function rustCli(src, targetDir) {
+  const own = fs.readFileSync(path.join(src, 'crates/whiphand-cli/Cargo.toml'), 'utf8');
+  const version = /^version\.workspace\s*=\s*true/m.test(own)
+    ? cargoVersion(fs.readFileSync(path.join(src, 'Cargo.toml'), 'utf8'), 'workspace.package')
+    : cargoVersion(own, 'package');
+  if (!version) throw new Error('no version in crates/whiphand-cli/Cargo.toml');
+  const env = { ...process.env, CARGO_TARGET_DIR: targetDir };
+  const build = offline => runSync(
+    ['cargo', 'build', '--locked', '-p', 'whiphand-cli', ...(offline ? ['--offline'] : [])],
+    { cwd: src, env, stdio: ['ignore', 'inherit', 'inherit'] },
+  ).status === 0;
+  console.log('building its CLI');
+  if (!build(true)) {
+    console.log('the offline build failed; building again with the network');
+    if (!build(false)) throw new Error('cargo build -p whiphand-cli failed');
+  }
+  const exe = path.join(targetDir, 'debug', process.platform === 'win32' ? 'whiphand.exe' : 'whiphand');
+  return { version, argv: [exe] };
+}
+
+/** How to start the release's CLI, by which one the tag ships. */
+function cliOf(src, targetDir) {
+  if (fs.existsSync(path.join(src, 'crates/whiphand-cli/Cargo.toml'))) return rustCli(src, targetDir);
+  if (fs.existsSync(path.join(src, 'packages/cli/package.json'))) return typescriptCli(src);
+  throw new Error('the tag has neither crates/whiphand-cli nor packages/cli');
+}
+
+/**
+ * The old CLI's whole environment: PATH, a home of its own (no user config,
+ * global workflows or secrets reach the run) and, on Windows, what a process
+ * needs to start. Nothing else of the caller's: no keys, user or host names.
+ */
+export function corpusEnv(home, from = process.env, platform = process.platform) {
+  const pick = name => Object.keys(from).find(k => (platform === 'win32'
+    ? k.toUpperCase() === name.toUpperCase() : k === name));
+  const env = {};
+  // No ProgramFiles: on Windows a release finds Git's sh only through `git` on
+  // PATH, not through its `%ProgramFiles%\Git` fallback.
+  const pass = platform === 'win32'
+    ? ['PATH', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP']
+    : ['PATH'];
+  for (const name of pass) {
+    const key = pick(name);
+    if (key !== undefined) env[key] = from[key];
+  }
+  return {
+    ...env,
+    HOME: home,
+    USERPROFILE: home,
+    APPDATA: home,
+    XDG_CONFIG_HOME: home,
+    WHIPHAND_CONFIG_HOME: home,
+    NO_COLOR: '1',
+  };
+}
+
+/** A stand-in for this machine's name wherever a release records it. */
+export const CORPUS_HOST = 'corpus-host';
+
+/**
+ * Since manifest version 5 `run.json` records `pidScope`, the platform and
+ * this machine's hostname (plus a PID-namespace id). The hostname is the one
+ * byte the script changes: it becomes CORPUS_HOST, in that value only. The
+ * scope only matters for a run still marked running, and a corpus run is
+ * failed, so readers treat both values alike.
+ */
+export function scrubHostname(file, host = os.hostname(), platform = process.platform) {
+  const text = fs.readFileSync(file, 'utf8');
+  // Windows hostnames compare without case.
+  const fold = v => (platform === 'win32' ? v.toLowerCase() : v);
+  const scrubbed = text.replace(/("pidScope"\s*:\s*"[^":]*:)([^"]*)"/, (whole, head, rest) => {
+    const name = rest.slice(0, host.length);
+    const after = rest.slice(host.length);
+    return fold(name) === fold(host) && (after === '' || after.startsWith(':'))
+      ? `${head}${CORPUS_HOST}${after}"`
+      : whole;
+  });
+  if (scrubbed !== text) fs.writeFileSync(file, scrubbed);
+}
+
+/** Throws when a kept file names this machine, its user or home, or an env value. */
+function refuseLeaks(dir, runEnv) {
+  const user = os.userInfo().username;
+  const needles = new Set([os.hostname(), user, os.homedir()]);
+  // The values the old CLI got from the caller, not the ones the script set
+  // (those name the fixed temp folder). PATH is left out: its system entries
+  // (`/bin`) are named by any shell command, and a private one sits in the home.
+  for (const [k, v] of Object.entries(runEnv)) {
+    if (k.toUpperCase() !== 'PATH' && process.env[k] === v && v.length >= 4) needles.add(v);
+  }
+  const fold = v => (process.platform === 'win32' ? v.toLowerCase() : v);
+  for (const file of fs.readdirSync(dir, { recursive: true })) {
+    const full = path.join(dir, file);
+    if (!fs.statSync(full).isFile()) continue;
+    const text = fold(fs.readFileSync(full, 'utf8'));
+    for (const needle of needles) {
+      if (needle && text.includes(fold(needle))) {
+        throw new Error(`${full} contains '${needle}'; it must not be kept in the corpus`);
+      }
+    }
+  }
 }
 
 function main() {
@@ -68,8 +190,12 @@ function main() {
   // A fixed folder rather than a random one: the store records the workspace's
   // absolute path (`workdir`, and in early versions each artifact's), so a
   // fixed one keeps a regenerated fixture's diff to what really changed.
+  // Never removed before a run: it is someone's to remove if it is there.
   const tmp = path.join(os.tmpdir(), 'whiphand-corpus');
-  fs.rmSync(tmp, { recursive: true, force: true });
+  if (fs.existsSync(tmp)) {
+    console.error(`${tmp} already exists (a run that did not clean up?); remove it and run again`);
+    process.exit(1);
+  }
   fs.mkdirSync(tmp);
   try {
     const src = path.join(tmp, 'src');
@@ -82,24 +208,11 @@ function main() {
     run(['git', 'archive', '--format=tar', '-o', archive, commit], { cwd: repoRoot });
     // Relative to `src`, so no drive letter reaches tar on Windows.
     run(['tar', '-x', '-f', '../src.tar'], { cwd: src });
-    console.log('installing its dependencies');
-    run(['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
-      cwd: src, stdio: ['ignore', 'ignore', 'inherit'],
-    });
-    const cli = cliOf(src);
+    const cli = cliOf(src, path.join(tmp, 'target'));
 
     fs.mkdirSync(path.join(ws, '.whiphand/workflows'), { recursive: true });
     fs.writeFileSync(path.join(ws, '.whiphand/workflows/corpus.yaml'), WORKFLOW);
-    // A home of its own: no user config, global workflows or secrets reach the run.
-    const env = {
-      ...process.env,
-      HOME: home,
-      USERPROFILE: home,
-      APPDATA: home,
-      XDG_CONFIG_HOME: home,
-      WHIPHAND_CONFIG_HOME: home,
-      NO_COLOR: '1',
-    };
+    const env = corpusEnv(home);
     console.log(`running the corpus workflow with whiphand ${cli.version}`);
     const status = runSync([...cli.argv, 'run', 'corpus', '--yes'], {
       cwd: ws, env, stdio: ['ignore', 'inherit', 'inherit'],
@@ -119,8 +232,14 @@ function main() {
     const release = cli.version;
     const name = `v${version}-${release}`;
     const dest = path.join(CORPUS_DIR, name);
+    // Scrubbed and checked in the temp folder first, so a refused run never
+    // reaches the corpus and the entry already there stays.
+    const kept = path.join(tmp, 'kept');
+    fs.cpSync(runDir, kept, { recursive: true });
+    scrubHostname(path.join(kept, 'run.json'));
+    refuseLeaks(kept, env);
     fs.rmSync(dest, { recursive: true, force: true });
-    fs.cpSync(runDir, path.join(dest, 'runs', runId), { recursive: true });
+    fs.cpSync(kept, path.join(dest, 'runs', runId), { recursive: true });
 
     const indexPath = path.join(CORPUS_DIR, 'index.json');
     const index = fs.existsSync(indexPath)

@@ -1,0 +1,11 @@
+{"ts":"2026-12-12T14:28:19.329Z","seq":1,"event":{"type":"run:start","runId":"20261212-162819-adae","workflow":"corpus","source":"project"}}
+{"ts":"2026-12-12T14:28:19.336Z","seq":2,"event":{"type":"step:start","stepId":"first","kind":"command"}}
+{"ts":"2026-12-12T14:28:19.339Z","seq":3,"event":{"type":"run:env","runId":"20261212-162819-adae","whiphandVersion":"0.3.5","nodeVersion":"v26.13.1","platform":"linux","runners":[],"shell":"/bin/sh"}}
+{"ts":"2026-12-12T14:28:19.343Z","seq":4,"event":{"type":"step:spawn","stepId":"first","spec":{"argv":["/bin/sh","-c","echo first >> first.txt && echo first ran"],"cwd":".","env":{"WHIPHAND_RUN_ID":"20261212-162819-adae","WHIPHAND_RUN_SLUG":"20261212-162819-adae","WHIPHAND_RUN_DIR":"/tmp/whiphand-corpus/ws/.whiphand/runs/20261212-162819-adae","WHIPHAND_STEP_ID":"first"},"interactive":false,"capture":{"path":".whiphand/runs/20261212-162819-adae/first.log"}},"phase":"main"}}
+{"ts":"2026-12-12T14:28:19.348Z","seq":6,"event":{"type":"step:done","stepId":"first","exitCode":0}}
+{"ts":"2026-12-12T14:28:19.349Z","seq":7,"event":{"type":"step:artifact","stepId":"first","path":".whiphand/runs/20261212-162819-adae/first.log","bytes":86}}
+{"ts":"2026-12-12T14:28:19.349Z","seq":8,"event":{"type":"step:start","stepId":"second","kind":"command"}}
+{"ts":"2026-12-12T14:28:19.353Z","seq":9,"event":{"type":"step:spawn","stepId":"second","spec":{"argv":["/bin/sh","-c","test -f go && echo second ran"],"cwd":".","env":{"WHIPHAND_RUN_ID":"20261212-162819-adae","WHIPHAND_RUN_SLUG":"20261212-162819-adae","WHIPHAND_RUN_DIR":"/tmp/whiphand-corpus/ws/.whiphand/runs/20261212-162819-adae","WHIPHAND_STEP_ID":"second"},"interactive":false,"capture":{"path":".whiphand/runs/20261212-162819-adae/second.log"}},"phase":"main"}}
+{"ts":"2026-12-12T14:28:19.356Z","seq":10,"event":{"type":"step:done","stepId":"second","exitCode":1}}
+{"ts":"2026-12-12T14:28:19.356Z","seq":11,"event":{"type":"run:error","stepId":"second","message":"command step 'second' exited with code 1"}}
+{"ts":"2026-12-12T14:28:19.356Z","seq":12,"event":{"type":"run:done","runId":"20261212-162819-adae","ok":false}}

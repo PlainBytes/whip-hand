@@ -1,0 +1,11 @@
+{"ts":"2026-12-12T14:34:16.893Z","seq":1,"event":{"type":"run:start","runId":"20261212-163416-956a","workflow":"corpus","source":"project"}}
+{"ts":"2026-12-12T14:34:16.893Z","seq":2,"event":{"type":"step:start","stepId":"first","kind":"command"}}
+{"ts":"2026-12-12T14:34:16.896Z","seq":3,"event":{"type":"step:spawn","stepId":"first","spec":{"argv":["/bin/sh","-c","echo first >> first.txt && echo first ran"],"cwd":".","env":{"WHIPHAND_RUN_ID":"20261212-163416-956a","WHIPHAND_RUN_SLUG":"20261212-163416-956a","WHIPHAND_RUN_DIR":"/tmp/whiphand-corpus/ws/.whiphand/runs/20261212-163416-956a","WHIPHAND_WORKDIR":"/tmp/whiphand-corpus/ws","WHIPHAND_BIN":"/tmp/whiphand-corpus/target/debug/whiphand","WHIPHAND_STEP_ID":"first"},"interactive":false,"capture":{"path":".whiphand/runs/20261212-163416-956a/first.log"}},"phase":"main"}}
+{"ts":"2026-12-12T14:34:16.897Z","seq":4,"event":{"type":"run:env","runId":"20261212-163416-956a","whiphandVersion":"0.21.0","nodeVersion":"n/a","platform":"linux","runners":[],"shell":"/bin/sh"}}
+{"ts":"2026-12-12T14:34:16.897Z","seq":6,"event":{"type":"step:done","stepId":"first","exitCode":0}}
+{"ts":"2026-12-12T14:34:16.897Z","seq":7,"event":{"type":"step:artifact","stepId":"first","path":".whiphand/runs/20261212-163416-956a/first.log","bytes":86}}
+{"ts":"2026-12-12T14:34:16.898Z","seq":8,"event":{"type":"step:start","stepId":"second","kind":"command"}}
+{"ts":"2026-12-12T14:34:16.899Z","seq":9,"event":{"type":"step:spawn","stepId":"second","spec":{"argv":["/bin/sh","-c","test -f go && echo second ran"],"cwd":".","env":{"WHIPHAND_RUN_ID":"20261212-163416-956a","WHIPHAND_RUN_SLUG":"20261212-163416-956a","WHIPHAND_RUN_DIR":"/tmp/whiphand-corpus/ws/.whiphand/runs/20261212-163416-956a","WHIPHAND_WORKDIR":"/tmp/whiphand-corpus/ws","WHIPHAND_BIN":"/tmp/whiphand-corpus/target/debug/whiphand","WHIPHAND_STEP_ID":"second"},"interactive":false,"capture":{"path":".whiphand/runs/20261212-163416-956a/second.log"}},"phase":"main"}}
+{"ts":"2026-12-12T14:34:16.900Z","seq":10,"event":{"type":"step:done","stepId":"second","exitCode":1}}
+{"ts":"2026-12-12T14:34:16.900Z","seq":11,"event":{"type":"run:error","stepId":"second","message":"command step 'second' exited with code 1"}}
+{"ts":"2026-12-12T14:34:16.900Z","seq":12,"event":{"type":"run:done","runId":"20261212-163416-956a","ok":false}}

@@ -68,6 +68,46 @@ that folder and adds a row only when something is wrong with it: git refusing th
 and steps that need the write-guard fail until it is applied) and, on Windows, a path too long to leave
 headroom under the 260-character limit (open it through `subst` instead).
 
+## Whiphand
+
+The CLI's doctor ends with a section about this copy of Whiphand: its version, how it was
+installed and where, and the [update check](configuration.md#update-check). The desktop app's
+Doctor page doesn't show it.
+
+```text
+Whiphand
+  version 0.22.0
+  installed as standalone: /home/you/.local/bin/whiphand
+  updates: up to date (checked 2026-12-11)
+```
+
+`installed as` is one of `standalone` (the install scripts, or a binary you placed yourself),
+`whiphand-cli .deb`, `winget`, `desktop app` or `source build`. See [update](cli.md#update) for
+how each kind is updated. The path is `(path unknown)` when the binary can't be found.
+
+`updates` is read from `update-check.json` alone. Doctor never makes the lookup itself, so it
+works offline. It is one of:
+
+| Status | Meaning |
+|---|---|
+| `no check yet` | The check is on but hasn't run. |
+| `up to date (checked <date>)` | The last answer was no newer than this version. The date is UTC. |
+| `a newer release <version> is out. <how to update>` | The last answer was newer. The second sentence depends on the install kind. |
+| `no answer yet (last tried <date>)` | No lookup has been answered yet: each one failed, or its command ended first. |
+| `update check off (<reason>)` | The check is off for every command. |
+
+The reason the check is off is one of:
+
+- `CI is set`
+- `WHIPHAND_NO_UPDATE_CHECK is set`
+- `DO_NOT_TRACK is set`
+- `no home folder`: there is nowhere to keep `update-check.json`.
+- `turned off by, or could not read, <path>`: `updates.yaml` says `check: false`, or can't be read.
+- `source build`
+
+Doctor leaves out the conditions that depend on how a command is run, such as piped output or
+`--json`. So `no check yet` can stay while you only run commands that never check.
+
 ## Adding your own tools
 
 Doctor's built-in table lives in `crates/whiphand-core/src/doctor/tools.rs`. To extend it on your

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { TARGETS, assetName, shippedTarget } from './package/targets.mjs';
 import { binaryArch, hasInterpreter } from './package/smoke.mjs';
+import { controlFile, debArchFor, debFileName } from './package/cli-deb.mjs';
 
 // The CLI's release targets: one table (scripts/package/targets.mjs), one
 // asset naming scheme, and the CI matrix that builds them held to the table.
@@ -23,6 +24,25 @@ test('Linux rows name their .deb arch, and only Linux rows', () => {
     if (os === 'linux') assert.match(debArch, /^(amd64|arm64)$/);
     else assert.equal(debArch, undefined);
   }
+});
+
+test('the .deb takes its arch from the target the binary was built for', () => {
+  assert.equal(debArchFor('x86_64-unknown-linux-musl'), 'amd64');
+  assert.equal(debArchFor('aarch64-unknown-linux-musl'), 'arm64');
+  assert.throws(() => debArchFor('aarch64-apple-darwin'), /no \.deb/);
+  assert.throws(() => debArchFor(null), /no \.deb/);
+});
+
+test('the .deb control file and file name carry its arch', () => {
+  for (const arch of ['amd64', 'arm64']) {
+    const control = controlFile({ version: '1.2.3', arch, installedSize: 42 });
+    assert.match(control, new RegExp(`^Architecture: ${arch}$`, 'm'));
+    assert.match(control, /^Package: whiphand-cli$/m);
+    assert.match(control, /^Version: 1\.2\.3$/m);
+  }
+  // The amd64 name is the one already released, byte for byte.
+  assert.equal(debFileName({ version: '1.2.3', arch: 'amd64' }), 'whiphand-cli_1.2.3_amd64.deb');
+  assert.equal(debFileName({ version: '1.2.3', arch: 'arm64' }), 'whiphand-cli_1.2.3_arm64.deb');
 });
 
 test('the CLI workflow builds exactly the table', () => {

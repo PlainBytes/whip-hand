@@ -74,8 +74,30 @@ jobs:
           src="dist/whiphand"
           [ -f "$src.exe" ] && src="$src.exe"
           cp "$src" "$ASSET"
+      # Linux only: the whiphand-cli .deb around the binary just built, checked
+      # for its Architecture and installed the way a user would.
+      - name: Build, check and install the .deb
+        if: matrix.debArch
+        env:
+          TRIPLE: ${{ matrix.triple }}
+          DEB_ARCH: ${{ matrix.debArch }}
+        run: |
+          set -euo pipefail
+          npm run package:cli-deb -- --target "$TRIPLE"
+          deb="$(echo dist/whiphand-cli_*_"$DEB_ARCH".deb)"
+          [ -f "$deb" ] || { echo "no $DEB_ARCH .deb in dist/" >&2; exit 1; }
+          arch="$(dpkg-deb --field "$deb" Architecture)"
+          [ "$arch" = "$DEB_ARCH" ] || { echo "$deb says Architecture: $arch, not $DEB_ARCH" >&2; exit 1; }
+          sudo apt-get install -y "./$deb"
+          /usr/bin/whiphand --version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.debArch
+        with:
+          name: whiphand-cli-${{ matrix.debArch }}.deb
+          path: dist/whiphand-cli_*_${{ matrix.debArch }}.deb
           if-no-files-found: error

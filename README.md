@@ -19,7 +19,7 @@ is clean and you sign it off. Every run keeps its log and the files its steps wr
 ## Install
 
 Whiphand comes as `whiphand`, the CLI and terminal UI in one file (macOS on Apple silicon,
-Linux x86_64 and arm64, Windows x86_64), and as a desktop app (`.deb`, `.AppImage` or Windows installer); the `.deb` and the
+Linux x86_64 and arm64, Windows x86_64), and as a desktop app (`.deb`, `.AppImage`, Windows installer or a `.dmg` for Apple silicon Macs); the `.deb` and the
 Windows installer also install `whiphand`. Get them from the [releases](https://github.com/PlainBytes/whip-hand/releases), or:
 
 ```sh
@@ -34,7 +34,7 @@ irm https://raw.githubusercontent.com/PlainBytes/whip-hand/main/scripts/install/
 
 You also need at least one of `claude`, `copilot` or `opencode` on your PATH, logged in; the
 starter workflows use `claude`. See
-[Getting started](docs/getting-started.md) for the `.deb` package, winget and other options.
+[Getting started](docs/getting-started.md) for the `.deb` package, winget, first launch on macOS and other options.
 
 ## Use
 

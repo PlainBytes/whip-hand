@@ -132,17 +132,24 @@ jobs:
   # which the "Build the CLI sidecar" step builds for itself.
   build:
     needs: prepare
+    # The macOS leg is the slowest; a hung leg would hold the release group.
+    timeout-minutes: 90
     permissions:
       contents: write
     strategy:
       fail-fast: false
-      # Both legs merge their platform into the same latest.json; one at a time
-      # so neither overwrites the other's half.
+      # Every leg merges its platform into the draft's one latest.json, and
+      # tauri-action does that as download, merge, delete, re-upload with no
+      # lock: two legs at once can each start from the file without the
+      # other's platform, and the last upload drops it. So one at a time; the
+      # publish job checks the merged result anyway.
       max-parallel: 1
       matrix:
         include:
           - os: ubuntu-24.04
           - os: windows-latest
+          # Apple silicon only, ad-hoc signed (no Apple Developer ID).
+          - os: macos-latest
     runs-on: ${{ matrix.os }}
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
@@ -174,20 +181,40 @@ jobs:
         shell: bash
         run: node scripts/package/prepare-release.mjs | tee /tmp/prepare.out && grep '^bundles=' /tmp/prepare.out >> "$GITHUB_OUTPUT"
 
+      # The cached target/ may hold an older version's bundle, and the check
+      # after the build wants exactly one .dmg.
+      - name: Clear an old macOS bundle
+        if: runner.os == 'macOS'
+        run: rm -rf apps/desktop/src-tauri/target/release/bundle
+
       # createUpdaterArtifacts is set here rather than in tauri.conf.json so
       # local and CI builds don't need the signing key.
+      #
+      # TAURI_BUNDLER_DMG_IGNORE_CI is false so the .dmg is made the way CI's
+      # macos-app job makes it, without the Finder window styling: tauri-action
+      # turns that AppleScript on by default, and on a hosted runner it can time
+      # out. Only the macOS bundler reads it.
       - name: Build, sign and upload the desktop bundle
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_BUNDLER_DMG_IGNORE_CI: 'false'
         with:
           projectPath: apps/desktop
           releaseId: ${{ needs.prepare.outputs.id }}
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           args: '--config {"bundle":{"createUpdaterArtifacts":true}} --bundles ${{ steps.prepare.outputs.bundles }}'
+
+      # tauri-action builds and uploads in one step, so this check runs after
+      # the .dmg is already on the draft. A failure here fails the leg, and
+      # publish needs every leg, so the draft is never published with it; the
+      # next run's upload replaces the assets of the same name.
+      - name: Check the .dmg and the updater archive
+        if: runner.os == 'macOS'
+        run: node scripts/package/macos-bundle.mjs apps/desktop/src-tauri/target/release/bundle --updater
 
   publish:
     needs: [prepare, cli-upload, build]
@@ -200,9 +227,33 @@ jobs:
       TAG: ${{ needs.prepare.outputs.tag }}
       ID: ${{ needs.prepare.outputs.id }}
     steps:
-      - name: Attach SHA256SUMS
+      # For scripts/package/updater-json.mjs, the latest.json check. Only gh
+      # needs the token (GH_TOKEN), so it isn't left in .git/config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Download the draft's assets
+        # bash, for pipefail: a failed asset listing stops here.
+        shell: bash
         run: |
           gh release download "$TAG" -D assets
+          gh api --paginate "repos/$GH_REPO/releases/$ID/assets" --jq '.[] | {id, name}' \
+            | jq -s . > "$RUNNER_TEMP/assets.json"
+
+      # The file every installed app reads for its update, as the build legs
+      # left it merged: this version, every platform, signed, and pointing at
+      # assets of this release. Nothing is uploaded or published if it isn't.
+      - name: Check latest.json
+        run: node scripts/package/updater-json.mjs assets/latest.json --tag "$TAG" --repo "$GH_REPO" --assets "$RUNNER_TEMP/assets.json"
+
+      # Every asset on the draft, so the .deb, AppImage, setup .exe, .dmg and
+      # the updater archives are all covered.
+      - name: Attach SHA256SUMS
+        run: |
           rm -f assets/SHA256SUMS
           (cd assets && sha256sum -- * > ../SHA256SUMS)
           gh release upload "$TAG" SHA256SUMS --clobber

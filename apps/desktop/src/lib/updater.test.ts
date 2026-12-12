@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTauriUpdater, noopUpdater, RELEASE_PAGE_URL } from './updater.ts';
+import { canInstallInPlace, createTauriUpdater, noopUpdater, RELEASE_PAGE_URL } from './updater.ts';
 
 describe('createTauriUpdater', () => {
   it('falls back to the no-op updater outside a Tauri webview (no __TAURI_INTERNALS__)', async () => {
@@ -28,5 +28,14 @@ describe('RELEASE_PAGE_URL', () => {
     // user who clicks through. release.yml's guard job blocks a tag while it
     // is unresolved; this makes resolving it a visible, intentional change.
     expect(RELEASE_PAGE_URL).toBe('https://github.com/PlainBytes/whip-hand/releases/latest');
+  });
+});
+
+describe('canInstallInPlace', () => {
+  it('is true for the shapes the Tauri updater can replace, and false for a .deb', () => {
+    expect(canInstallInPlace('appimage')).toBe(true);
+    expect(canInstallInPlace('nsis')).toBe(true);
+    expect(canInstallInPlace('app')).toBe(true);
+    expect(canInstallInPlace('deb')).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Builds the desktop app: a .deb and an .AppImage on Linux, an NSIS
- * installer on Windows.
+ * installer on Windows, and on macOS (Apple silicon) an ad-hoc signed
+ * Whiphand.app plus the Whiphand_<version>_aarch64.dmg that carries it.
  *
  * This script does not bundle anything itself — Tauri's own bundler does
  * that. `prepareDesktopBuild()` is the handoff: build the `whiphand` CLI the
@@ -19,23 +20,49 @@ import { repoRoot, distDir } from './common.mjs';
 import { prepareSidecar } from './sidecar.mjs';
 
 /**
- * @returns {{ isWindows: boolean, bundleFormats: string[], bundleExtensions: string[] }}
+ * The bundle formats Tauri builds on `platform` (a `process.platform` value),
+ * the file extensions of what gets collected into `dist/`, and the folder
+ * under `bundle/` each format lands in. The format list also becomes the
+ * `--bundles` argument, so tauri.conf.json's own `targets: "all"` needs no
+ * per-platform fork.
+ *
+ * The folder is the format's own name everywhere except macOS, where the
+ * `app` format writes `bundle/macos/`. Only the .dmg is collected there: the
+ * .app is a folder, and the updater's `Whiphand.app.tar.gz` does not match
+ * the `<productName>_` pattern.
+ *
+ * `.sig` alongside the installer/AppImage is the updater's signature —
+ * createUpdaterArtifacts makes `tauri build` emit one per self-updating
+ * bundle, and it belongs in dist/ next to what it signs.
+ *
+ * @param {string} platform
+ * @returns {{ bundleFormats: string[], bundleExtensions: string[], bundleFolders: Record<string, string> }}
+ */
+export function desktopFormats(platform) {
+  if (platform === 'win32') {
+    return { bundleFormats: ['nsis'], bundleExtensions: ['exe', 'exe.sig'], bundleFolders: { nsis: 'nsis' } };
+  }
+  if (platform === 'darwin') {
+    return { bundleFormats: ['app', 'dmg'], bundleExtensions: ['dmg'], bundleFolders: { app: 'macos', dmg: 'dmg' } };
+  }
+  return {
+    bundleFormats: ['deb', 'appimage'],
+    bundleExtensions: ['deb', 'AppImage', 'AppImage.sig'],
+    bundleFolders: { deb: 'deb', appimage: 'appimage' },
+  };
+}
+
+/**
+ * @returns {{ isWindows: boolean, bundleFormats: string[], bundleExtensions: string[], bundleFolders: Record<string, string> }}
  */
 export function prepareDesktopBuild() {
   const isWindows = process.platform === 'win32';
-  // Format list per platform, since Windows can only ever produce nsis and
-  // Linux never will — this also becomes the `--bundles` argument, so
-  // tauri.conf.json's own `targets: "all"` needs no per-platform fork.
-  const bundleFormats = isWindows ? ['nsis'] : ['deb', 'appimage'];
-  // `.sig` alongside the installer/AppImage is the updater's signature —
-  // createUpdaterArtifacts (Section 5) makes `tauri build` emit one per
-  // self-updating bundle, and it belongs in dist/ next to what it signs.
-  const bundleExtensions = isWindows ? ['exe', 'exe.sig'] : ['deb', 'AppImage', 'AppImage.sig'];
+  const formats = desktopFormats(process.platform);
 
   const sidecar = prepareSidecar();
   process.stdout.write(`\n  sidecar   ${path.relative(repoRoot, sidecar)}\n\n`);
 
-  return { isWindows, bundleFormats, bundleExtensions };
+  return { isWindows, ...formats };
 }
 
 /**
@@ -50,14 +77,14 @@ export function prepareDesktopBuild() {
  * @returns {Promise<string[]>} absolute paths of the artifacts now in dist/
  */
 export async function buildDesktopBundles() {
-  const { isWindows, bundleFormats, bundleExtensions } = prepareDesktopBuild();
+  const { isWindows, bundleFormats, bundleExtensions, bundleFolders } = prepareDesktopBuild();
   const { productName, version } = JSON.parse(
     fs.readFileSync(path.join(repoRoot, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'),
   );
-  // Tauri writes into src-tauri/target/release/bundle/<format>/.
+  // Tauri writes into src-tauri/target/release/bundle/<folder>/ (see desktopFormats).
   const bundleRoot = path.join(repoRoot, 'apps/desktop/src-tauri/target/release/bundle');
 
-  clearStaleBundles({ bundleRoot, distDir, productName, bundleFormats, bundleExtensions });
+  clearStaleBundles({ bundleRoot, distDir, productName, bundleFolders, bundleExtensions });
 
   // `npm` on Windows is `npm.cmd`, which cannot be launched without a shell —
   // the CVE-2024-27980 refusal resolveExecutable exists to work around. It goes
@@ -70,7 +97,7 @@ export async function buildDesktopBundles() {
   );
   if (status !== 0) throw new Error(`tauri build exited with status ${status}`);
 
-  return collectBundles({ bundleRoot, distDir, productName, version, isWindows, bundleFormats, bundleExtensions });
+  return collectBundles({ bundleRoot, distDir, productName, version, isWindows, bundleFolders, bundleExtensions });
 }
 
 /** Matches a desktop bundle's filename: `<productName>_…` with one of this platform's bundle extensions. */
@@ -81,7 +108,8 @@ function bundlePattern(productName, bundleExtensions) {
 
 /**
  * Deletes what earlier builds left behind, before `tauri build` runs: the
- * whole `bundle/<format>/` directories, and the matching bundles in `dist/`.
+ * whole `bundle/<folder>/` directories (`bundle/macos/` and `bundle/dmg/` on
+ * macOS), and the matching bundles in `dist/`.
  *
  * Tauri never clears those directories, and the filename carries the version,
  * so after a bump the previous version's `.deb` stays next to the new one —
@@ -89,9 +117,9 @@ function bundlePattern(productName, bundleExtensions) {
  * in place of the build it had just made. Matching on `<productName>_` in
  * `dist/` matters on Windows, where the CLI binary is `.exe` too.
  */
-export function clearStaleBundles({ bundleRoot, distDir, productName, bundleFormats, bundleExtensions }) {
-  for (const format of bundleFormats) {
-    fs.rmSync(path.join(bundleRoot, format), { recursive: true, force: true });
+export function clearStaleBundles({ bundleRoot, distDir, productName, bundleFolders, bundleExtensions }) {
+  for (const folder of Object.values(bundleFolders)) {
+    fs.rmSync(path.join(bundleRoot, folder), { recursive: true, force: true });
   }
   if (!fs.existsSync(distDir)) return;
   const pattern = bundlePattern(productName, bundleExtensions);
@@ -109,13 +137,13 @@ export function clearStaleBundles({ bundleRoot, distDir, productName, bundleForm
  *
  * @returns {string[]} absolute paths of the artifacts now in dist/
  */
-export function collectBundles({ bundleRoot, distDir, productName, version, isWindows, bundleFormats, bundleExtensions }) {
+export function collectBundles({ bundleRoot, distDir, productName, version, isWindows, bundleFolders, bundleExtensions }) {
   fs.mkdirSync(distDir, { recursive: true });
   const collected = [];
   const pattern = bundlePattern(productName, bundleExtensions);
   const current = `${productName}_${version}_`;
-  for (const format of bundleFormats) {
-    const dir = path.join(bundleRoot, format);
+  for (const folder of Object.values(bundleFolders)) {
+    const dir = path.join(bundleRoot, folder);
     if (!fs.existsSync(dir)) continue;
     for (const entry of fs.readdirSync(dir)) {
       if (!pattern.test(entry)) continue;

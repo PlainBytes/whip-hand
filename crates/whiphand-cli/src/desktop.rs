@@ -8,43 +8,119 @@ use std::process::{Command, Stdio};
 
 use crate::io::err_line;
 
-const EXE: &str = if cfg!(windows) {
-    "whiphand-desktop.exe"
-} else {
-    "whiphand-desktop"
-};
-
 pub const NOT_INSTALLED: &str = "Whiphand desktop is not installed — get it from \
                                  https://github.com/PlainBytes/whip-hand/releases/latest";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Platform {
+    Linux,
+    Macos,
+    Windows,
+}
+
+impl Platform {
+    const fn current() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::Macos
+        } else {
+            Self::Linux
+        }
+    }
+
+    const fn exe(self) -> &'static str {
+        match self {
+            Self::Windows => "whiphand-desktop.exe",
+            _ => "whiphand-desktop",
+        }
+    }
+}
+
+/// Everything the search reads from the environment, so it can be tested
+/// without touching it.
+struct Search {
+    platform: Platform,
+    /// `WHIPHAND_DESKTOP`.
+    override_path: Option<PathBuf>,
+    /// The folder this binary is in.
+    exe_dir: Option<PathBuf>,
+    /// `PATH`, already split.
+    path_dirs: Vec<PathBuf>,
+    /// The user's home folder (macOS).
+    home: Option<PathBuf>,
+    /// `LOCALAPPDATA` and `ProgramFiles` (Windows).
+    local_app_data: Option<PathBuf>,
+    program_files: Option<PathBuf>,
+}
+
+impl Search {
+    fn from_env() -> Self {
+        let var = |name| std::env::var_os(name).map(PathBuf::from);
+        Self {
+            platform: Platform::current(),
+            override_path: var("WHIPHAND_DESKTOP"),
+            exe_dir: std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+            path_dirs: std::env::var_os("PATH")
+                .map(|path| std::env::split_paths(&path).collect())
+                .unwrap_or_default(),
+            home: var("HOME"),
+            local_app_data: var("LOCALAPPDATA"),
+            program_files: var("ProgramFiles"),
+        }
+    }
+}
+
+/// The executable inside the app bundle: Tauri puts `mainBinaryName` in
+/// `Contents/MacOS`.
+const MACOS_BUNDLE_EXE: &str = "Applications/Whiphand.app/Contents/MacOS/whiphand-desktop";
 
 /// Where the app is looked for, in order. `WHIPHAND_DESKTOP` replaces the
 /// search with one path: what the tests use, and a way out for an unusual
 /// install.
-fn candidates() -> Vec<PathBuf> {
-    if let Some(path) = std::env::var_os("WHIPHAND_DESKTOP") {
-        return vec![path.into()];
+fn candidates_for(s: &Search) -> Vec<PathBuf> {
+    if let Some(path) = &s.override_path {
+        return vec![path.clone()];
     }
+    let exe = s.platform.exe();
     let mut out = Vec::new();
     // Beside this binary: the sidecar case (/usr/bin from the .deb, the
     // install folder on Windows).
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-    {
-        out.push(dir.join(EXE));
+    if let Some(dir) = &s.exe_dir {
+        out.push(dir.join(exe));
     }
-    if let Some(path) = std::env::var_os("PATH") {
-        out.extend(std::env::split_paths(&path).map(|dir| dir.join(EXE)));
-    }
-    // NSIS installs per user by default, per machine when asked.
-    if cfg!(windows) {
-        for (var, sub) in [("LOCALAPPDATA", "Whiphand"), ("ProgramFiles", "Whiphand")] {
-            if let Some(base) = std::env::var_os(var) {
-                out.push(PathBuf::from(base).join(sub).join(EXE));
+    out.extend(s.path_dirs.iter().map(|dir| dir.join(exe)));
+    match s.platform {
+        // NSIS installs per user by default, per machine when asked.
+        Platform::Windows => {
+            for (base, sub) in [
+                (&s.local_app_data, "Whiphand"),
+                (&s.program_files, "Whiphand"),
+            ] {
+                if let Some(base) = base {
+                    out.push(base.join(sub).join(exe));
+                }
             }
         }
+        // Dragged to /Applications, or to ~/Applications without admin.
+        Platform::Macos => {
+            out.push(PathBuf::from(format!("/{MACOS_BUNDLE_EXE}")));
+            if let Some(home) = &s.home {
+                out.push(PathBuf::from(format!(
+                    "{}/{MACOS_BUNDLE_EXE}",
+                    home.to_string_lossy().trim_end_matches('/')
+                )));
+            }
+        }
+        Platform::Linux => {}
     }
     out
+}
+
+fn candidates() -> Vec<PathBuf> {
+    candidates_for(&Search::from_env())
 }
 
 pub fn find() -> Option<PathBuf> {
@@ -114,5 +190,75 @@ fn spawn(app: &Path) -> std::io::Result<()> {
         Ok(())
     } else {
         Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn search(platform: Platform) -> Search {
+        Search {
+            platform,
+            override_path: None,
+            exe_dir: Some(PathBuf::from("/opt/cli")),
+            path_dirs: vec![PathBuf::from("/usr/bin")],
+            home: Some(PathBuf::from("/Users/ann")),
+            local_app_data: None,
+            program_files: None,
+        }
+    }
+
+    fn strings(s: &Search) -> Vec<String> {
+        candidates_for(s)
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn macos_looks_in_both_applications_folders_after_path() {
+        let got = strings(&search(Platform::Macos));
+        let n = got.len();
+        assert_eq!(
+            got[n - 2..],
+            [
+                "/Applications/Whiphand.app/Contents/MacOS/whiphand-desktop",
+                "/Users/ann/Applications/Whiphand.app/Contents/MacOS/whiphand-desktop",
+            ]
+        );
+        assert_eq!(n, 4);
+    }
+
+    #[test]
+    fn macos_without_home_skips_the_user_folder() {
+        let mut s = search(Platform::Macos);
+        s.home = None;
+        assert_eq!(strings(&s).len(), 3);
+    }
+
+    #[test]
+    fn linux_has_no_bundle_candidates() {
+        assert_eq!(candidates_for(&search(Platform::Linux)).len(), 2);
+    }
+
+    #[test]
+    fn windows_adds_install_folders() {
+        let mut s = search(Platform::Windows);
+        s.local_app_data = Some(PathBuf::from("L"));
+        s.program_files = Some(PathBuf::from("P"));
+        let got = candidates_for(&s);
+        assert_eq!(got.len(), 4);
+        assert!(
+            got[2].ends_with("Whiphand/whiphand-desktop.exe")
+                || got[2].ends_with("whiphand-desktop.exe")
+        );
+    }
+
+    #[test]
+    fn override_replaces_everything() {
+        let mut s = search(Platform::Macos);
+        s.override_path = Some(PathBuf::from("/x/app"));
+        assert_eq!(strings(&s), ["/x/app"]);
     }
 }

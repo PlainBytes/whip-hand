@@ -8,7 +8,8 @@
  *
  * Prints the `--bundles` value release.yml's tauri-action step needs, on its
  * own final line, so the workflow can capture it without hardcoding the
- * platform's format list a second time.
+ * platform's format list a second time: `deb,appimage` on Linux, `nsis` on
+ * Windows, `app,dmg` on macOS (the ad-hoc signed Whiphand.app and its .dmg).
  */
 import { prepareDesktopBuild } from './desktop.mjs';
 

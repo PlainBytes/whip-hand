@@ -13,7 +13,7 @@ import { Button } from '@fluentui/react-components';
 import { Dismiss20Regular } from '@fluentui/react-icons';
 import { useAppStore } from '../state/store.ts';
 import { DismissibleWarning } from './DismissibleWarning.tsx';
-import { createTauriUpdater, type AvailableUpdate, type InstallKind, type Updater } from '../lib/updater.ts';
+import { canInstallInPlace, createTauriUpdater, type AvailableUpdate, type InstallKind, type Updater } from '../lib/updater.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { PbMessageBar } from './PbMessageBar.tsx';
 
@@ -104,7 +104,7 @@ export function UpdateBanner({
 
   if (phase.kind !== 'available') return null;
 
-  const canInstall = phase.installKind === 'appimage' || phase.installKind === 'nsis';
+  const canInstall = canInstallInPlace(phase.installKind);
   const onInstall = (): void => {
     setPhase({ kind: 'installing' });
     void phase.update.install().catch(error => {

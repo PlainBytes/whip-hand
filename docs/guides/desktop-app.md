@@ -3,7 +3,9 @@
 The desktop app is a window onto the same engine the CLI uses, so workflows, runs and
 cancellation behave the same in both. It adds a live view of each run, a terminal for interactive
 steps, a full-page review screen for gates, a workflow editor and a file browser. Start it from
-your applications menu, or with `whiphand desktop`.
+your applications menu (on macOS, the Applications folder, Launchpad or Spotlight), or with
+`whiphand desktop`. On macOS, see
+[The desktop app on macOS](../getting-started.md#the-desktop-app-on-macos) for the first launch.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../img/desktop-runs-dark.png">
@@ -113,6 +115,11 @@ state by that version is ignored and can be deleted. The app state is the `whiph
 
 The `.AppImage` and the Windows installer update themselves. The `.deb` can't, so it links you to
 the release page instead.
+
+The macOS app updates itself in place when it runs from Applications, not from the mounted `.dmg`
+or from Downloads: the `.dmg` is read-only, and macOS runs a quarantined app in Downloads from a
+read-only copy. After an update, macOS may ask again for access to folders such as Desktop or
+Documents. See [The desktop app on macOS](../getting-started.md#the-desktop-app-on-macos).
 
 ## Troubleshooting
 

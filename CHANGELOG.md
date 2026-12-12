@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### The desktop app on macOS
+
+- The desktop app now ships for macOS on Apple silicon as `Whiphand_<version>_aarch64.dmg`. It is
+  ad-hoc signed, not notarized, so macOS blocks the first open: run
+  `xattr -dr com.apple.quarantine /Applications/Whiphand.app`, or use **Open Anyway** in System
+  Settings → Privacy & Security. See
+  [The desktop app on macOS](docs/getting-started.md#the-desktop-app-on-macos).
+- Drag the app to Applications before you run it. It updates itself in place from there. An
+  update fails when the app runs from the mounted `.dmg` or a quarantined copy in Downloads,
+  because macOS runs both from a read-only location.
+- The app reads PATH from your login shell when it starts, so it finds `claude`, `copilot` and
+  `opencode` installed through Homebrew, npm and the like, even when you open it from the Dock or
+  Finder.
+- `whiphand desktop` finds the app in `/Applications` and `~/Applications`. The app carries the
+  CLI at `Whiphand.app/Contents/MacOS/whiphand`; link it into your PATH to use it in a terminal.
+- `latest.json` now lists the macOS update.
+
 ### The CLI on macOS and Linux arm64
 
 - `whiphand` is now built for macOS on Apple silicon and for Linux arm64 (static, like the x86_64

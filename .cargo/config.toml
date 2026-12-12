@@ -3,3 +3,17 @@
 # scripts/package/smoke.mjs checks the CLI does not import it.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The update check's TLS (rustls on ring, crates/whiphand-cli/src/update)
+# compiles C and assembly in ring's build script, and for the musl targets
+# cc-rs looks for a musl-prefixed gcc (x86_64-linux-musl-gcc,
+# aarch64-linux-musl-gcc) that ubuntu's runners and most dev machines do not
+# have. The plain gcc does the job: ring's C wants little more than
+# freestanding headers, and rustc links the objects against its own
+# self-contained musl. scripts/package/cli.mjs builds musl natively on each
+# arch (an x86_64 and an aarch64 runner), so gcc is always the right arch.
+# No `force`: a CC_<triple> already in the environment, in either spelling,
+# still wins. A plain CC does not, since cc-rs ranks CC_<triple> above it.
+[env]
+CC_x86_64_unknown_linux_musl = "gcc"
+CC_aarch64_unknown_linux_musl = "gcc"

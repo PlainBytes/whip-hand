@@ -11,6 +11,7 @@ pub mod render;
 pub mod report;
 pub mod restriction_flags;
 pub mod tty;
+pub(crate) mod update;
 
 use std::ffi::OsString;
 use std::io::IsTerminal;

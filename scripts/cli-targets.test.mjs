@@ -112,3 +112,60 @@ test('an aarch64 ELF with or without PT_INTERP reads as dynamic or static', () =
   assert.equal(hasInterpreter(elf(0xb7, 3)), true);
   assert.equal(hasInterpreter(elf(0xb7, 1)), false);
 });
+
+// The release attaches the CLI that cli.yml built (the workflow PRs run), then
+// publishes the draft once everything is on it.
+
+const release = parse(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'));
+
+/** The job that runs `gh release upload` for the CLI, and its upload command. */
+function cliUpload() {
+  const [name, job] = Object.entries(release.jobs).find(([, job]) => (job.needs ?? []).includes('cli')
+    && job.steps?.some(step => /gh release upload/.test(step.run ?? '')));
+  const run = job.steps.map(step => step.run ?? '').join('\n');
+  return { name, job, run };
+}
+
+test('the release builds the CLI with the workflow PRs run', () => {
+  const callers = Object.values(release.jobs).filter(job => job.uses === './.github/workflows/cli.yml');
+  assert.equal(callers.length, 1);
+  assert.deepEqual(callers[0].permissions, { contents: 'read' });
+});
+
+test('the release uploads every CLI asset and both .debs', () => {
+  const { run } = cliUpload();
+  for (const { asset } of TARGETS) assert.match(run, new RegExp(`(^|\\s)${asset.replace(/\./g, '\\.')}(\\s|$)`));
+  for (const debArch of ['amd64', 'arm64']) assert.ok(run.includes(`whiphand-cli_*_${debArch}.deb`), debArch);
+  assert.match(run, /--clobber/);
+});
+
+test('the desktop build no longer uploads the CLI itself', () => {
+  const run = release.jobs.build.steps.map(step => step.run ?? '').join('\n');
+  assert.doesNotMatch(run, /gh release upload/);
+});
+
+test('winget picks the windows asset out of the release', () => {
+  const step = release.jobs.winget.steps.find(s => s.uses?.startsWith('vedantmgoyal9/winget-releaser@'));
+  const installers = new RegExp(step.with['installers-regex']);
+  const assets = TARGETS.map(target => target.asset);
+  assert.deepEqual(assets.filter(asset => installers.test(asset)), [assetName('windows', 'x86_64')]);
+});
+
+test('publish waits for the CLI upload and is the only job that publishes', () => {
+  const { name } = cliUpload();
+  assert.ok(release.jobs.publish.needs.includes(name));
+  assert.ok(release.jobs.publish.needs.includes('build'));
+  const publishers = Object.entries(release.jobs)
+    .filter(([, job]) => (job.steps ?? []).some(step => /draft=false/.test(step.run ?? '')))
+    .map(([jobName]) => jobName);
+  assert.deepEqual(publishers, ['publish']);
+  // The draft is created first: prepare makes it with draft=true, and every
+  // job that attaches or publishes runs after prepare.
+  assert.match(release.jobs.prepare.steps.map(step => step.run ?? '').join('\n'), /-F draft=true/);
+  for (const [jobName, job] of Object.entries(release.jobs)) {
+    if (jobName !== 'prepare') assert.ok([job.needs].flat().includes('prepare'), jobName);
+  }
+  // SHA256SUMS sums every asset on the draft, the CLI's included, then publishes.
+  const steps = release.jobs.publish.steps.map(step => step.run ?? '');
+  assert.ok(steps.findIndex(r => /sha256sum -- \*/.test(r)) < steps.findIndex(r => /draft=false/.test(r)));
+});

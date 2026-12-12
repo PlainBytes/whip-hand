@@ -67,6 +67,18 @@ describe('UpdateBanner', () => {
     expect(screen.getByRole('button', { name: 'Install and restart' })).toBeEnabled();
   });
 
+  it('offers install and restart on a macOS app bundle', async () => {
+    const install = vi.fn(async () => {});
+    const updater = fakeUpdater({
+      installKind: vi.fn(async (): Promise<InstallKind> => 'app'),
+      check: vi.fn(async () => ({ version: '0.2.0', install })),
+    });
+    renderBanner(updater);
+    fireEvent.click(await screen.findByRole('button', { name: 'Install and restart' }));
+    expect(install).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Open release page' })).not.toBeInTheDocument();
+  });
+
   it('offers a release-page link instead of an install button on a .deb install', async () => {
     const updater = fakeUpdater({
       installKind: vi.fn(async (): Promise<InstallKind> => 'deb'),

@@ -5,9 +5,10 @@
  * out of anything vitest loads, since jsdom never has that global.
  *
  * `installKind()` exists because the updater plugin can tell every install
- * that a new version exists, but only two shapes have anywhere to put it:
- * Tauri's updater cannot install into a `.deb` — that install kind gets a
- * link to the release page instead of a button that would fail.
+ * that a new version exists, but only some shapes have anywhere to put it
+ * (see `canInstallInPlace`): Tauri's updater cannot install into a `.deb` —
+ * that install kind gets a link to the release page instead of a button that
+ * would fail.
  */
 /**
  * Where a `.deb` install is sent instead of self-updating. updater.test.ts pins
@@ -21,7 +22,17 @@
  */
 export const RELEASE_PAGE_URL = 'https://github.com/PlainBytes/whip-hand/releases/latest';
 
-export type InstallKind = 'appimage' | 'nsis' | 'deb';
+/**
+ * Mirrors the strings `install_kind` in src-tauri/src/lib.rs returns. `'app'` is
+ * a macOS `.app` bundle; `'deb'` is everything with no in-place update, a dev
+ * build included.
+ */
+export type InstallKind = 'appimage' | 'nsis' | 'app' | 'deb';
+
+/** Whether the Tauri updater can replace this install itself, rather than sending the user to the release page. */
+export function canInstallInPlace(kind: InstallKind): boolean {
+  return kind === 'appimage' || kind === 'nsis' || kind === 'app';
+}
 
 export interface AvailableUpdate {
   version: string;

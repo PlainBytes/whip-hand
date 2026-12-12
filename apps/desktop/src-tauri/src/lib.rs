@@ -35,15 +35,23 @@ fn grant_workspace(app: tauri::AppHandle, path: String) -> Result<(), String> {
 
 /// Which of the artifact matrix's self-updating shapes this running process
 /// was installed as — the updater plugin can tell an update exists for any
-/// install, but only `"nsis"` and `"appimage"` have a way to actually apply
-/// one. `"deb"` covers everything else on Linux, including a `.deb` install
-/// (Tauri's updater cannot install into one) and a binary just run in place.
+/// install, but only `"nsis"`, `"appimage"` and `"app"` have a way to actually
+/// apply one. `"deb"` covers everything else, including a `.deb` install
+/// (Tauri's updater cannot install into one) and a binary just run in place —
+/// on macOS that is a dev build run from `target/`, which is not a bundle.
 ///
 /// The AppImage runtime sets `APPIMAGE` in its own process's environment
 /// before exec-ing the contained app, and this process inherits it — the same
-/// signal Tauri's own AppImage updater support uses internally.
+/// signal Tauri's own AppImage updater support uses internally. On macOS the
+/// updater replaces the whole `.app`, so it needs the executable to sit in one.
 #[tauri::command]
 fn install_kind() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        if std::env::current_exe().is_ok_and(|exe| is_app_bundle(&exe)) {
+            return "app";
+        }
+    }
     if cfg!(target_os = "windows") {
         "nsis"
     } else if std::env::var_os("APPIMAGE").is_some() {
@@ -51,6 +59,24 @@ fn install_kind() -> &'static str {
     } else {
         "deb"
     }
+}
+
+/// True when `path` is an executable inside a macOS app bundle, that is
+/// `<name>.app/Contents/MacOS/<exe>`. Compared component by component, so it
+/// holds for whatever separators `Path` parses; the `.app` suffix is
+/// case-sensitive, as macOS itself treats it. Only macOS calls it at runtime;
+/// tests run it on every OS.
+#[cfg(any(target_os = "macos", test))]
+fn is_app_bundle(path: &std::path::Path) -> bool {
+    fn name_of(p: Option<&std::path::Path>) -> Option<&str> {
+        p.and_then(|p| p.file_name()).and_then(|n| n.to_str())
+    }
+    let macos = path.parent();
+    let contents = macos.and_then(|p| p.parent());
+    let bundle = contents.and_then(|p| p.parent());
+    name_of(macos) == Some("MacOS")
+        && name_of(contents) == Some("Contents")
+        && name_of(bundle).is_some_and(|n| n.len() > ".app".len() && n.ends_with(".app"))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -86,4 +112,58 @@ pub fn run() {
                 app.state::<agent::AgentState>().shutdown();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_app_bundle;
+    use std::path::Path;
+
+    #[test]
+    fn recognises_an_executable_inside_an_app_bundle() {
+        assert!(is_app_bundle(Path::new(
+            "/Applications/Whiphand.app/Contents/MacOS/whiphand"
+        )));
+        assert!(is_app_bundle(Path::new(
+            "/Users/me/Downloads/My App.app/Contents/MacOS/whiphand"
+        )));
+        assert!(is_app_bundle(Path::new(
+            "Whiphand.app/Contents/MacOS/whiphand"
+        )));
+    }
+
+    #[test]
+    fn rejects_paths_outside_an_app_bundle() {
+        // A dev build run from target/.
+        assert!(!is_app_bundle(Path::new(
+            "/Users/me/whip-hand/target/debug/whiphand"
+        )));
+        // Not directly under Contents/MacOS.
+        assert!(!is_app_bundle(Path::new(
+            "/Applications/Whiphand.app/Contents/Resources/whiphand"
+        )));
+        assert!(!is_app_bundle(Path::new(
+            "/Applications/Whiphand.app/Contents/MacOS/sub/whiphand"
+        )));
+        assert!(!is_app_bundle(Path::new(
+            "/Applications/Whiphand.app/whiphand"
+        )));
+        // The bundle dir must end in a case-sensitive `.app` and have a name.
+        assert!(!is_app_bundle(Path::new(
+            "/Applications/Whiphand.APP/Contents/MacOS/whiphand"
+        )));
+        assert!(!is_app_bundle(Path::new(
+            "/Applications/Whiphand/Contents/MacOS/whiphand"
+        )));
+        assert!(!is_app_bundle(Path::new(
+            "/Applications/.app/Contents/MacOS/whiphand"
+        )));
+        assert!(!is_app_bundle(Path::new(
+            "/Applications/Whiphand.app/contents/macos/whiphand"
+        )));
+        // Too short to hold a bundle at all.
+        assert!(!is_app_bundle(Path::new("Contents/MacOS/whiphand")));
+        assert!(!is_app_bundle(Path::new("/")));
+        assert!(!is_app_bundle(Path::new("")));
+    }
 }

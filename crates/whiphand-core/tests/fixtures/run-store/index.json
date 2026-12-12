@@ -1,0 +1,37 @@
+{
+  "runs": [
+    {
+      "dir": "v3-0.1.4",
+      "tag": "v0.1.4",
+      "commit": "e3d453d74081cf64f172f5b7123e8bf4fe27f3f1",
+      "release": "0.1.4",
+      "manifestVersion": 3,
+      "runId": "20261212-162118-5c44"
+    },
+    {
+      "dir": "v4-0.1.5",
+      "tag": "v0.1.5",
+      "commit": "57a211c90a69ebb82b48cef5afb50e78a3e58322",
+      "release": "0.1.5",
+      "manifestVersion": 4,
+      "runId": "20261212-162650-8e49"
+    },
+    {
+      "dir": "v5-0.3.5",
+      "tag": "v0.3.5",
+      "commit": "01d039f79dfd1e904b7c5817d76195e7c1284f07",
+      "release": "0.3.5",
+      "manifestVersion": 5,
+      "runId": "20261212-162819-adae"
+    },
+    {
+      "dir": "v5-0.21.0",
+      "tag": "v0.21.0",
+      "commit": "683a9905ffde3ea1b78abfcdb9afc98f2df145c3",
+      "release": "0.21.0",
+      "manifestVersion": 5,
+      "runId": "20261212-163416-956a",
+      "readerSchema": "e6f100c05d5c81eb"
+    }
+  ]
+}

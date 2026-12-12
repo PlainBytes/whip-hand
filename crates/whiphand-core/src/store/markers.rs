@@ -61,12 +61,23 @@ pub struct RunFence {
     pub reason: String,
 }
 
+/// The fence's keys and the reasons [`read_fence`] tells apart: it reads `reason` as
+/// `FENCE_REASON_OWNER_EXITED` or else `FENCE_REASON_DEFAULT`. The run store's reader-schema
+/// fingerprint (`store::schema`) is built from these, so they and the reader cannot drift.
+pub const FENCE_LEASE_KEY: &str = "leaseId";
+pub const FENCE_REASON_KEY: &str = "reason";
+pub const FENCE_REASON_OWNER_EXITED: &str = "owner-exited";
+pub const FENCE_REASON_DEFAULT: &str = "lease-expired";
+
 pub fn fence_path(run_dir: &Path) -> PathBuf {
     run_dir.join(FENCE_MARKER_NAME)
 }
 
 pub fn write_fence(run_dir: &Path, fence: &RunFence) -> std::io::Result<()> {
-    let body = obj! { "leaseId" => fence.lease_id.as_str(), "reason" => fence.reason.as_str() };
+    let body = obj! {
+        FENCE_LEASE_KEY => fence.lease_id.as_str(),
+        FENCE_REASON_KEY => fence.reason.as_str(),
+    };
     write_file_atomic(
         &fence_path(run_dir),
         jsval::stringify_compact(&body.into()).as_bytes(),
@@ -77,11 +88,11 @@ pub fn write_fence(run_dir: &Path, fence: &RunFence) -> std::io::Result<()> {
 pub fn read_fence(run_dir: &Path) -> Option<RunFence> {
     let text = fs::read_to_string(fence_path(run_dir)).ok()?;
     let parsed = jsval::parse(&text).ok()?;
-    let lease_id = parsed.get("leaseId").as_str()?.to_string();
-    let reason = if parsed.get("reason").as_str() == Some("owner-exited") {
-        "owner-exited"
+    let lease_id = parsed.get(FENCE_LEASE_KEY).as_str()?.to_string();
+    let reason = if parsed.get(FENCE_REASON_KEY).as_str() == Some(FENCE_REASON_OWNER_EXITED) {
+        FENCE_REASON_OWNER_EXITED
     } else {
-        "lease-expired"
+        FENCE_REASON_DEFAULT
     };
     Some(RunFence {
         lease_id,

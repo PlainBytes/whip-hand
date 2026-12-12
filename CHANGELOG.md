@@ -42,6 +42,13 @@
 - Resuming with a fresh session no longer fails with "session exited with code 1": the step
   now starts under a new session id.
 
+### Runs keep working after an upgrade
+
+- Runs from any release since 0.1.2 list, show and resume in this release and later ones. CI now
+  checks it against runs saved by 0.1.4, 0.1.5, 0.3.5 and 0.21.0, and fails when the run store
+  changes without a matching saved run. See [Run store](docs/reference/run-store.md) for what is
+  covered and the one exception.
+
 ### `whiphand report`
 
 - `whiphand report [--since <date|age>] [--workflow <name>] [--csv] [-C <dir>]` sums every

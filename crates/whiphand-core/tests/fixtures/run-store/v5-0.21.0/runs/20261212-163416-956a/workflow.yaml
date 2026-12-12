@@ -1,0 +1,10 @@
+name: corpus
+steps:
+  - id: first
+    kind: command
+    run: echo first >> first.txt && echo first ran
+    output: first.log
+  - id: second
+    kind: command
+    run: test -f go && echo second ran
+    output: second.log

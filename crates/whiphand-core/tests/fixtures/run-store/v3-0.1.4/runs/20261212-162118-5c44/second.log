@@ -1,0 +1,5 @@
+$ test -f go && echo second ran
+# step 'second'
+
+
+(exit code: 1)

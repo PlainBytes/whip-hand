@@ -152,10 +152,17 @@ pub fn resolve_executable(command: &str, deps: &LaunchDeps) -> ResolvedExecutabl
     classify(command.to_string())
 }
 
-/// Wider than MSVCRT's own trigger, because the quoted form has to survive cmd too.
+/// Wider than MSVCRT's own trigger, because the quoted form has to survive cmd
+/// too: an unquoted `a&b` loses its `&` to command separation, and an unquoted
+/// `,` `;` or `=` is a cmd delimiter that can split the shim path or be
+/// stripped from the front of the first argument.
 static NEEDS_QUOTING: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r#"[{JS_WS_CLASS}"&|<>^()%!]"#)).unwrap());
-static CMD_METACHARS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[&|<>^()]").unwrap());
+    LazyLock::new(|| Regex::new(&format!(r#"[{JS_WS_CLASS}"&|<>^()%!,;=]"#)).unwrap());
+
+/// The metacharacters cmd acts on outside its quotes.
+fn is_cmd_metachar(ch: char) -> bool {
+    matches!(ch, '&' | '|' | '<' | '>' | '^' | '(' | ')')
+}
 static WS_RUN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!("[{JS_WS_CLASS}]+")).unwrap());
 
@@ -204,9 +211,44 @@ fn excerpt(arg: &str) -> String {
     }
 }
 
-/// The three shapes no quoting can carry through cmd.exe: a raw newline, a
-/// quote beside a metacharacter, and two or more `%` across the whole line
-/// (cmd expands `%NAME%` even inside quotes and has no escape for it there).
+/// How cmd.exe reads one already-quoted argument: it has no escapes inside
+/// quotes, so every `"` (the `\"` MSVCRT escapes included) toggles its quote
+/// state, and a metacharacter is live wherever that state is off.
+struct CmdQuoteState {
+    /// The first metacharacter left outside cmd's quotes.
+    live_metachar: Option<char>,
+    /// An odd `"` count: the quote state stays open past the argument, which
+    /// would flip quoting for everything after it on the line (`a"b` then
+    /// `x&y` puts the second argument's `&` outside quotes).
+    open: bool,
+}
+
+fn cmd_quote_state(quoted: &str) -> CmdQuoteState {
+    let mut in_quotes = false;
+    for ch in quoted.chars() {
+        if ch == '"' {
+            in_quotes = !in_quotes;
+        } else if !in_quotes && is_cmd_metachar(ch) {
+            return CmdQuoteState {
+                live_metachar: Some(ch),
+                open: false,
+            };
+        }
+    }
+    CmdQuoteState {
+        live_metachar: None,
+        open: in_quotes,
+    }
+}
+
+/// The shapes no quoting can carry through cmd.exe: a raw newline (cmd ends
+/// the line there, before quote processing), a metacharacter that a `"` in the
+/// same argument leaves outside cmd's quote state (cmd has no `\"` escape and
+/// MSVCRT has no `^`), an odd number of `"` (cmd's quote state stays open past
+/// the argument), and two or more `%` across the whole line (cmd expands
+/// `%NAME%` even inside quotes and has no escape for it there). Each quoted
+/// argument therefore starts and ends outside cmd's quotes with nothing live
+/// in between, so none can reach into another's position.
 fn assert_carryable(args: &[&str]) -> Result<(), String> {
     for arg in args {
         if arg.contains(['\r', '\n']) {
@@ -216,10 +258,18 @@ fn assert_carryable(args: &[&str]) -> Result<(), String> {
                 excerpt(arg)
             ));
         }
-        if arg.contains('"') && CMD_METACHARS.is_match(arg) {
+        let state = cmd_quote_state(&msvcrt_quote(arg));
+        if state.live_metachar.is_some() {
             return Err(format!(
                 "cannot pass an argument containing both a quote and one of & | < > ^ ( ) through \
                  cmd.exe on Windows: no encoding satisfies both parsers (argument: \"{}\")",
+                excerpt(arg)
+            ));
+        }
+        if state.open {
+            return Err(format!(
+                "cannot pass an argument with an odd number of quotes through cmd.exe on Windows: \
+                 it would leave cmd's quote state open for the rest of the line (argument: \"{}\")",
                 excerpt(arg)
             ));
         }
@@ -444,6 +494,171 @@ mod tests {
             msg
         );
         assert!(cmd_invocation("x.cmd", &["100%".into()], &env).is_ok());
+    }
+
+    #[test]
+    fn quotes_cmd_metacharacters_and_delimiters() {
+        // Harmless to CommandLineToArgvW but acted on by cmd's parser.
+        for arg in [
+            "a&b", "a|b", "a>b", "a<b", "a^b", "a(b)", "100%", "!bang!", "=a", ",x", "a;b",
+        ] {
+            assert_eq!(msvcrt_quote(arg), format!("\"{arg}\""), "{arg}");
+        }
+    }
+
+    #[test]
+    fn cmd_quotes_delimiters_in_the_shim_path_and_a_leading_argument() {
+        // Unquoted, cmd would split `C:\a,b\x.cmd` at the `,` and strip a
+        // leading `=` or `,` from the first argument as a delimiter.
+        let env = Env::Map(BTreeMap::new());
+        let inv = cmd_invocation(r"C:\a,b\x.cmd", &["=a".into(), ",x".into()], &env).unwrap();
+        assert_eq!(inv.args[4], r#"""C:\a,b\x.cmd" "=a" ",x"""#);
+    }
+
+    #[test]
+    fn cmd_refuses_an_odd_quote_that_would_flip_the_next_argument() {
+        // `a"b` quotes to `"a\"b"`: three `"`, so cmd ends it still inside
+        // quotes, and the next argument's own quotes then leave its `&` live.
+        let env = Env::Map(BTreeMap::new());
+        let odd = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            cmd_invocation("claude.cmd", &args, &env)
+        };
+        assert!(
+            odd(&["a\"b", "x&calc"])
+                .unwrap_err()
+                .contains("odd number of quotes")
+        );
+        assert_eq!(
+            odd(&["a\"b"]).unwrap_err(),
+            "cannot pass an argument with an odd number of quotes through cmd.exe on Windows: \
+             it would leave cmd's quote state open for the rest of the line (argument: \"a\"b\")"
+        );
+        // A balanced quote that keeps the metacharacter inside cmd's quotes is fine.
+        assert!(odd(&["say \"x\" (a&b)"]).is_ok());
+        assert!(odd(&["a&b"]).is_ok());
+    }
+
+    /// cmd's phase-2 quote toggling, written from the documented rules: no
+    /// escapes inside quotes; the metacharacters act only outside them.
+    fn cmd_live_specials(line: &str) -> (Vec<char>, bool) {
+        let mut live = Vec::new();
+        let mut in_quotes = false;
+        for ch in line.chars() {
+            if ch == '"' {
+                in_quotes = !in_quotes;
+            } else if !in_quotes && "&|<>^()".contains(ch) {
+                live.push(ch);
+            }
+        }
+        (live, in_quotes)
+    }
+
+    /// The post-2008 `CommandLineToArgvW` splitting, from its documented rules.
+    fn command_line_to_argv(line: &str) -> Vec<String> {
+        let chars: Vec<char> = line.chars().collect();
+        let mut argv = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            while i < chars.len() && (chars[i] == ' ' || chars[i] == '\t') {
+                i += 1;
+            }
+            if i >= chars.len() {
+                break;
+            }
+            let mut arg = String::new();
+            let mut in_quotes = false;
+            while i < chars.len() {
+                let ch = chars[i];
+                if !in_quotes && (ch == ' ' || ch == '\t') {
+                    break;
+                }
+                if ch == '\\' {
+                    let mut n = 0;
+                    while i < chars.len() && chars[i] == '\\' {
+                        n += 1;
+                        i += 1;
+                    }
+                    if i < chars.len() && chars[i] == '"' {
+                        arg.push_str(&"\\".repeat(n / 2));
+                        if n % 2 == 1 {
+                            arg.push('"');
+                            i += 1;
+                        }
+                    } else {
+                        arg.push_str(&"\\".repeat(n));
+                    }
+                    continue;
+                }
+                if ch == '"' {
+                    if in_quotes && chars.get(i + 1) == Some(&'"') {
+                        arg.push('"');
+                        i += 2;
+                        continue;
+                    }
+                    in_quotes = !in_quotes;
+                    i += 1;
+                    continue;
+                }
+                arg.push(ch);
+                i += 1;
+            }
+            argv.push(arg);
+        }
+        argv
+    }
+
+    #[test]
+    fn cmd_never_lets_an_argument_out_of_its_position() {
+        // Deterministic fuzz over every character either parser cares about.
+        // Each argv is either refused, or cmd sees no live metacharacter and
+        // no open quote, at most one `%`, and the target's CRT splits back the
+        // exact argv.
+        let alphabet = [
+            'a', ' ', '\t', '"', '\\', '&', '|', '<', '>', '^', '(', ')', '%', '!', ',', ';', '=',
+        ];
+        // mulberry32, as in scripts/lib/exec.test.mjs.
+        let mut seed: u32 = 196;
+        let mut rand = |n: usize| -> usize {
+            seed = seed.wrapping_add(0x6d2b_79f5);
+            let mut t = (seed ^ (seed >> 15)).wrapping_mul(1 | seed);
+            t = (t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t))) ^ t;
+            ((t ^ (t >> 14)) as usize) % n
+        };
+        let env = Env::Map(BTreeMap::new());
+        let mut carried = 0;
+        let mut distinct = std::collections::HashSet::new();
+        for _ in 0..5000 {
+            let count = 1 + rand(3);
+            let args: Vec<String> = (0..count)
+                .map(|_| {
+                    let len = rand(7);
+                    (0..len).map(|_| alphabet[rand(alphabet.len())]).collect()
+                })
+                .collect();
+            distinct.insert(args.clone());
+            let Ok(inv) = cmd_invocation("claude.cmd", &args, &env) else {
+                continue;
+            };
+            carried += 1;
+            assert_eq!(inv.args[..4], ["/v:off", "/d", "/s", "/c"]);
+            let blob = &inv.args[4];
+            // `/s` strips exactly the outer pair; the rest is the line cmd
+            // parses and hands to the shim's `%*` verbatim.
+            assert!(blob.starts_with('"') && blob.ends_with('"'));
+            let line = &blob[1..blob.len() - 1];
+            assert_eq!(cmd_live_specials(line), (vec![], false), "{args:?}");
+            assert!(line.matches('%').count() <= 1, "{args:?}");
+            let mut want = vec!["claude.cmd".to_string()];
+            want.extend(args.iter().cloned());
+            assert_eq!(command_line_to_argv(line), want, "{args:?}");
+        }
+        assert!(
+            distinct.len() > 4000,
+            "only {} distinct argvs of 5000",
+            distinct.len()
+        );
+        assert!(carried > 2500, "only {carried} of 5000 carried");
     }
 
     fn win32_deps(path_dir: &std::path::Path) -> LaunchDeps {

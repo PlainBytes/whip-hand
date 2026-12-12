@@ -617,42 +617,6 @@
           "message": "invalid params: jobId: Invalid input: expected string, received undefined"
         }
       }
-    },
-    {
-      "step": "remoteAccessGet 1",
-      "response": {
-        "error": {
-          "code": -32602,
-          "message": "invalid params: (root): Invalid input: expected object, received number"
-        }
-      }
-    },
-    {
-      "step": "remoteAccessSet {\"port\":80}",
-      "response": {
-        "error": {
-          "code": -32602,
-          "message": "invalid params: port: Too small: expected number to be >=1024"
-        }
-      }
-    },
-    {
-      "step": "remoteAccessSet {\"port\":70000,\"enabled\":1}",
-      "response": {
-        "error": {
-          "code": -32602,
-          "message": "invalid params: enabled: Invalid input: expected boolean, received number; port: Too big: expected number to be <=65535"
-        }
-      }
-    },
-    {
-      "step": "remoteAccessRotateToken false",
-      "response": {
-        "error": {
-          "code": -32602,
-          "message": "invalid params: (root): Invalid input: expected object, received boolean"
-        }
-      }
     }
   ],
   "notifications": {},

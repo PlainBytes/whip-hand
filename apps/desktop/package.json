@@ -8,8 +8,7 @@
     "build": "tsc -noEmit -p tsconfig.json && vite build",
     "test": "vitest run",
     "pretauri": "node ../../scripts/package/sidecar.mjs",
-    "tauri": "tauri",
-    "build:web": "vite build --config vite.web.config.ts"
+    "tauri": "tauri"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",
@@ -30,7 +29,6 @@
     "highlight.js": "^11.12.0",
     "mermaid": "^12.4.1",
     "pdfjs-dist": "6.5.438",
-    "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",

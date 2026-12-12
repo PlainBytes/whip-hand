@@ -55,6 +55,6 @@ describe('InProcessTransport ↔ Tauri contract', () => {
 
   it('bundles only the CLI as a sidecar, and no node-pty', () => {
     expect(tauriConfig.bundle.externalBin).toEqual(['binaries/whiphand']);
-    expect(tauriConfig.bundle.resources).toEqual(['resources/web/**/*']);
+    expect(tauriConfig.bundle.resources).toBeUndefined();
   });
 });

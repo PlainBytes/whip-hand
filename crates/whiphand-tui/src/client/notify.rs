@@ -17,8 +17,7 @@ pub enum Notification {
     ManualRequest(p::ManualRequestParams),
     ManualResolved(p::ManualResolvedParams),
     AppStateChanged(Box<p::AppStateChangedParams>),
-    /// Desktop-only (`remoteAccessChanged`), or a notification newer than
-    /// this build: nothing to do.
+    /// A notification newer than this build: nothing to do.
     Ignored(String),
 }
 
@@ -50,14 +49,12 @@ impl Notification {
 mod tests {
     use super::*;
 
-    // Only remoteAccessChanged is ignored on purpose; any other protocol
-    // notification gets a variant.
+    // Every protocol notification gets a variant; only an unknown one is ignored.
     #[test]
-    fn every_protocol_notification_but_remote_access_has_a_variant() {
+    fn every_protocol_notification_has_a_variant() {
         for (name, _) in p::NOTIFICATIONS {
             let n = Notification::parse(name, Value::Null);
-            let ignored = matches!(n, Ok(Notification::Ignored(_)));
-            assert_eq!(ignored, *name == "remoteAccessChanged", "{name}");
+            assert!(!matches!(n, Ok(Notification::Ignored(_))), "{name}");
         }
     }
 }

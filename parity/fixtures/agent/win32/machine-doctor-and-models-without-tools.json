@@ -205,17 +205,6 @@
             "notes": [
               "command steps run through C:/Program Files/Git/usr/bin/sh.exe"
             ]
-          },
-          {
-            "id": "token-file-mode",
-            "label": "Remote token file mode",
-            "group": "support",
-            "runner": false,
-            "optional": true,
-            "installed": false,
-            "notes": [
-              "fs.chmod only toggles the read-only attribute on Windows, so the remote access token file cannot be made 0600 (a known gap; Credential Manager is the follow-up)"
-            ]
           }
         ]
       }

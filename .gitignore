@@ -1,11 +1,9 @@
 node_modules/
 .whiphand/runs/
 apps/*/dist/
-apps/*/dist-web/
 apps/*/src-tauri/target/
 apps/*/src-tauri/gen/
 dist/
-apps/*/src-tauri/resources/
 apps/*/src-tauri/binaries/
 .worktrees/
 .whiphand/

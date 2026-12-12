@@ -7,7 +7,7 @@
  * cover the envelope, workflow files, config, dry runs, real runs with
  * command steps, manual gates, cancellation, resume, an interactive
  * terminal, run housekeeping, artifacts, app state, models and doctor, the
- * working diff, work directories, and remote access.
+ * working diff and work directories.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -82,8 +82,6 @@ const BAD_PARAMS: Array<[string, unknown]> = [
   ['setRunTabs', { runTabs: { tabs: [{ kind: 'other' }], active: 1 } }],
   ['stashDraftAttachment', { draftId: '', name: 'n' }],
   ['listRecentRuns', { limit: 101 }], ['listJobs', 'x'], ['getJobScrollback', {}],
-  ['remoteAccessGet', 1], ['remoteAccessSet', { port: 80 }], ['remoteAccessSet', { port: 70000, enabled: 1 }],
-  ['remoteAccessRotateToken', false],
 ];
 
 /** A `claude` that the interactive step talks to (see main.test.ts's stub). */
@@ -520,25 +518,6 @@ export const SCENARIOS: Scenario[] = [
         call: 'startRun',
         params: (c: Ctx) => ({ workdir: c.ws, workflow: 'feature', dryRun: true, subdir: 'missing' }),
         label: 'subdir missing',
-      },
-    ],
-  },
-  {
-    name: 'remote access',
-    steps: [
-      { call: 'remoteAccessGet' },
-      { call: 'remoteAccessSet', params: () => ({ enabled: true, port: Number(process.env.PARITY_REMOTE_PORT) }), label: 'enable' },
-      { call: 'remoteAccessRotateToken' },
-      { call: 'remoteAccessGet', label: 'remoteAccessGet on' },
-      { call: 'remoteAccessSet', params: { enabled: false }, label: 'disable' },
-      // Disabling publishes twice: once from the handler and once more when
-      // the listener's status change reaches the host loop, after the
-      // response. Ending at the response raced that second one against
-      // shutdown, so the transcript sometimes lost it.
-      {
-        until: (_m: Message, c: Ctx) => c.messages.filter(x =>
-          'method' in x && x.method === 'remoteAccessChanged' && x.params.enabled === false).length >= 2,
-        label: 'disable published twice',
       },
     ],
   },

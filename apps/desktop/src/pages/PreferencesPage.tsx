@@ -5,7 +5,6 @@ import {
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { Page } from '../components/Page.tsx';
 import { KeyboardShortcutsSection } from '../components/KeyboardShortcutsSection.tsx';
-import { RemoteAccessCard } from '../components/RemoteAccessCard.tsx';
 import { useAppStore } from '../state/store.ts';
 import { spinInteger } from '../lib/spin-value.ts';
 import type { ConfigGetResult, EditorPreference } from '../shared/protocol.gen.ts';
@@ -210,8 +209,6 @@ export function PreferencesPage() {
         )}
       </Field>
       {retentionError && <PbMessageBar intent="error">{retentionError}</PbMessageBar>}
-
-      <RemoteAccessCard />
 
       <KeyboardShortcutsSection />
     </div>

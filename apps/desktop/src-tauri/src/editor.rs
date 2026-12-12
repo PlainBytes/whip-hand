@@ -1,6 +1,6 @@
 // Opens a folder, or a file in its folder, in the user's editor. This lives
-// in the Tauri shell rather than behind an agent RPC so a remote (browser)
-// client gains no way to spawn processes on the host. No shell is involved:
+// in the Tauri shell rather than behind an agent RPC, so no agent client
+// gains a way to spawn processes on the host. No shell is involved:
 // the executable is spawned directly and each path is passed as exactly one
 // argument. The one exception
 // is Windows, where a `.cmd`/`.bat` launcher (VS Code's `code.cmd`) can only

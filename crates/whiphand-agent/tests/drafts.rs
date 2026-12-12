@@ -9,7 +9,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde_json::{Value, json};
 use whiphand_agent::frontend::SessionTimings;
-use whiphand_agent::{Client, ClientKind, Host, HostConfig};
+use whiphand_agent::{Client, Host, HostConfig};
 
 struct Harness {
     dir: tempfile::TempDir,
@@ -22,22 +22,16 @@ struct Harness {
 }
 
 impl Harness {
-    fn start(dir: tempfile::TempDir, kind: ClientKind) -> Harness {
+    fn start(dir: tempfile::TempDir) -> Harness {
         let host = Host::start(HostConfig {
             app_state_path: dir.path().join("app-state.json"),
-            remote_config_path: dir.path().join("remote-access.json"),
-            web_root: None,
             timings: SessionTimings::default(),
-            remote: false,
         })
         .unwrap();
         let (tx, lines) = mpsc::channel();
-        let client = host.connect(
-            kind,
-            Box::new(move |l| {
-                let _ = tx.send(serde_json::from_str(&l).unwrap());
-            }),
-        );
+        let client = host.connect(Box::new(move |l| {
+            let _ = tx.send(serde_json::from_str(&l).unwrap());
+        }));
         Harness {
             dir,
             host: Some(host),
@@ -48,8 +42,8 @@ impl Harness {
         }
     }
 
-    fn new(kind: ClientKind) -> Harness {
-        Self::start(tempfile::tempdir().unwrap(), kind)
+    fn new() -> Harness {
+        Self::start(tempfile::tempdir().unwrap())
     }
 
     fn drafts(&self) -> PathBuf {
@@ -165,7 +159,7 @@ fn a_state_file_without_drafts_or_tabs_reads_them_as_empty() {
         .to_string(),
     )
     .unwrap();
-    let mut h = Harness::start(dir, ClientKind::Desktop);
+    let mut h = Harness::start(dir);
     let state = h.state();
     assert_eq!(state["theme"], "dark");
     assert_eq!(state["runDrafts"], json!([]));
@@ -174,7 +168,7 @@ fn a_state_file_without_drafts_or_tabs_reads_them_as_empty() {
 
 #[test]
 fn saving_a_draft_upserts_by_id_and_deleting_it_is_idempotent() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     h.ok(
         "saveRunDraft",
         json!({ "draft": draft("a", "one", json!([])) }),
@@ -209,7 +203,7 @@ fn saving_a_draft_upserts_by_id_and_deleting_it_is_idempotent() {
 
 #[test]
 fn tabs_round_trip_and_survive_a_restart() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     let tabs = json!({
         "tabs": [
             { "kind": "run", "workdir": "/w", "identityKey": "k", "runId": "r1", "preview": true },
@@ -224,14 +218,14 @@ fn tabs_round_trip_and_survive_a_restart() {
     );
     assert_eq!(h.state()["runTabs"], tabs);
     let dir = h.shutdown();
-    let mut again = Harness::start(dir, ClientKind::Desktop);
+    let mut again = Harness::start(dir);
     assert_eq!(again.state()["runTabs"], tabs);
     assert_eq!(again.state()["runDrafts"][0]["id"], "d1");
 }
 
 #[test]
 fn tui_preferences_are_absent_until_set_then_survive_a_restart() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     assert!(h.state().get("tui").is_none());
     h.ok("setUiState", json!({ "theme": "dark" }));
     assert!(h.state().get("tui").is_none());
@@ -239,7 +233,7 @@ fn tui_preferences_are_absent_until_set_then_survive_a_restart() {
     h.ok("setUiState", json!({ "tui": tui }));
     assert!(h.call("setUiState", json!({ "tui": { "detachKey": "ctrl-x" } }))["error"].is_object());
     let dir = h.shutdown();
-    let mut again = Harness::start(dir, ClientKind::Desktop);
+    let mut again = Harness::start(dir);
     let state = again.state();
     assert_eq!(state["tui"], tui);
     assert_eq!(state["theme"], "dark");
@@ -257,20 +251,20 @@ fn sidebar_collapsed_defaults_to_false_persists_and_survives_unrelated_updates()
         .to_string(),
     )
     .unwrap();
-    let mut h = Harness::start(dir, ClientKind::Desktop);
+    let mut h = Harness::start(dir);
     assert_eq!(h.state()["sidebarCollapsed"], false);
     h.ok("setUiState", json!({ "sidebarCollapsed": true }));
     assert_eq!(h.state()["sidebarCollapsed"], true);
     h.ok("setUiState", json!({ "theme": "light" }));
     assert_eq!(h.state()["sidebarCollapsed"], true);
     let dir = h.shutdown();
-    let mut again = Harness::start(dir, ClientKind::Desktop);
+    let mut again = Harness::start(dir);
     assert_eq!(again.state()["sidebarCollapsed"], true);
 }
 
 #[test]
 fn a_draft_keeps_continue_in_across_a_reload_and_omits_it_otherwise() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     let mut with = draft("a", "one", json!([]));
     with["continueIn"] = json!("20260101-000000-abcd");
     h.ok("saveRunDraft", json!({ "draft": with }));
@@ -279,7 +273,7 @@ fn a_draft_keeps_continue_in_across_a_reload_and_omits_it_otherwise() {
         json!({ "draft": draft("b", "two", json!([])) }),
     );
     let dir = h.shutdown();
-    let mut again = Harness::start(dir, ClientKind::Desktop);
+    let mut again = Harness::start(dir);
     let drafts = again.state()["runDrafts"].clone();
     assert_eq!(drafts[0]["continueIn"], "20260101-000000-abcd");
     assert!(drafts[1].get("continueIn").is_none());
@@ -287,7 +281,7 @@ fn a_draft_keeps_continue_in_across_a_reload_and_omits_it_otherwise() {
 
 #[test]
 fn every_mutation_broadcasts_app_state_changed() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     h.ok(
         "saveRunDraft",
         json!({ "draft": draft("a", "n", json!([])) }),
@@ -304,7 +298,7 @@ fn every_mutation_broadcasts_app_state_changed() {
 
 #[test]
 fn a_stash_is_written_numbered_on_collision_and_removed_with_its_draft() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     let put = |h: &mut Harness, bytes: &[u8]| {
         let r = h.ok(
             "stashDraftAttachment",
@@ -330,7 +324,7 @@ fn a_stash_is_written_numbered_on_collision_and_removed_with_its_draft() {
 
 #[test]
 fn a_draft_id_or_name_that_could_leave_the_stash_is_rejected() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     for (draft_id, name) in [
         ("../x", "a.png"),
         ("a/b", "a.png"),
@@ -353,7 +347,7 @@ fn a_draft_id_or_name_that_could_leave_the_stash_is_rejected() {
 #[test]
 fn stashes_without_a_saved_draft_are_removed_on_start() {
     let dir = tempfile::tempdir().unwrap();
-    let mut h = Harness::start(dir, ClientKind::Desktop);
+    let mut h = Harness::start(dir);
     for id in ["kept", "orphan"] {
         h.ok(
             "stashDraftAttachment",
@@ -365,7 +359,7 @@ fn stashes_without_a_saved_draft_are_removed_on_start() {
         json!({ "draft": draft("kept", "n", json!([])) }),
     );
     let dir = h.shutdown();
-    let mut h = Harness::start(dir, ClientKind::Desktop);
+    let mut h = Harness::start(dir);
     h.state();
     assert!(h.drafts().join("kept").join("a.png").exists());
     assert!(!h.drafts().join("orphan").exists());
@@ -378,49 +372,14 @@ fn an_invalid_state_file_costs_no_stashes() {
     let stash = dir.path().join("drafts").join("d1");
     std::fs::create_dir_all(&stash).unwrap();
     std::fs::write(stash.join("a.png"), "x").unwrap();
-    let mut h = Harness::start(dir, ClientKind::Desktop);
+    let mut h = Harness::start(dir);
     h.state();
     assert!(stash.join("a.png").exists());
 }
 
-fn inside(base: &Path, id: &str) -> Value {
-    json!([{ "path": base.join("drafts").join(id).join("a.png").to_string_lossy() }])
-}
-
-#[test]
-fn a_remote_save_may_only_name_files_in_its_own_stash() {
-    let mut remote = Harness::new(ClientKind::Remote);
-    let base = remote.dir.path().to_path_buf();
-    let outside = std::env::temp_dir().join("passwd-like");
-    let sneaky = base
-        .join("drafts")
-        .join("d1")
-        .join("..")
-        .join("..")
-        .join("x");
-    for attachments in [
-        json!([{ "path": outside.to_string_lossy() }]),
-        inside(&base, "someone-else"),
-        json!([{ "path": sneaky.to_string_lossy() }]),
-        json!([{ "path": base.join("drafts").join("d1").to_string_lossy() }]),
-    ] {
-        let m = remote.call(
-            "saveRunDraft",
-            json!({ "draft": draft("d1", "n", attachments) }),
-        );
-        assert!(m["error"].is_object(), "{m}");
-    }
-    assert_eq!(remote.state()["runDrafts"], json!([]));
-    remote.ok(
-        "saveRunDraft",
-        json!({ "draft": draft("d1", "n", inside(&base, "d1")) }),
-    );
-    assert_eq!(remote.state()["runDrafts"][0]["id"], "d1");
-}
-
 #[test]
 fn a_local_save_accepts_any_attachment_path() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     let elsewhere = std::env::temp_dir().join("anywhere.png");
     h.ok(
         "saveRunDraft",
@@ -524,7 +483,7 @@ fn start_and_delete(h: &mut Harness, ws: &Path, draft_id: &str, bytes: &[u8]) ->
 
 #[test]
 fn a_stash_outlives_its_deleted_draft_until_the_run_that_reads_it_succeeds() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     let base = h.dir.path().to_path_buf();
     let gate = base.join("gate");
     let ws = gated_workspace(&base, &gate);
@@ -558,7 +517,7 @@ fn a_stash_outlives_its_deleted_draft_until_the_run_that_reads_it_succeeds() {
 
 #[test]
 fn a_stash_kept_for_a_run_is_removed_when_the_run_fails() {
-    let mut h = Harness::new(ClientKind::Desktop);
+    let mut h = Harness::new();
     let base = h.dir.path().to_path_buf();
     let gate = base.join("gate");
     let ws = gated_workspace(&base, &gate);

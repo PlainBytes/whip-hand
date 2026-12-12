@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use whiphand_agent::frontend::SessionTimings;
-use whiphand_agent::{Client, ClientKind, Host, HostConfig};
+use whiphand_agent::{Client, Host, HostConfig};
 
 fn git(dir: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -52,19 +52,13 @@ impl Harness {
     fn start(dir: tempfile::TempDir) -> Harness {
         let host = Host::start(HostConfig {
             app_state_path: dir.path().join("app-state.json"),
-            remote_config_path: dir.path().join("remote-access.json"),
-            web_root: None,
             timings: SessionTimings::default(),
-            remote: true,
         })
         .unwrap();
         let (tx, lines) = mpsc::channel();
-        let desktop = host.connect(
-            ClientKind::Desktop,
-            Box::new(move |l| {
-                let _ = tx.send(serde_json::from_str(&l).unwrap());
-            }),
-        );
+        let desktop = host.connect(Box::new(move |l| {
+            let _ = tx.send(serde_json::from_str(&l).unwrap());
+        }));
         Harness {
             _dir: dir,
             host: Some(host),

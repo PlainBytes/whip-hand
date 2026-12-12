@@ -4,7 +4,7 @@ import { PanelLeftContractRegular, PanelLeftExpandRegular } from '@fluentui/reac
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx';
 import { OngoingRuns, sameOngoingRows } from './OngoingRuns.tsx';
 import {
-  RowGlyph, SIDEBAR_GROUP_GAP, SIDEBAR_RAIL_ROW_STYLE, SIDEBAR_ROW_GAP, SIDEBAR_ROW_STYLE,
+  SIDEBAR_GROUP_GAP, SIDEBAR_RAIL_ROW_STYLE, SIDEBAR_ROW_GAP, SIDEBAR_ROW_STYLE,
   SIDEBAR_WIDTH_COLLAPSED, SIDEBAR_WIDTH_EXPANDED,
 } from './sidebar-row.tsx';
 import { NavCount } from './NavCount.tsx';
@@ -20,45 +20,6 @@ import { IS_MAC } from '../lib/tab-shortcuts.ts';
  * workspace-scoped and app-scoped blocks. A plain <nav> of buttons with
  * aria-current says what this actually is.
  */
-/**
- * Present only while the remote channel is actually listening. Remote access
- * survives a restart once enabled, so without a persistent marker the machine
- * could be reachable from the network with nothing on screen saying so.
- */
-function RemoteAccessIndicator({ collapsed }: { collapsed: boolean }) {
-  const remote = useAppStore(state => state.remoteAccess);
-  if (!remote?.listening) return null;
-  const devices = remote.clientCount === 1 ? '1 device connected' : `${remote.clientCount} devices connected`;
-  return (
-    <Tooltip
-      content={`Reachable at port ${remote.port} on this network — ${devices}`}
-      relationship="description"
-    >
-      <div
-        role={collapsed ? 'img' : undefined}
-        aria-label={collapsed ? 'Remote access on' : undefined}
-        style={{
-          ...SIDEBAR_ROW_STYLE,
-          ...(collapsed ? SIDEBAR_RAIL_ROW_STYLE : null),
-          display: 'flex', alignItems: 'center',
-          fontSize: 14, color: 'var(--colorNeutralForeground3)',
-        }}
-      >
-        <RowGlyph>
-          <span
-            aria-hidden
-            style={{
-              width: 8, height: 8, borderRadius: 'var(--radius-xs)',
-              background: 'var(--colorPaletteGreenForeground1)', flexShrink: 0,
-            }}
-          />
-        </RowGlyph>
-        {!collapsed && 'Remote access on'}
-      </div>
-    </Tooltip>
-  );
-}
-
 export { SIDEBAR_WIDTH_COLLAPSED, SIDEBAR_WIDTH_EXPANDED };
 
 export interface SidebarProps {
@@ -179,7 +140,6 @@ export function Sidebar({ page, onSelectPage, onOpenRun, collapsed = false, onTo
   const running = useAppStore(state => Object.values(state.jobs).filter(j => !j.finished).length);
   const urgent = useAppStore(state => waitingJobs(state.jobs).length > 0);
   const ongoing = useAppStoreStable(state => ongoingJobs(state.jobs), sameOngoingRows);
-  const remoteListening = useAppStore(state => state.remoteAccess?.listening ?? false);
   // The rail has no room for the list; the Activity badge covers live runs.
   const hasOngoingRuns = !collapsed && showOngoingRuns && ongoing.length > 0;
 
@@ -263,12 +223,6 @@ export function Sidebar({ page, onSelectPage, onOpenRun, collapsed = false, onTo
               onOpenRun={job => after(() => onOpenRun(job))}
               onShowMore={() => after(() => onSelectPage('activity'))}
             />
-            <div style={{ height: SIDEBAR_GROUP_GAP }} />
-          </>
-        )}
-        {remoteListening && (
-          <>
-            <RemoteAccessIndicator collapsed={collapsed} />
             <div style={{ height: SIDEBAR_GROUP_GAP }} />
           </>
         )}

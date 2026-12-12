@@ -58,7 +58,7 @@ export function createHighRateQueue(apply: (items: HighRateNotification[]) => vo
  * Wires one AgentClient instance into the tree: syncs its connection status
  * into the zustand store, subscribes once to every store-relevant
  * notification (whiphandEvent, runStateChanged, stepLog, ptyStarted, ptyResized,
- * ptyExit, remoteAccessChanged) so pages never each set up their own listener, and kicks off connect() once
+ * ptyExit) so pages never each set up their own listener, and kicks off connect() once
  * on mount. This is the testability seam pages rely on — production
  * (main.tsx) provides a client built on InProcessTransport, tests provide one
  * built on MockTransport, and page components never construct a client
@@ -76,7 +76,6 @@ export function AgentClientProvider({ client, children }: { client: AgentClient;
   const applyPtyAwait = useAppStore(state => state.applyPtyAwait);
   const applyManualRequest = useAppStore(state => state.applyManualRequest);
   const applyManualResolved = useAppStore(state => state.applyManualResolved);
-  const applyRemoteAccessChanged = useAppStore(state => state.applyRemoteAccessChanged);
   const setAppState = useAppStore(state => state.setAppState);
 
   useEffect(() => {
@@ -104,10 +103,9 @@ export function AgentClientProvider({ client, children }: { client: AgentClient;
       client.onNotification('ptyAwait', ordered(applyPtyAwait)),
       client.onNotification('manualRequest', ordered(applyManualRequest)),
       client.onNotification('manualResolved', ordered(applyManualResolved)),
-      client.onNotification('remoteAccessChanged', ordered(applyRemoteAccessChanged)),
-      // Emitted on every app-state write, whoever made it, so a desktop and a
-      // browser converge instead of drifting until one restarts. Re-applying
-      // one's own change is a no-op.
+      // Emitted on every app-state write, whoever made it, so this window
+      // follows the agent's state instead of drifting until a restart.
+      // Re-applying one's own change is a no-op.
       client.onNotification('appStateChanged', params => {
         setAppState(params);
         applyRemoteDrafts(params);

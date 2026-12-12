@@ -132,8 +132,6 @@ lives in the shared crates instead. Feature parity between the two UIs is not
 a goal. Desktop-only by design, so not a TUI bug:
 
 - the file explorer and its pdf, mermaid and image viewers;
-- remote access (the TUI's agent runs without it, so it never binds the
-  desktop's port);
 - the embedded terminal pane (the TUI attaches to a session full screen
   instead).
 
@@ -809,14 +807,6 @@ steps:
   checks, for a worktree). So `deleteRunDraft` drops the draft from the app state at once and
   removes the stash once every job started from it has ended, successfully or not; a stash no
   running job reads goes at once. A crash in between leaves the directory to the startup sweep.
-- **The remote channel takes bytes only.** Over the LAN WebSocket, `startRun` accepts
-  base64 attachments and refuses `path` ones, so "copy any file the agent can read into a
-  run, then `readArtifact` it" is not a one-call read of the host's disk. There is no
-  remote upload UI yet, and the whole `startRun` request must fit the WebSocket's 1 MB
-  frame cap (`MAX_FRAME_BYTES`), so a remote run can carry only about 750 KB of files in
-  total. A bigger frame closes the connection (code 1009) rather than returning an RPC
-  error. Raising the cap would not fix it, because there is no per-run total, so a real
-  remote upload needs the staged-upload follow-up.
 
 Attached images render in the desktop's Artifacts tab (and the review screen) because
 `readArtifact` takes `encoding: 'base64'` — capped at the larger of 2 MB and
@@ -1294,13 +1284,13 @@ again. Whiphand expands rather than leaving it to the runners because Claude pas
 then works the same on every runner. Definitions copied from a runner's own config aren't expanded.
 
 **The workspace secret store.** `secret_store.rs` keeps values in `secrets.yaml` under the per-user
-workspace folder for both storage modes, since a local workspace's data dir is inside its repository.
-Only the marker decides storage, so the file doesn't change a workspace's mode. It records its
-workspace because two can share a `<basename>-<hash6>` key, and one must never read or overwrite the
-other's values. The store's errors don't repeat the YAML parser's message, which can quote a line of
-the file. The RPCs answer with names only and are left out of `REMOTE_METHODS`. A private file was
-chosen over an OS keychain so desktop, CLI, TUI and headless Linux behave the same; it isn't
-encrypted, and agents run as the same user.
+workspace folder for both storage modes, since a local workspace's data dir is inside its
+repository. Only the marker decides storage, so the file doesn't change a workspace's mode. It
+records its workspace because two can share a `<basename>-<hash6>` key, and one must never read or
+overwrite the other's values. The store's errors don't repeat the YAML parser's message, which can
+quote a line of the file. The RPCs answer with names only. A private file was chosen over an OS
+keychain so desktop, CLI, TUI and headless Linux behave the same; it isn't encrypted, and agents run
+as the same user.
 
 **Server definitions are credentials.** They carry `env` and `headers`, so the per-step config
 files are written owner-only and removed when the step ends, and `spec::redact_spawn_event`
@@ -2351,7 +2341,6 @@ tab opens or is activated, and a run in another workspace switches workspace fir
 - On GNOME Wayland, focus-stealing prevention may show a "ready" prompt instead of raising
   the window, because no xdg-activation token is passed (tracked in `docs/review-backlog.md`).
 - On Windows a click only navigates while the app is running.
-- The web build's browser notifications do not navigate on click.
 
 **The run's step strip.** The strip above the tabs on the run screen follows five rules, so
 that a run with many stages fits on screen and looks the same at any window size:
@@ -2398,7 +2387,7 @@ other broken reference.
 
 ### Visual style
 
-The desktop and web app follow the PlainBytes design system, published as
+The desktop app follows the PlainBytes design system, published as
 [`@plainbytes/ui`](https://plainbytes.github.io/PlainBytes.Ui/). Its `rules/apps.md` is the
 source of truth for how the app looks; this section records only how Whiphand wires it in.
 

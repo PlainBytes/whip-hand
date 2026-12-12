@@ -17,8 +17,7 @@ export default defineConfig({
      * everything of ours stays well under it (pages are lazy-loaded in
      * components/PageContent.tsx to keep the entry chunk small). The build must
      * stay warning-free, and CI enforces that, so a chunk crossing this line is
-     * a failure to fix by splitting, not by raising the number. The same budget
-     * is set in vite.web.config.ts.
+     * a failure to fix by splitting, not by raising the number.
      *
      * The pdf.js worker is emitted as a separate .mjs asset, which this check
      * does not measure at all.
@@ -29,8 +28,7 @@ export default defineConfig({
        * The `await import()` calls in src/lib/updater.ts are an isolation
        * device, not a code-splitting one: createTauriUpdater() returns
        * noopUpdater when `__TAURI_INTERNALS__` is absent, so vitest/jsdom never
-       * loads `@tauri-apps/*` at all, and vite.web.config.ts's forbidTauri
-       * rewrites the same specifiers to a throwing stub for the browser bundle.
+       * loads `@tauri-apps/*` at all.
        *
        * Rolldown is right that it cannot move those modules into their own
        * chunk — the desktop shell also imports them statically (api/core from

@@ -1,15 +1,15 @@
 /**
  * Copy text to the clipboard, also outside a secure context.
  *
- * Over remote access the app is served on plain HTTP, where
- * `navigator.clipboard` is undefined. There, and when the async API refuses,
- * fall back to the legacy route: select a hidden textarea and run
- * `document.execCommand('copy')`. Rejects when neither path copied, so a
- * caller can say "Copy failed" rather than claim success.
+ * Outside a secure context `navigator.clipboard` is undefined. There, and
+ * when the async API refuses (as a webview can), fall back to the legacy
+ * route: select a hidden textarea and run `document.execCommand('copy')`.
+ * Rejects when neither path copied, so a caller can say "Copy failed" rather
+ * than claim success.
  */
 export async function copyText(text: string): Promise<void> {
   // Optional chaining on the receiver too: `navigator.clipboard` is undefined
-  // over plain HTTP, and reading `.writeText` off it would throw.
+  // outside a secure context, and reading `.writeText` off it would throw.
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);

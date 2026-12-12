@@ -24,10 +24,10 @@ const ZOOM_STEPS: readonly number[] = [
 const STEP_EPSILON = 1e-3;
 
 /**
- * The most pixels one page's canvas may hold: 4096². iOS Safari — the remote
- * web UI on a phone — silently draws nothing on a canvas past 16.7M pixels,
- * and a letter page at 400% on a 3x screen is several times that. It is also
- * a sane memory ceiling on the desktop, where every near page holds one.
+ * The most pixels one page's canvas may hold: 4096². WebKit on iOS silently
+ * draws nothing on a canvas past 16.7M pixels, and a letter page at 400% on a
+ * 3x screen is several times that. It is also a sane memory ceiling on the
+ * desktop, where every near page holds one.
  */
 export const MAX_CANVAS_PIXELS = 4096 * 4096;
 

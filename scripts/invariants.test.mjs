@@ -21,6 +21,9 @@
  *   5. No rename-with-retry in JS: durable writes are the agent's
  *      (crates/whiphand-core/src/durable_fs.rs).
  *   6. No `continue-on-error` in the CI workflow: a red leg must be red.
+ *   7. Nothing listens on the network: no socket listener and no HTTP server
+ *      crate in the agent, the app or the Tauri shell. SSH plus the TUI is the
+ *      remote path.
  *
  * There is no check for raw `===` path comparison: it cannot be done reliably,
  * and pretending otherwise would weaken the checks above. The path brands cover
@@ -36,7 +39,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gatesFile = path.join(root, 'scripts/platform-gates.json');
 
 const IGNORED_DIRS = new Set([
-  'node_modules', 'dist', 'dist-web', 'target', '.git', '.whiphand', '.worktrees', 'gen', 'binaries', 'resources',
+  'node_modules', 'dist', 'target', '.git', '.whiphand', '.worktrees', 'gen', 'binaries', 'resources',
 ]);
 const CODE = /\.(?:ts|tsx|mjs|js|cjs)$/;
 const TEST_FILE = /\.test\.(?:ts|tsx|mjs)$/;
@@ -202,6 +205,39 @@ test('the CI workflow has no `continue-on-error`', () => {
     });
   }
   assert.deepEqual(offenders, [], 'a test job that can fail without failing the build is a scoreboard that lies');
+});
+
+// ---------------------------------------------------------------------------
+// 7. Nothing listens on the network
+// ---------------------------------------------------------------------------
+
+/** Every `.rs` file under `dir`, relative to the root. */
+function rustFiles(dir, out = []) {
+  for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    const child = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) rustFiles(child, out);
+    else if (entry.name.endsWith('.rs')) out.push(child);
+  }
+  return out;
+}
+
+test('nothing in the Rust crates or the Tauri shell listens on a port', () => {
+  const crates = fs.readdirSync(path.join(root, 'crates'), { withFileTypes: true })
+    .filter(e => e.isDirectory()).map(e => `crates/${e.name}`);
+  const sources = [...crates, 'apps/desktop/src-tauri']
+    .flatMap(dir => [
+      ...(fs.existsSync(path.join(root, dir, 'src')) ? rustFiles(`${dir}/src`) : []),
+      ...(fs.existsSync(path.join(root, dir, 'Cargo.toml')) ? [`${dir}/Cargo.toml`] : []),
+    ]);
+  assert.ok(sources.length > 0);
+  const offenders = [];
+  for (const file of sources) {
+    read(file).split('\n').forEach((line, i) => {
+      if (/^\s*(?:\/\/|#)/.test(line)) return;
+      if (/\b(?:TcpListener|UdpSocket|axum|hyper|if-addrs|if_addrs)\b/.test(line)) offenders.push(`${file}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(offenders, [], 'remote access is gone: reach a machine over SSH and run the TUI there');
 });
 
 // ---------------------------------------------------------------------------

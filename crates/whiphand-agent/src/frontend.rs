@@ -560,33 +560,23 @@ mod tests {
     use whiphand_core::jsval::{JsValue, from_json};
 
     use super::*;
-    use crate::host::{ClientKind, HostConfig};
+    use crate::host::HostConfig;
 
     type Lines = Arc<Mutex<Vec<Value>>>;
 
     fn setup(dir: &std::path::Path) -> (Rc<Agent>, Rc<Job>, Lines) {
-        // Nothing reads the inbox here; the remote server's sends just fail.
-        let (inbox, _) = tokio::sync::mpsc::unbounded_channel();
-        let agent = Agent::new(
-            HostConfig {
-                app_state_path: dir.join("app-state.json"),
-                remote_config_path: dir.join("remote-access.json"),
-                web_root: None,
-                timings: SessionTimings {
-                    poll: Duration::from_millis(20),
-                    quit_grace: Duration::from_millis(200),
-                    term_grace: Duration::from_millis(200),
-                },
-                remote: true,
+        let agent = Agent::new(HostConfig {
+            app_state_path: dir.join("app-state.json"),
+            timings: SessionTimings {
+                poll: Duration::from_millis(20),
+                quit_grace: Duration::from_millis(200),
+                term_grace: Duration::from_millis(200),
             },
-            inbox,
-            Default::default(),
-        );
+        });
         let lines: Lines = Arc::default();
         let sink = lines.clone();
         agent.add_client(
             1,
-            ClientKind::Desktop,
             Box::new(move |l| sink.lock().unwrap().push(serde_json::from_str(&l).unwrap())),
         );
         let job = agent.jobs.create(dir.to_string_lossy().into_owned(), None);
@@ -781,10 +771,7 @@ mod tests {
     }
 
     async fn resize(agent: &Rc<Agent>, job_id: &str, client: u64, cols: u32, rows: u32) -> Value {
-        let ctx = crate::host::RequestCtx {
-            client_id: client,
-            kind: ClientKind::Desktop,
-        };
+        let ctx = crate::host::RequestCtx { client_id: client };
         let p = json!({ "jobId": job_id, "cols": cols, "rows": rows });
         crate::job_handlers::call(agent, ctx, "ptyResize", &p)
             .await

@@ -76,6 +76,22 @@ Quitting always asks first. With runs in progress, it warns that they will be ca
 resume them later. A closed terminal or a `kill` stops them the same way, after the terminal is
 put back.
 
+## Over SSH
+
+To work on another machine, SSH in and run `whiphand` there. Inside tmux, the session survives a
+dropped connection:
+
+```sh
+ssh host
+tmux new -A -s whiphand whiphand
+```
+
+To open a workspace other than the current folder, run `whiphand tui -C <dir>` instead:
+`tmux new -A -s whiphand whiphand tui -C <dir>`.
+
+`tmux new -A` attaches to the `whiphand` session if it exists and creates it if not. Runs go on
+while you are away, and the same command brings you back to them.
+
 ## Notifications and colour
 
 - The terminal rings and sets its title when a run needs you or ends, through tmux too.
@@ -85,7 +101,7 @@ put back.
 - While the terminal UI owns the screen, diagnostics go to `tui.log` beside the app state; Settings
   shows the path.
 
-The file browser, remote access and an embedded terminal pane are only in the
+The file browser and an embedded terminal pane are only in the
 [desktop app](desktop-app.md).
 
 ## Next

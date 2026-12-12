@@ -79,11 +79,7 @@ pub fn run(opts: TuiOptions) -> i32 {
     );
     model.cwd = Some(cwd.to_string_lossy().into_owned());
     model.home = std::env::home_dir().map(|h| h.to_string_lossy().into_owned());
-    // Remote access off: the desktop may be running, with its port.
-    let host = match Host::start(HostConfig {
-        remote: false,
-        ..HostConfig::from_env()
-    }) {
+    let host = match Host::start(HostConfig::from_env()) {
         Ok(h) => h,
         Err(e) => {
             eprintln!("whiphand tui: could not start the agent: {e}");

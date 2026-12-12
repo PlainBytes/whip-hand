@@ -30,8 +30,6 @@ export const DEGRADATION_IDS = [
   'git-wrapper',
   /** doctor: git refuses the workspace repository (dubious ownership). */
   'git-ownership',
-  /** doctor: the remote token file's mode cannot be enforced on this OS. */
-  'token-file-mode',
   /** doctor: the workspace path leaves too little headroom under the 260-character limit. */
   'long-path',
   /** run: the worktree could not start from the base's synced upstream. */
@@ -66,7 +64,6 @@ export const DEGRADATION_LABELS: Record<DegradationId, string> = {
   'posix-shell': 'No POSIX shell found',
   'git-wrapper': 'git is a .cmd wrapper',
   'git-ownership': 'git refuses this repository (dubious ownership)',
-  'token-file-mode': 'Remote token file mode is not enforceable',
   'long-path': 'Workspace path leaves little headroom under 260 characters',
   'worktree-sync': 'Worktree started from the local base, not its upstream',
   'agent-restrictions': 'Agent restriction not enforceable for this runner',

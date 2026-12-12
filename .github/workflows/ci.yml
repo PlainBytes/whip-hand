@@ -194,7 +194,6 @@ jobs:
       - run: npm ci
       - run: npm run test -w desktop
       - run: npm run build -w desktop
-      - run: npm run build:web -w desktop
 
   tauri:
     needs: changes
@@ -221,15 +220,15 @@ jobs:
           workspaces: apps/desktop/src-tauri
       # tauri_build::build() copies bundle.resources and bundle.externalBin
       # on every cargo invocation, `cargo check` and `cargo clippy` included —
-      # and the web resource and the CLI sidecar are gitignored build outputs
-      # that only `npm run package` produces. This job asks whether the Rust
-      # crate compiles without warnings; whether a bundle can be assembled is
-      # the `package` job below. So drop the bundle inputs rather than
-      # fabricate empty ones.
+      # and the CLI sidecar is a gitignored build output that only
+      # `npm run package` produces. This job asks whether the Rust crate
+      # compiles without warnings; whether a bundle can be assembled is the
+      # `package` job below. So drop the sidecar input rather than fabricate
+      # an empty one.
       # TAURI_CONFIG is an RFC 7386 merge patch, so null removes the key.
       - name: The Rust crate compiles without warnings
         env:
-          TAURI_CONFIG: '{"bundle":{"resources":null,"externalBin":null}}'
+          TAURI_CONFIG: '{"bundle":{"externalBin":null}}'
         run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
 
   # The root Cargo workspace (crates/*): core, protocol, agent, CLI and the
@@ -252,9 +251,6 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      # The TUI links the agent without remote access; keep that build honest.
-      - run: cargo clippy -p whiphand-agent --no-default-features --all-targets -- -D warnings
-      - run: cargo test -p whiphand-agent --no-default-features
 
   # Every CLI release target (scripts/package/targets.mjs), each built and
   # smoke-tested on its own OS and arch: the static musl builds for both

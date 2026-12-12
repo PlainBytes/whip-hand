@@ -69,11 +69,6 @@ function baseEnv(ctx: Ctx): Record<string, string> {
   }
   const home = path.join(ctx.root, 'user-home');
   mkdirSync(home, { recursive: true });
-  // A web root of its own: without one the agent falls back to the repo's
-  // apps/desktop/dist-web, which exists only where the UI has been built.
-  const webRoot = path.join(ctx.root, 'web');
-  mkdirSync(webRoot, { recursive: true });
-  writeFileSync(path.join(webRoot, 'index.html'), '<!doctype html>\n');
   // The node running this suite first on PATH, for command steps that run
   // `node` (agent-corpus.ts). Windows spells the key `Path`; reuse whichever.
   const pathKey = Object.keys(env).find(k => k.toUpperCase() === 'PATH') ?? 'PATH';
@@ -90,8 +85,6 @@ function baseEnv(ctx: Ctx): Record<string, string> {
     OPENCODE_CONFIG: '',
     WHIPHAND_CONFIG_HOME: path.join(ctx.root, 'home'),
     WHIPHAND_APP_STATE_FILE: path.join(ctx.root, 'app-state.json'),
-    WHIPHAND_REMOTE_CONFIG_FILE: path.join(ctx.root, 'remote-access.json'),
-    WHIPHAND_WEB_ROOT: webRoot,
     // Pinned so every step's env carries it whether or not a CLI happens to
     // sit beside the agent binary (it does in target/release, at a path of
     // the machine's). No scenario runs it; the transcript shows the key only.
@@ -228,7 +221,6 @@ function runEnvApart(t: Transcript): Transcript {
 }
 
 const RUN_ID = /\b\d{8}-\d{6}-[0-9a-f]{4}\b/g;
-const TOKEN = /"token":"[A-Za-z0-9_-]{43}"/g;
 const BASE64_TOKEN_PROTOCOL = /whiphand\.token\.[A-Za-z0-9_-]+/g;
 /** The JSON parser's own wording, like a YAML syntax error's (docs/migration.md, Phase 3). */
 const PARSE_ERROR = /"parse error: [^"]*"/g;
@@ -248,11 +240,10 @@ function replaceAll(text: string, value: string, placeholder: string): string {
 
 /**
  * What legitimately differs between two runs: the root path, the node that
- * command steps run, timestamps, ids, pids, tokens, mtimes, the LAN
- * addresses, the remote port, and the release and platform.
+ * command steps run, timestamps, ids, pids, tokens, mtimes, and the release
+ * and platform.
  */
 function normalize(t: Transcript, root: string): Transcript {
-  const port = process.env.PARITY_REMOTE_PORT;
   const replacer = function (this: Record<string, unknown>, key: string, value: unknown): unknown {
     if (key === 'mtimeMs' || key === 'expectedMtimeMs' || key === 'heartbeatAt') return '<MS>';
     // Time a run spent waiting: real clock, and the recordings predate the fields.
@@ -260,7 +251,6 @@ function normalize(t: Transcript, root: string): Transcript {
     // An event's journal ordinal: see runEnvApart.
     if (key === 'seq' && 'event' in this) return undefined;
     if (key === 'startByte') return '<BYTE>';
-    if (key === 'addresses' && Array.isArray(value)) return value.length === 0 ? [] : ['<ADDR>'];
     if (key === 'pid' && typeof value === 'number') return '<PID>';
     // The host and pid namespace a run's lock belongs to.
     if (key === 'pidScope' && typeof value === 'string') return '<SCOPE>';
@@ -283,14 +273,12 @@ function normalize(t: Transcript, root: string): Transcript {
   }
   text = normalizeText(text, root)
     .replace(RUN_ID, '<RUN>')
-    .replace(TOKEN, '"token":"<TOKEN>"')
     .replace(BASE64_TOKEN_PROTOCOL, 'whiphand.token.<TOKEN>')
     .replace(PARSE_ERROR, '"parse error: <detail>"')
     .replace(NODE_VERSION, '"nodeVersion":"<NODE>"')
     .replace(NODE_IN_LOG, ', node <NODE>, ')
     .replace(PLATFORM, '"platform":"<PLATFORM>"')
     .replace(WORKSPACE_KEY, 'ws-<KEY>');
-  if (port) text = text.split(`"port":${port}`).join('"port":"<PORT>"').split(`:${port}`).join(':<PORT>');
   const parsed = runEnvApart(JSON.parse(text) as Transcript);
   return parsed;
 }

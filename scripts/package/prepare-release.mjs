@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The release build's half of desktop.mjs: builds the web resource, then
+ * The release build's half of desktop.mjs: builds the CLI sidecar, then
  * stops — release.yml hands the actual `tauri build` to tauri-action, which
  * also signs (TAURI_SIGNING_PRIVATE_KEY) and uploads to the GitHub Release,
  * so it has to invoke `tauri build` itself rather than going through

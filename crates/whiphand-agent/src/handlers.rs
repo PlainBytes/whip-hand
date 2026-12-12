@@ -42,7 +42,7 @@ use whiphand_core::workspace::{list_workflows, resolve_workflow_path};
 use whiphand_core::yaml_emit::stringify_yaml;
 use whiphand_protocol::{HelloResult, WindowsPty, WindowsPtyBackend};
 
-use crate::host::{Agent, ClientKind, RequestCtx};
+use crate::host::{Agent, RequestCtx};
 
 type R = Result<Value, String>;
 
@@ -103,9 +103,6 @@ const METHODS: &[&str] = &[
     "ptyResize",
     "listJobs",
     "getJobScrollback",
-    "remoteAccessGet",
-    "remoteAccessSet",
-    "remoteAccessRotateToken",
 ];
 
 /// Whether this agent implements `method`.
@@ -402,7 +399,7 @@ pub async fn call(agent: &Rc<Agent>, ctx: RequestCtx, method: &str, p: Value) ->
             })?;
             Ok(json!({ "ok": true }))
         }
-        "saveRunDraft" => save_run_draft(agent, ctx, &p),
+        "saveRunDraft" => save_run_draft(agent, &p),
         "deleteRunDraft" => delete_run_draft(agent, &p),
         "setRunTabs" => {
             agent
@@ -999,27 +996,14 @@ fn secrets_of(store: &whiphand_core::secret_store::SecretStore) -> R {
     }))
 }
 
-/// A decoded paste above this is refused: a stash is a convenience copy, and
-/// a LAN browser may call it.
+/// A decoded paste above this is refused: a stash is a convenience copy, not
+/// a way to move large files into a run.
 const MAX_STASH_BYTES: usize = 64 * 1024 * 1024;
 
-fn save_run_draft(agent: &Rc<Agent>, ctx: RequestCtx, p: &Value) -> R {
+fn save_run_draft(agent: &Rc<Agent>, p: &Value) -> R {
     let draft = p["draft"].clone();
     let id = draft["id"].as_str().unwrap_or_default();
     crate::app_state::single_segment(id).map_err(|e| format!("draft id: {e}"))?;
-    if ctx.kind == ClientKind::Remote {
-        // A remote caller must not plant a path a local `startRun` would later
-        // copy into a run: only files in this draft's own stash are allowed.
-        let stash = agent.app_state.drafts_dir().join(id);
-        for a in draft["attachments"].as_array().into_iter().flatten() {
-            let path = a["path"].as_str().unwrap_or_default();
-            if !crate::app_state::is_inside(&stash, Path::new(path)) {
-                return Err(format!(
-                    "attachment is not in the draft's stash directory: {path}"
-                ));
-            }
-        }
-    }
     agent
         .app_state
         .mutate(|state| crate::app_state::save_draft(state, draft))?;

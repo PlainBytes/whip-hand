@@ -15,9 +15,9 @@ export function loadPdfjs(): Promise<PdfJs> {
       pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
       return pdfjs;
     });
-    // A chunk that failed to load (the dev server restarting, a dropped
-    // connection on the remote web UI) must not poison every later PDF for
-    // the rest of the session — forget it, so the next open tries again.
+    // A chunk that failed to load (the dev server restarting) must not poison
+    // every later PDF for the rest of the session — forget it, so the next
+    // open tries again.
     attempt.catch(() => {
       if (loading === attempt) loading = null;
     });

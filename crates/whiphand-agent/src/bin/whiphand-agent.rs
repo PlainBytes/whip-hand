@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, Write};
 
-use whiphand_agent::{ClientKind, Host, HostConfig};
+use whiphand_agent::{Host, HostConfig};
 
 fn main() {
     let host = match Host::start(HostConfig::from_env()) {
@@ -14,14 +14,11 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let client = host.connect(
-        ClientKind::Desktop,
-        Box::new(|line| {
-            let mut out = std::io::stdout().lock();
-            let _ = writeln!(out, "{line}");
-            let _ = out.flush();
-        }),
-    );
+    let client = host.connect(Box::new(|line| {
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "{line}");
+        let _ = out.flush();
+    }));
     for line in std::io::stdin().lock().lines() {
         match line {
             Ok(l) => client.send(l),

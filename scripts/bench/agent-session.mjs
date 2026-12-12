@@ -10,9 +10,8 @@ import { spawnRunner } from '../lib/exec.mjs';
 import { streamNdjson, terminate } from '../lib/child.mjs';
 
 /**
- * Env that keeps the agent off the real user's state: app state, config and
- * remote-access config all live in `stateDir`. Without the last one an
- * enabled remote access on this machine would bind its LAN port.
+ * Env that keeps the agent off the real user's state: app state and config
+ * both live in `stateDir`.
  */
 export function isolatedEnv(stateDir, extra = {}) {
   fs.mkdirSync(stateDir, { recursive: true });
@@ -20,7 +19,6 @@ export function isolatedEnv(stateDir, extra = {}) {
     ...process.env,
     WHIPHAND_APP_STATE_FILE: path.join(stateDir, 'app-state.json'),
     WHIPHAND_CONFIG_HOME: path.join(stateDir, 'config'),
-    WHIPHAND_REMOTE_CONFIG_FILE: path.join(stateDir, 'remote-access.json'),
     ...extra,
   };
 }

@@ -166,8 +166,6 @@ fn declarations() -> Vec<String> {
         LogScrollback,
         JobScrollback,
         GetJobScrollbackResult,
-        RemoteAccessState,
-        RemoteAccessSetParams,
         WhiphandEventParams,
         RunStateChangedParams,
         PtyStartedParams,
@@ -178,7 +176,6 @@ fn declarations() -> Vec<String> {
         StepLogParams,
         ManualRequestParams,
         ManualResolvedParams,
-        RemoteAccessChangedParams,
     ]
 }
 
@@ -229,11 +226,6 @@ const ALIASES: &[(&str, &str)] = &[
     ("ListJobsParams", "Empty"),
     ("ListJobsResult", "JobSummary[]"),
     ("GetJobScrollbackParams", "JobParams"),
-    ("RemoteAccessGetParams", "Empty"),
-    ("RemoteAccessGetResult", "RemoteAccessState"),
-    ("RemoteAccessSetResult", "RemoteAccessState"),
-    ("RemoteAccessRotateTokenParams", "Empty"),
-    ("RemoteAccessRotateTokenResult", "RemoteAccessState"),
     ("AppStateChangedParams", "AppState"),
 ];
 

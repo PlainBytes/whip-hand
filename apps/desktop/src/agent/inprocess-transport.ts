@@ -9,8 +9,8 @@
  * - send() batches: while one agent_send is in flight, later lines queue
  *   and go in the next call. Separate invokes can overtake each other, and
  *   keystrokes (ptyInput) must not.
- * - kill() detaches. The agent itself keeps running: remote clients and jobs
- *   do not depend on this window.
+ * - kill() detaches. The agent itself keeps running: its jobs do not depend
+ *   on this window.
  *
  * Kept out of vitest's import graph, like every module that imports
  * `@tauri-apps/*` at module scope.

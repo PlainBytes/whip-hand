@@ -55,7 +55,7 @@ describe('code blocks', () => {
   });
 
   it('copies through the textarea fallback when the clipboard API is missing', async () => {
-    // Remote access over plain HTTP: no secure context, so no navigator.clipboard.
+    // No secure context, so no navigator.clipboard.
     Object.assign(navigator, { clipboard: undefined });
     let copied: string | undefined;
     const execCommand = vi.fn(() => {

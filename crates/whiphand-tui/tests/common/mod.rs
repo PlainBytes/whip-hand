@@ -12,7 +12,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use whiphand_agent::frontend::SessionTimings;
-use whiphand_agent::{Client, ClientKind, Host, HostConfig};
+use whiphand_agent::{Client, Host, HostConfig};
 use whiphand_tui::client::AgentClient;
 use whiphand_tui::client::wire::{self, Inbound};
 use whiphand_tui::cmd::{Cmd, External};
@@ -25,10 +25,7 @@ pub const WAIT: Duration = Duration::from_secs(60);
 pub fn host(app_dir: &Path) -> Host {
     Host::start(HostConfig {
         app_state_path: app_dir.join("app-state.json"),
-        remote_config_path: app_dir.join("remote-access.json"),
-        web_root: None,
         timings: SessionTimings::default(),
-        remote: false,
     })
     .unwrap()
 }
@@ -199,12 +196,9 @@ pub struct Desktop {
 impl Desktop {
     pub fn connect(host: &Host) -> Desktop {
         let (tx, lines) = std_mpsc::channel();
-        let client = host.connect(
-            ClientKind::Desktop,
-            Box::new(move |l| {
-                let _ = tx.send(serde_json::from_str(&l).unwrap());
-            }),
-        );
+        let client = host.connect(Box::new(move |l| {
+            let _ = tx.send(serde_json::from_str(&l).unwrap());
+        }));
         Desktop {
             client,
             lines,

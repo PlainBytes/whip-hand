@@ -91,41 +91,23 @@ window.
 retention and automatic run names) and the workspace's **Secrets**, which only ever shows names
 (see [MCP servers and plugins](mcp-and-plugins.md)). **Preferences** holds the app's own options
 and the global ones, such as the theme, the editor, keyboard shortcuts, the ongoing runs list, how
-many runs to keep, and remote access.
+many runs to keep.
 
-## Remote access from a browser
+## From another computer
 
-The app can serve the same UI to a browser on another computer on your network, so you can watch a
-run, read its logs and diff, answer a gate, or start and cancel work from another room. Turn it on
-under **Remote access** in **Preferences**, then open the URL it shows or scan its QR code.
+The app has no network listener. To work on a machine you are not sitting at, SSH to it and run
+the [terminal UI](terminal-ui.md#over-ssh), `whiphand` or `whiphand tui -C <path>`, inside tmux so
+it survives a dropped connection:
 
-Read this before you turn it on:
+```sh
+ssh host
+tmux new -A -s whiphand whiphand
+```
 
-- **Anyone with the link can run commands on the host machine.** That is what Whiphand does: it
-  starts workflows, types into live sessions and edits workflow YAML, which is the list of
-  commands to run. Treat the link as you would an open terminal on that machine.
-- **The connection is plain HTTP, with no TLS.** The token and everything the run prints cross
-  the network unencrypted. Anyone who can capture your network traffic, such as on shared Wi-Fi
-  without client isolation or from a compromised device on the network, gets the token, and with
-  it the machine.
-
-Use it on a network you control. It is off until you turn it on.
-
-How it is protected: the app listens on a TCP port (61338 by default). Access needs a 256-bit token
-carried in the URL fragment, which is never sent to the server, so it stays out of access logs;
-the browser stores it per site. The app also checks the `Host` and `Origin` headers on every
-request, which stops a DNS-rebinding attack from a page you visit elsewhere. Rotating the token
-disconnects every device using the old link.
-
-The browser UI fits phone screens: navigation moves into a menu, and artifacts and reviews show a
-list first, then the item you tap. A phone viewing an interactive session never resizes the host's
-terminal; it shows the session at the host's size, follows it when the host's window is
-resized, and scrolls sideways. Runs already in progress
-replay in full when a browser connects.
-
-A browser has no Files page, since that reads the host's disk directly, and no folder picker:
-recent workspaces are one click away, and others are opened by typing their path. Run artifacts
-and diffs still work. Secrets can't be reached from a browser.
+An earlier version could serve the app to a browser. A `remote-access.json` left beside the app
+state by that version is ignored and can be deleted. The app state is the `whiphand` folder under
+`$XDG_DATA_HOME` (or `~/.local/share`) on Linux, `%APPDATA%` on Windows and
+`~/Library/Application Support` on macOS.
 
 ## Updates
 

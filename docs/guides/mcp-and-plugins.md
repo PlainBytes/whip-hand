@@ -89,12 +89,11 @@ before it starts, naming the step, server and variable. Add the value and `--res
 file and the run's snapshot keep the reference, and the value goes only into the step's private
 config, which is deleted when the step ends.
 
-**The workspace's secrets** are managed in the desktop app under Settings, Secrets, which only
-ever shows names; a browser using remote access can't reach them. They live in
-`~/.whiphand/<basename>-<hash6>/secrets.yaml`, outside the repository whichever storage the
-workspace uses, and terminal runs read the same file. Without the desktop app, edit that file
-(`path:` names the workspace, and `secrets:` maps names to quoted values) or use environment
-variables.
+**The workspace's secrets** are managed in the desktop app under Settings, Secrets, which only ever
+shows names. They live in `~/.whiphand/<basename>-<hash6>/secrets.yaml`, outside the repository
+whichever storage the workspace uses, and terminal runs read the same file. Without the desktop app,
+edit that file (`path:` names the workspace, and `secrets:` maps names to quoted values) or use
+environment variables.
 
 - The file is not encrypted. It is readable only by your user on POSIX; on Windows it relies on
   your home folder's permissions. It keeps secrets out of repositories and logs, but an agent

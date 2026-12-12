@@ -1,0 +1,12 @@
+2026-12-12T14:21:18.424Z  1  run:start  -  run started: workflow 'corpus', source project
+2026-12-12T14:21:18.431Z  2  step:start  first  step started (command)
+2026-12-12T14:21:18.434Z  3  run:env  -  whiphand 0.1.4, node v26.13.1, linux, runners: none
+2026-12-12T14:21:18.437Z  4  step:spawn  first  spawn /bin/sh (headless), 3 arg(s), prompt 41B [main]
+2026-12-12T14:21:18.441Z  5  step:log:stdout  first  first ran
+2026-12-12T14:21:18.442Z  6  step:done  first  done, exit code 0
+2026-12-12T14:21:18.442Z  7  step:artifact  first  wrote artifact /tmp/whiphand-corpus/ws/.whiphand/runs/20261212-162118-5c44/first.log (86B)
+2026-12-12T14:21:18.442Z  8  step:start  second  step started (command)
+2026-12-12T14:21:18.446Z  9  step:spawn  second  spawn /bin/sh (headless), 3 arg(s), prompt 29B [main]
+2026-12-12T14:21:18.448Z  10  step:done  second  done, exit code 1
+2026-12-12T14:21:18.449Z  11  run:error  second  command step 'second' exited with code 1
+2026-12-12T14:21:18.449Z  12  run:done  -  run done: failed

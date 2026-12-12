@@ -256,6 +256,37 @@ upper-cased, other characters turned to `_`), holding that artifact's path.
 references to it are dropped. Disabling a loop disables its whole body. A loop's `until` step
 can't be disabled.
 
+## Format version
+
+A workflow can carry `version:`, the format version it is written in:
+
+```yaml
+version: 1
+name: review-pr
+```
+
+It's optional, and a file without it is read as version 1. The starters and `whiphand init` write
+`version: 1`. A file in a newer format than your Whiphand reads is refused with one error that
+tells you to upgrade Whiphand. Nothing else in the file is checked until you do.
+
+`whiphand migrate <workflow>` rewrites a file into the current format in place, keeping its
+comments and layout, and prints each change. See the [CLI reference](../reference/cli.md#migrate).
+
+### Deprecation policy
+
+When a way of writing something changes, the old form is retired slowly:
+
+- A file without `version:` is read as version 1, forever.
+- A deprecated form keeps working, with a `whiphand validate` warning, for at least one minor
+  release and until the next format version.
+- `whiphand migrate` will rewrite deprecated forms, and stamps the version, without changing what
+  the workflow does.
+- Removing a form needs a new format version.
+- A file in a newer format than your Whiphand reads is refused with a message to upgrade.
+- Every deprecation is listed in the [changelog](../../CHANGELOG.md).
+
+No form is deprecated today.
+
 ## Next
 
 - [Human steps](human-steps.md): gates, sign-offs and sending work back.

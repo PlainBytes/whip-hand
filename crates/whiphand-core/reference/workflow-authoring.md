@@ -27,7 +27,7 @@ No other key is allowed at the root: `enabled:` or any step field there fails wi
 
 ### `inputs:` (workflow level)
 
-Values the operator supplies at run start (`--input key=value`, or the desktop's New Run form).
+Values supplied at run start (`--input key=value`, or the desktop's New Run form).
 Names use only letters, digits, `-` and `_`. Two names that differ only by `-`/`_` (`a-b`,
 `a_b`) are refused, because both map to one environment variable.
 
@@ -70,8 +70,7 @@ Rules for every step:
 - `enabled: false` (every kind, `loop`/`stages` included) parks a step: it never runs, and
   `inputs:` naming it are dropped at run time. Absent = enabled. Disabling a loop disables its
   body; its `until` step must stay enabled. Validation ignores `enabled`.
-- A field of another kind is refused (`run:` without `kind: command` → "has 'run', which
-  belongs to kind 'command' — add 'kind: command'").
+- A field of another kind is refused (`run:` needs `kind: command`).
 
 Leaf kinds (`agent`, `command`, `manual`, `approval`) also take:
 
@@ -205,7 +204,7 @@ Runs its body once per file matching a glob, one stage at a time, each gated by 
 - At a body-level gate, *continue* accepts the stage; *retry* re-runs the stage from the top
   with the rejection injected into the last `writes: true` agent step before the gate.
 - **Replan:** with `replan: planning`, a gate rejection sends the run back to loop `planning`
-  with the feedback; building then continues from the reworked plan files, skipping accepted stages.
+  with the feedback; building continues from the reworked plan files, skipping accepted stages.
 - `inputs: [stage]` attaches the current stage file. `{{ stage.index }}`, `{{ stage.total }}`,
   `{{ stage.id }}`, `{{ stage.title }}` are available in the body.
 - Each stage sees only what existed before the stages step plus its own work; outside steps
@@ -540,4 +539,6 @@ whiphand validate path/to/workflow.yaml   # or a workflow name; '-' reads stdin
 ```
 
 It prints an `error:` or `warning:` line per problem, then `ok: <name>` or `N problems`. Exit
-0 = valid (warnings allowed), 1 = problems, 2 = file unreadable. Fix every `error:`. It does not check that runners or the shell are installed (`whiphand doctor` does).
+0 = valid (warnings allowed), 1 = problems, 2 = file unreadable. Fix every `error:`. It does not
+check that runners or the shell are installed (`whiphand doctor` does). `whiphand migrate <file>`
+rewrites a deprecated form or older format into the current one.

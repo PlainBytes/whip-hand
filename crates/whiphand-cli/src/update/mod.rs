@@ -6,6 +6,8 @@
 #[allow(dead_code)]
 pub(crate) mod http;
 #[allow(dead_code)]
+pub(crate) mod install_kind;
+#[allow(dead_code)]
 pub(crate) mod release;
 #[cfg(test)]
 pub(crate) mod test_server;

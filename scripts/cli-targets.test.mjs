@@ -6,6 +6,8 @@ import { TARGETS, assetName, shippedTarget } from './package/targets.mjs';
 import { binaryArch, hasInterpreter } from './package/smoke.mjs';
 import { controlFile, debArchFor, debFileName } from './package/cli-deb.mjs';
 
+const escapeRegExp = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+
 // The CLI's release targets: one table (scripts/package/targets.mjs), one
 // asset naming scheme, and the CI matrix that builds them held to the table.
 
@@ -134,7 +136,7 @@ test('the release builds the CLI with the workflow PRs run', () => {
 
 test('the release uploads every CLI asset and both .debs', () => {
   const { run } = cliUpload();
-  for (const { asset } of TARGETS) assert.match(run, new RegExp(`(^|\\s)${asset.replace(/\./g, '\\.')}(\\s|$)`));
+  for (const { asset } of TARGETS) assert.match(run, new RegExp(`(^|\\s)${escapeRegExp(asset)}(\\s|$)`));
   for (const debArch of ['amd64', 'arm64']) assert.ok(run.includes(`whiphand-cli_*_${debArch}.deb`), debArch);
   assert.match(run, /--clobber/);
 });

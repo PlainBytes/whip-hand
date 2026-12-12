@@ -2,10 +2,19 @@
 // the notify-rust handle on desktop, so a click is never seen; this command
 // keeps the handle, raises the main window on a click, and tells the webview
 // which job the notification was about.
-use notify_rust::{Notification, NotificationResponse};
+//
+// notify-rust's macOS backend has no click callback that works off the main
+// thread, so on macOS the notification is only shown and the click items are
+// compiled out.
+use notify_rust::Notification;
+#[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
+use notify_rust::NotificationResponse;
+#[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
 use serde::Serialize;
+#[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
 use tauri::{Emitter, Manager};
 
+#[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NotificationClicked {
@@ -14,6 +23,7 @@ struct NotificationClicked {
 
 /// Whether a notification response means the user clicked the notification
 /// (as opposed to dismissing it, letting it expire, or pressing another button).
+#[cfg(any(target_os = "windows", all(unix, not(target_os = "macos"))))]
 fn is_click(response: &NotificationResponse) -> bool {
     match response {
         NotificationResponse::Default => true,
@@ -88,7 +98,7 @@ pub fn notify(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "windows", all(unix, not(target_os = "macos")))))]
 mod tests {
     use super::*;
     use notify_rust::CloseReason;

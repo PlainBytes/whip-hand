@@ -195,6 +195,8 @@ jobs:
       - run: npm run test -w desktop
       - run: npm run build -w desktop
 
+  # The desktop crate on every platform it ships for. macOS is here because
+  # its notification code compiles to a different shape (no click handling).
   tauri:
     needs: changes
     if: github.event_name == 'push' || needs.changes.outputs.tauri == 'true'
@@ -202,7 +204,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -182,6 +182,18 @@ export function scrubHostname(file, host = os.hostname(), platform = process.pla
   if (scrubbed !== text) fs.writeFileSync(file, scrubbed);
 }
 
+/** The corpus index, or an empty one when there is none yet. */
+function readIndex(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return { runs: [] };
+    throw err;
+  }
+  return JSON.parse(text);
+}
+
 /** Throws when a kept file names this machine, its user or home, or an env value. */
 function refuseLeaks(dir, runEnv) {
   const user = os.userInfo().username;
@@ -193,9 +205,9 @@ function refuseLeaks(dir, runEnv) {
     if (k.toUpperCase() !== 'PATH' && process.env[k] === v && v.length >= 4) needles.add(v);
   }
   const fold = v => (process.platform === 'win32' ? v.toLowerCase() : v);
-  for (const file of fs.readdirSync(dir, { recursive: true })) {
-    const full = path.join(dir, file);
-    if (!fs.statSync(full).isFile()) continue;
+  for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const full = path.join(entry.parentPath, entry.name);
     const text = fold(fs.readFileSync(full, 'utf8'));
     for (const needle of needles) {
       if (needle && text.includes(fold(needle))) {
@@ -217,12 +229,17 @@ function main() {
   // absolute path (`workdir`, and in early versions each artifact's), so a
   // fixed one keeps a regenerated fixture's diff to what really changed.
   // Never removed before a run: it is someone's to remove if it is there.
+  // Created in one step, private to this user: mkdir refuses a path that
+  // already exists, a planted symlink included, so nobody else's folder or
+  // file is ever written into.
   const tmp = path.join(os.tmpdir(), 'whiphand-corpus');
-  if (fs.existsSync(tmp)) {
+  try {
+    fs.mkdirSync(tmp, { mode: 0o700 });
+  } catch (err) {
+    if (err.code !== 'EEXIST') throw err;
     console.error(`${tmp} already exists (a run that did not clean up?); remove it and run again`);
     process.exit(1);
   }
-  fs.mkdirSync(tmp);
   try {
     const src = path.join(tmp, 'src');
     const ws = path.join(tmp, 'ws');
@@ -268,9 +285,7 @@ function main() {
     fs.cpSync(kept, path.join(dest, 'runs', runId), { recursive: true });
 
     const indexPath = path.join(CORPUS_DIR, 'index.json');
-    const index = fs.existsSync(indexPath)
-      ? JSON.parse(fs.readFileSync(indexPath, 'utf8'))
-      : { runs: [] };
+    const index = readIndex(indexPath);
     const { index: updated, resolved, kept: stillPending } = addEntry(index, {
       dir: name, tag, commit, release, manifestVersion: version, runId,
     });

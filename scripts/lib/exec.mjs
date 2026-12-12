@@ -69,9 +69,11 @@ function listDir(dir) {
 /**
  * Wider than the classic MSVCRT trigger (space, tab, `"`, empty), because the
  * quoted form has to survive cmd's parser too: an unquoted `a&b` loses its
- * `&` to command separation long before `CommandLineToArgvW` sees it.
+ * `&` to command separation long before `CommandLineToArgvW` sees it, and an
+ * unquoted `,` `;` or `=` is a cmd delimiter that can split the shim path or
+ * be stripped from the front of the first argument.
  */
-const NEEDS_QUOTING = /[\s"&|<>^()%!]/;
+const NEEDS_QUOTING = /[\s"&|<>^()%!,;=]/;
 
 /** The metacharacters cmd acts on, and so the ones that cannot share an argument with a `"`. */
 const CMD_METACHARS = /[&|<>^()]/;
@@ -347,8 +349,8 @@ export function spawnRunner(argv, options = {}, deps = {}) {
   const plan = planLaunch(argv, deps);
   // CodeQL js/indirect-command-line-injection: a false positive. The env and
   // argv it traces are the developer's own, running repo scripts, so there is
-  // no untrusted input; no shell either way, and the one cmd.exe hop is quoted
-  // and checked by cmdInvocation.
+  // no untrusted input. `shell: false`; the one cmd.exe hop is quoted and
+  // checked by cmdInvocation.
   return spawnFn(plan.file, plan.args, {
     windowsHide: true,
     ...options,
@@ -368,7 +370,8 @@ export function runSync(argv, options = {}, deps = {}) {
   const plan = planLaunch(argv, deps);
   // CodeQL js/indirect-command-line-injection: a false positive, as in
   // spawnRunner. The env and argv are the developer's own, running repo
-  // scripts; no shell, and the cmd.exe hop is quoted and checked by cmdInvocation.
+  // scripts. `shell: false`; the one cmd.exe hop is quoted and checked by
+  // cmdInvocation.
   const result = spawnSync(plan.file, plan.args, {
     windowsHide: true,
     cwd: options.cwd,

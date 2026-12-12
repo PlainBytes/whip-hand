@@ -98,7 +98,7 @@ test('msvcrtQuote leaves an ordinary argument alone and round-trips the rest', (
 test('msvcrtQuote quotes cmd metacharacters that MSVCRT alone would not', () => {
   // Each of these is harmless to CommandLineToArgvW but acts on cmd's parser,
   // so leaving them bare would lose the tail of the command line.
-  for (const arg of ['a&b', 'a|b', 'a>b', 'a<b', 'a^b', 'a(b)', '100%', '!bang!']) {
+  for (const arg of ['a&b', 'a|b', 'a>b', 'a<b', 'a^b', 'a(b)', '100%', '!bang!', '=a', ',x', 'a;b']) {
     assert.equal(msvcrtQuote(arg), `"${arg}"`, arg);
   }
 });
@@ -117,6 +117,13 @@ test('cmdInvocation quotes a COMSPEC containing a space for the verbatim command
   const inv = cmdInvocation('claude.cmd', [], { COMSPEC: 'C:\\Program Files\\cmd.exe' });
   assert.equal(inv.file, 'C:\\Program Files\\cmd.exe');
   assert.equal(inv.argv0, '"C:\\Program Files\\cmd.exe"');
+});
+
+test('cmdInvocation quotes cmd delimiters in the shim path and a leading argument', () => {
+  // Unquoted, cmd would split `C:\a,b\x.cmd` at the `,` and strip a leading
+  // `=` or `,` from the first argument as a delimiter.
+  const inv = cmdInvocation('C:\\a,b\\x.cmd', ['=a', ',x'], {});
+  assert.equal(inv.args[4], '""C:\\a,b\\x.cmd" "=a" ",x""');
 });
 
 test('cmdInvocation defaults to cmd.exe when COMSPEC is unset', () => {
@@ -154,6 +161,8 @@ test('cmdInvocation refuses an odd quote that would flip cmd\'s quote state for 
  * rules rather than from exec.mjs: cmd's phase-2 quote toggling (no escapes
  * inside quotes; `^` and the redirection/separator characters act only
  * outside them) and the post-2008 `CommandLineToArgvW` argument splitting.
+ * The cmd half shares the implementation's quote-toggle model; the independent
+ * check is the `CommandLineToArgvW` round-trip.
  */
 function cmdLiveSpecials(line) {
   const live = [];
@@ -206,15 +215,21 @@ test('cmdInvocation never lets an argument out of its position', () => {
   // argv is either refused, or cmd sees no live metacharacter and no open
   // quote, at most one `%`, and the target's CRT splits back the exact argv.
   const alphabet = ['a', ' ', '\t', '"', '\\', '&', '|', '<', '>', '^', '(', ')', '%', '!', ',', ';', '='];
+  // mulberry32: 32-bit integer math throughout, so the sequence does not
+  // degrade the way a double-precision LCG does once the product passes 2^53.
   let seed = 196;
   const rand = (n) => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return seed % n;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % n;
   };
   let carried = 0;
+  const distinct = new Set();
   for (let round = 0; round < 5000; round += 1) {
     const args = Array.from({ length: 1 + rand(3) }, () =>
       Array.from({ length: rand(7) }, () => alphabet[rand(alphabet.length)]).join(''));
+    distinct.add(JSON.stringify(args));
     let inv;
     try {
       inv = cmdInvocation('claude.cmd', args, {});
@@ -233,6 +248,9 @@ test('cmdInvocation never lets an argument out of its position', () => {
     assert.ok((line.match(/%/g) ?? []).length <= 1, label);
     assert.deepEqual(commandLineToArgv(line), ['claude.cmd', ...args], label);
   }
+  // Short argvs (empty, one character) repeat by chance, so about 4400 of the
+  // 5000 are distinct; the old double-precision LCG cycled at about 1200.
+  assert.ok(distinct.size > 4000, `only ${distinct.size} distinct argvs of 5000`);
   // The refusals are the exception, not the rule.
   assert.ok(carried > 2500, `only ${carried} of 5000 carried`);
 });

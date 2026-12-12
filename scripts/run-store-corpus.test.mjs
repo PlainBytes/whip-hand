@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CORPUS_HOST, corpusEnv, scrubHostname } from './run-store-corpus.mjs';
+import { CORPUS_HOST, addEntry, corpusEnv, scrubHostname } from './run-store-corpus.mjs';
 
 // The corpus generator runs an old CLI on the caller's machine and keeps what
 // it writes, so nothing of the caller's may reach the run or the kept files:
@@ -89,5 +89,63 @@ test('scrubHostname leaves another host, or a longer name, alone', () => {
     '{"workflow": "box"}',
   ]) {
     assert.equal(scrub(text, 'box', 'linux'), text);
+  }
+});
+
+// Adding a release's run resolves the pending run-store change it ships, so
+// the release-time step is the one generator command.
+
+const run = (dir, manifestVersion, release, extra = {}) => ({
+  dir, tag: `v${release}`, commit: 'c', release, manifestVersion, runId: `r-${dir}`, ...extra,
+});
+const INDEX = {
+  runs: [run('v3-0.1.4', 3, '0.1.4'), run('v5-0.21.0', 5, '0.21.0', { readerSchema: 'aaaa' })],
+};
+const PENDING = { readerSchema: 'bbbb', manifestVersion: 5, note: 'steps record x' };
+
+test('addEntry sorts by manifest version, then release, and keeps the fields already there', () => {
+  const { index, resolved, kept } = addEntry(INDEX, run('v4-0.1.5', 4, '0.1.5'));
+  assert.deepEqual(index.runs.map(r => r.dir), ['v3-0.1.4', 'v4-0.1.5', 'v5-0.21.0']);
+  assert.equal(index.runs[2].readerSchema, 'aaaa');
+  assert.equal(index.runs[1].readerSchema, undefined);
+  assert.equal(resolved, null);
+  assert.equal(kept, null);
+  assert.equal('pending' in index, false);
+});
+
+test('addEntry replaces the entry for the same folder', () => {
+  const again = run('v3-0.1.4', 3, '0.1.4', { runId: 'new' });
+  const { index } = addEntry(INDEX, again);
+  assert.deepEqual(index.runs.map(r => r.runId), ['new', 'r-v5-0.21.0']);
+});
+
+test('addEntry moves the pending reader schema onto the release that ships it', () => {
+  const before = { ...INDEX, pending: PENDING };
+  const { index, resolved, kept } = addEntry(before, run('v5-0.22.0', 5, '0.22.0'));
+  assert.equal('pending' in index, false);
+  assert.equal(index.runs.at(-1).dir, 'v5-0.22.0');
+  assert.equal(index.runs.at(-1).readerSchema, 'bbbb');
+  assert.equal(index.runs.at(-2).readerSchema, 'aaaa');
+  assert.deepEqual(resolved, PENDING);
+  assert.equal(kept, null);
+  assert.deepEqual(before.pending, PENDING, 'the input is not modified');
+  assert.equal(before.runs.length, 2);
+});
+
+test('addEntry resolves a pending manifest version bump with its first run', () => {
+  const pending = { readerSchema: 'cccc', manifestVersion: 6, note: 'version 6' };
+  const { index, resolved } = addEntry({ ...INDEX, pending }, run('v6-0.30.0', 6, '0.30.0'));
+  assert.equal('pending' in index, false);
+  assert.equal(index.runs.at(-1).readerSchema, 'cccc');
+  assert.deepEqual(resolved, pending);
+});
+
+test('addEntry keeps pending for a run of another version, or an older release', () => {
+  for (const entry of [run('v4-0.1.5', 4, '0.1.5'), run('v5-0.3.5', 5, '0.3.5')]) {
+    const { index, resolved, kept } = addEntry({ ...INDEX, pending: PENDING }, entry);
+    assert.deepEqual(index.pending, PENDING, entry.dir);
+    assert.equal(resolved, null, entry.dir);
+    assert.deepEqual(kept, PENDING, entry.dir);
+    assert.equal(index.runs.find(r => r.dir === entry.dir).readerSchema, undefined, entry.dir);
   }
 });

@@ -30,7 +30,8 @@
       "commit": "683a9905ffde3ea1b78abfcdb9afc98f2df145c3",
       "release": "0.21.0",
       "manifestVersion": 5,
-      "runId": "20261212-163416-956a"
+      "runId": "20261212-163416-956a",
+      "readerSchema": "e6f100c05d5c81eb"
     }
   ]
 }

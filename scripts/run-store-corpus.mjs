@@ -18,7 +18,9 @@
  * else of yours): step `first` succeeds, step `second` fails until a file
  * named `go` exists in the workspace. The run folder it leaves is copied byte
  * for byte to `v<manifest version>-<release>/runs/<run id>/`, and the entry in
- * index.json records the tag, its commit and the manifest version.
+ * index.json records the tag, its commit and the manifest version. A `pending`
+ * run-store change in index.json that this release ships is resolved: its
+ * `readerSchema` moves onto the new entry and `pending` is removed.
  *
  * Run by hand, once per release; needs git and tar, plus npm (TypeScript CLI)
  * or cargo (Rust CLI). The build may use the network (`npm ci`; cargo only
@@ -51,6 +53,30 @@ steps:
     run: test -f go && echo second ran
     output: second.log
 `;
+
+/**
+ * `index` (index.json's content) with `entry` added, replacing any entry for
+ * the same folder, sorted by manifest version and then release. When the index
+ * holds a `pending` run-store change (see the corpus README) and `entry` is the
+ * newest run of the pending manifest version, the release ships that change:
+ * the pending `readerSchema` moves onto `entry` and `pending` goes. Returns the
+ * new index, the pending change it resolved (or null), and the pending change
+ * it left (or null). `index` is not modified.
+ */
+export function addEntry(index, entry) {
+  const byOrder = (a, b) => a.manifestVersion - b.manifestVersion
+    || a.release.localeCompare(b.release, 'en', { numeric: true });
+  const { pending, ...rest } = index;
+  const added = { ...entry };
+  const runs = [...(index.runs ?? []).filter(r => r.dir !== entry.dir), added].sort(byOrder);
+  const resolves = pending
+    && pending.manifestVersion === entry.manifestVersion
+    && runs.at(-1) === added;
+  if (resolves) added.readerSchema = pending.readerSchema;
+  const out = { ...rest, runs };
+  if (pending && !resolves) out.pending = pending;
+  return { index: out, resolved: resolves ? pending : null, kept: pending && !resolves ? pending : null };
+}
 
 /** Runs `argv` through the scripts' launch seam; a non-zero exit throws. */
 function run(argv, opts = {}) {
@@ -245,12 +271,20 @@ function main() {
     const index = fs.existsSync(indexPath)
       ? JSON.parse(fs.readFileSync(indexPath, 'utf8'))
       : { runs: [] };
-    index.runs = index.runs.filter(r => r.dir !== name);
-    index.runs.push({ dir: name, tag, commit, release, manifestVersion: version, runId });
-    index.runs.sort((a, b) => a.manifestVersion - b.manifestVersion
-      || a.release.localeCompare(b.release, 'en', { numeric: true }));
-    fs.writeFileSync(indexPath, `${JSON.stringify(index, null, 2)}\n`);
+    const { index: updated, resolved, kept: stillPending } = addEntry(index, {
+      dir: name, tag, commit, release, manifestVersion: version, runId,
+    });
+    fs.writeFileSync(indexPath, `${JSON.stringify(updated, null, 2)}\n`);
     console.log(`wrote ${path.relative(repoRoot, dest)} (run ${runId}, manifest v${version})`);
+    if (resolved) {
+      console.log(`resolved the pending run-store change (reader schema ${resolved.readerSchema}: `
+        + `${resolved.note}): recorded it on ${name} and removed \`pending\` from index.json`);
+      console.log(`check that ${tag} really ships that change before you commit: the pending `
+        + `change is resolved onto any newest run of manifest version ${resolved.manifestVersion}`);
+    } else if (stillPending) {
+      console.log(`left \`pending\` in index.json: it is for manifest version `
+        + `${stillPending.manifestVersion}, and ${name} is not the newest run of that version`);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

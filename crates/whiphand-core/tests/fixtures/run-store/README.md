@@ -13,6 +13,9 @@ Versions 1 and 2 never shipped, so the corpus starts at version 3.
 
 - `index.json`: one entry per folder, with the release `tag`, its `commit`, the
   `release` version, the `manifestVersion` its run recorded and the `runId`.
+  An entry may also record `readerSchema`, the fingerprint of the run store's
+  reader when the run was added (see [The guard](#the-guard)), and the index
+  may hold one `pending` change.
 - `v<manifest version>-<release>/runs/<run id>/`: the run folder, byte for byte
   as that release left it under `.whiphand/runs/`, but for the hostname (see
   below). Nothing here is edited by hand.
@@ -52,6 +55,60 @@ to keep a folder that names the machine, the user, the home folder or a value
 from the caller's environment; the old CLI runs with PATH, a temp home and, on
 Windows, what a process needs to start, and nothing else.
 
+## The guard
+
+`tests/run_store_corpus.rs` fails the build when the run store changes and
+the corpus does not:
+
+1. every manifest version from 3 to `MANIFEST_VERSION` (in
+   `src/store/journal.rs`) needs a run here;
+2. the reader-schema fingerprint must equal the `readerSchema` of the newest
+   entry that records one, or the `pending` one;
+3. `index.json` and the folders must agree: every entry has its folder holding
+   exactly its one run under `runs/`, and every folder has an entry.
+
+The fingerprint (`store::schema::reader_schema_fingerprint`) covers the
+declared shapes the store reads, and changes only with them:
+
+- `MANIFEST_VERSION` and the manifest versions a `run.json` may record;
+- the `run.json` shape `store::schema` accepts and rebuilds: every field in
+  order, optional or defaulted, its type, enum options and integer rules;
+- the `.fenced` marker as `read_fence` reads it (its keys and reasons, built
+  from the constants `read_fence` uses). No corpus run has a fence, so the
+  fingerprint is its only guard.
+
+What the store does with those shapes is covered only by the corpus test
+reading, showing and resuming these runs: the `store::schema` interpreter
+itself, the post-processing in `store::runs`, the `run.log` rows the terminal
+UI and the desktop parse (every line here must parse with `parse_log_line`,
+which they share, with the expected kinds and step ids), and the
+`workflow.yaml` snapshot as far as the corpus's small workflow exercises it.
+`events.ndjson` is written and never read back.
+
+Corpus runs come only from release tags. A store change on `main` waits for
+the release that ships it, so until then record it in `index.json` (the failing
+test prints the values):
+
+```json
+"pending": {
+  "readerSchema": "<the new fingerprint>",
+  "manifestVersion": 6,
+  "note": "steps record x"
+}
+```
+
+`pending` stands in for a run of its `manifestVersion` (only the one written
+today) and for its fingerprint. A later store change still fails until
+`pending` is updated. Once the release is tagged, add its run (below): when the
+new run is the newest of the pending `manifestVersion`, the generator moves the
+pending `readerSchema` onto its entry, removes `pending` and says so. Otherwise
+(a run of another version, or an older release) it leaves `pending` alone and
+says that too. It resolves `pending` onto any newest run of that version, so
+check that the tag really ships the change before you commit; it reminds you.
+The test fails while `pending` and an entry name the same fingerprint, so a
+`pending` the release shipped lingers only until the generator runs for that
+release. If you revert a pending change, remove `pending`.
+
 ## Adding a release
 
 ```bash
@@ -61,7 +118,8 @@ node scripts/run-store-corpus.mjs v0.1.4
 The script unpacks the tag with `git archive` into a temp folder, readies that
 release's CLI there (`npm ci` for the TypeScript CLI up to 0.3.x; `cargo build
 -p whiphand-cli` into a target folder in the temp folder for the Rust CLI from
-0.4.0), runs it, copies the run folder here and updates `index.json`. It never
+0.4.0), runs it, copies the run folder here and updates `index.json` (the entries already there
+keep their fields; a `pending` change it ships is resolved, see above). It never
 checks the tag out in your working tree. The temp folder is
 `<os temp dir>/whiphand-corpus`; the script refuses to start while it exists,
 so remove a leftover one first.

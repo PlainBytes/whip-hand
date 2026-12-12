@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { anchors, checkDocs, links, manifestDocs, slug } from './check-docs.mjs';
+import { anchors, checkCliDocs, checkDocs, links, manifestDocs, slug } from './check-docs.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -87,5 +87,38 @@ test('broken files, broken anchors and site URLs are reported', () => {
       'README.md:3: docs/gone.md does not exist',
       'docs/index.md:5: use a relative link instead of https://plainbytes.github.io/whip-hand/docs/',
     ]);
+  });
+});
+
+const surface = commands => JSON.stringify({ commands });
+const longOpt = long => ({ flags: long, required: false, hasDefault: false, long });
+
+test('the CLI reference covers every command and option today', () => {
+  assert.deepEqual(checkCliDocs(repoRoot), []);
+});
+
+test('a command with no section, a missing option and a stale heading are reported', () => {
+  withRepo({
+    'parity/fixtures/cli-surface.json': surface([
+      { name: 'migrate', args: [], options: [] },
+      { name: 'run', args: [], options: [longOpt('--bar'), longOpt('--foo'), { flags: '-C <dir>', short: '-C' }] },
+      { name: 'config get', args: [], options: [] },
+    ]),
+    'docs/reference/cli.md': '# CLI\n\n## Commands\n\n### run\n\nUse `--bar` and -C.\n\n### config\n\nget\n\n### `serve`\n\nGone.\n',
+  }, root => {
+    assert.deepEqual(checkCliDocs(root), [
+      "docs/reference/cli.md: the command 'migrate' has no section",
+      "docs/reference/cli.md: the 'run' section never names --foo",
+      "docs/reference/cli.md: the heading 'serve' names no command",
+    ]);
+  });
+});
+
+test('a short-only option must appear somewhere on the CLI page', () => {
+  withRepo({
+    'parity/fixtures/cli-surface.json': surface([{ name: 'run', args: [], options: [{ flags: '-C <dir>', short: '-C' }] }]),
+    'docs/reference/cli.md': '# CLI\n\n### run\n\nNothing.\n',
+  }, root => {
+    assert.deepEqual(checkCliDocs(root), ['docs/reference/cli.md: the page never names -C']);
   });
 });

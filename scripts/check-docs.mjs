@@ -9,7 +9,11 @@
  *   markdown under docs/ points at a file that exists, and an `#anchor` on it
  *   (or on the page itself) names a heading that exists;
  * - no published page links to the site or to this repo's `blob/` URLs,
- *   which break across releases (relative links are rewritten by the site).
+ *   which break across releases (relative links are rewritten by the site);
+ * - docs/reference/cli.md has a section for every command in
+ *   parity/fixtures/cli-surface.json (a subcommand may sit under its group's
+ *   heading), each naming every `--long` option the command has, and no
+ *   section for a command that no longer exists.
  *
  * Usage: node scripts/check-docs.mjs [repo root]. Exit 0 clean, 1 problems.
  */
@@ -142,6 +146,59 @@ function docsMarkdown(root) {
   return out;
 }
 
+/** The CLI's commands from the parity fixture, as `{ name, options }`; empty when the fixture is absent. */
+export function cliCommands(root) {
+  const file = path.join(root, 'parity', 'fixtures', 'cli-surface.json');
+  if (!existsSync(file)) return [];
+  return (JSON.parse(readFileSync(file, 'utf8')).commands ?? []).map(c => ({ name: c.name, options: c.options ?? [] }));
+}
+
+const CLI_PAGE = 'docs/reference/cli.md';
+
+/** Problems with docs/reference/cli.md against the CLI's commands. */
+export function checkCliDocs(root) {
+  const commands = cliCommands(root);
+  if (commands.length === 0) return [];
+  const text = readMarkdown(path.join(root, CLI_PAGE));
+  if (text === null) return [`${CLI_PAGE}: the page does not exist`];
+  // Sections keyed by their `###` heading (backticks stripped); each runs to the next `##` or `###`.
+  const sections = new Map();
+  let current = null;
+  for (const { line } of proseLines(text, false)) {
+    const m = /^(#{2,3})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (m) {
+      current = m[1] === '###' ? m[2].replace(/`/g, '').trim() : null;
+      if (current !== null) sections.set(current, []);
+    } else if (current !== null) sections.get(current).push(line);
+  }
+  const body = new Map([...sections].map(([k, v]) => [k, v.join('\n')]));
+  const page = text;
+  const names = new Set(commands.map(c => c.name));
+  const groups = new Set(commands.map(c => c.name.split(' ')[0]));
+  const problems = [];
+  const has = (haystack, flag) => new RegExp(`(?<![\\w-])${flag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(haystack);
+  for (const c of commands) {
+    const key = body.has(c.name) ? c.name : body.has(c.name.split(' ')[0]) ? c.name.split(' ')[0] : null;
+    if (key === null) {
+      problems.push(`${CLI_PAGE}: the command '${c.name}' has no section`);
+      continue;
+    }
+    for (const o of c.options) {
+      if (o.long) {
+        if (!has(body.get(key), o.long)) problems.push(`${CLI_PAGE}: the '${key}' section never names ${o.long}`);
+      } else if (o.short && !has(page, o.short)) {
+        problems.push(`${CLI_PAGE}: the page never names ${o.short}`);
+      }
+    }
+  }
+  for (const heading of sections.keys()) {
+    if (!names.has(heading) && !groups.has(heading)) {
+      problems.push(`${CLI_PAGE}: the heading '${heading}' names no command`);
+    }
+  }
+  return problems;
+}
+
 /** Every problem with the repo's docs, as human-readable lines; empty when clean. */
 export function checkDocs(root) {
   const problems = [];
@@ -168,6 +225,7 @@ export function checkDocs(root) {
     if (!existsSync(path.join(root, rel))) continue;
     problems.push(...checkLinks(root, rel, rel === 'README.md' || published.has(rel)));
   }
+  problems.push(...checkCliDocs(root));
   return problems;
 }
 

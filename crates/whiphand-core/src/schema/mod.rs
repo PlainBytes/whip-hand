@@ -2,6 +2,7 @@
 //! then shape, then cross-field semantics — each with the TS wording.
 
 mod format;
+mod json_schema;
 mod semantics;
 pub mod shape;
 
@@ -10,6 +11,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 pub use format::{WorkflowFieldProblem, format_workflow_field_issues, format_workflow_issues};
+pub use json_schema::{WORKFLOW_SCHEMA_URL, workflow_json_schema};
 pub use semantics::{
     StepTreeLocation, is_forward_ref, locate_steps, unattended_problems,
     validate_workflow_semantics, validate_workflow_warnings,
@@ -120,7 +122,7 @@ fn check_misplaced_fields(raw: &Raw, problems: &mut Vec<String>) {
     }
 }
 
-const ROOT_KEYS: [&str; 11] = [
+pub(crate) const ROOT_KEYS: [&str; 11] = [
     "version",
     "name",
     "description",

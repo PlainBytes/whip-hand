@@ -27,7 +27,8 @@ Two agent-step fields bound what one step may take:
 ```
 
 - `timeout_ms` cancels a headless step that runs past it, ending its whole process tree. It isn't
-  allowed on interactive steps.
+  allowed on interactive steps, which use `harvest_timeout_ms` instead (default 300000, five
+  minutes) to bound the harvest.
 - `max_budget_usd` counts every attempt of the step in the run. Before each spawn, the step fails
   if nothing is left; claude also gets the remainder as its own `--max-budget-usd`, so it stops
   itself. On every runner, a step whose recorded cost went over fails after it ends. Copilot

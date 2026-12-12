@@ -32,7 +32,7 @@ can start two features at once.
 
 Steps run in the worktree, and the run's review screens show its diff. The run's own folder (its
 artifacts and log) stays in the workspace's data dir, and `{{ run.workdir }}` and
-`$WHIPHAND_WORKDIR` name the tree the steps run in.
+`$WHIPHAND_WORKDIR` name the tree the steps run in. A command step's `cwd` is relative to that tree.
 
 ## Starting from the remote
 

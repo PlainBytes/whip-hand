@@ -169,7 +169,7 @@ jobs:
             apps/desktop/src-tauri -> target
       - run: npm ci
 
-      - name: Build the web resource
+      - name: Build the CLI sidecar
         id: prepare
         shell: bash
         run: node scripts/package/prepare-release.mjs | tee /tmp/prepare.out && grep '^bundles=' /tmp/prepare.out >> "$GITHUB_OUTPUT"

@@ -13,6 +13,18 @@
 - The macOS binary is ad-hoc signed, not notarized. A copy downloaded in a browser needs
   `xattr -d com.apple.quarantine whiphand` before it runs; the install script's download doesn't.
 
+### Remote access is removed
+
+- The desktop app no longer serves its UI to a browser on your network: the Remote access card in
+  Preferences, the listener on port 61338, the browser UI and the `remoteAccessGet`,
+  `remoteAccessSet` and `remoteAccessRotateToken` calls are gone. Nothing in Whiphand listens on a
+  network port any more. Links saved on phones stop working.
+- To work from another computer, SSH in and run `whiphand` (the terminal UI), for example inside
+  tmux. See [From another computer](docs/guides/desktop-app.md#from-another-computer).
+- A `remote-access.json` left beside the app state by an earlier version is ignored and can be
+  deleted. `WHIPHAND_REMOTE_CONFIG_FILE` and `WHIPHAND_WEB_ROOT` are no longer read.
+- Doctor on Windows no longer shows the "Remote token file mode" row.
+
 - Resuming with a fresh session no longer fails with "session exited with code 1": the step
   now starts under a new session id.
 

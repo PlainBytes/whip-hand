@@ -62,6 +62,7 @@ fn field_label(key: Option<&PathSeg>) -> String {
         "steps" => "Steps",
         "items" => "Stage files",
         "max_retries" => "Max retries",
+        "replan" => "Replan",
         other => other,
     };
     label.to_string()

@@ -91,6 +91,8 @@ export interface StagesRule {
   /** The templated glob the stage files come from. */
   items: string;
   maxRetries?: number;
+  /** Id of the loop a gate rejection goes back to, when the workflow set one. */
+  replan?: string;
 }
 
 /** The words for a stages group's edge label, plus the retry budget when the workflow set one. */
@@ -99,6 +101,7 @@ export function stagesRule(stages: StagesStep): StagesRule {
     phrase: 'once per stage file',
     items: stages.items,
     ...(stages.max_retries !== undefined ? { maxRetries: stages.max_retries } : {}),
+    ...(stages.replan ? { replan: stages.replan } : {}),
   };
 }
 

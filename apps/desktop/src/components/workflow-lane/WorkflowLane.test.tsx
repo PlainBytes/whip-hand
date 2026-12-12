@@ -318,6 +318,21 @@ describe('WorkflowLane: a stages step', () => {
     expect(within(screen.getByTestId('step-tile-gate')).getByText('2.2')).toBeInTheDocument();
   });
 
+  it('says a rejection replans in the named loop, in place of the retries text', () => {
+    const replanning: WorkflowEntry = {
+      ...STAGED,
+      workflow: {
+        ...STAGED.workflow!,
+        steps: STAGED.workflow!.steps.map(s => (
+          s.id === 'build' ? { ...s, max_retries: undefined, replan: 'plan' } : s)),
+      },
+    };
+    renderLane(replanning);
+    expect(screen.getByTestId('stages-label-build')).toHaveTextContent(
+      'build · once per stage file · docs/plan/*.md · replans in plan on rejection');
+    expect(screen.getByTestId('stages-label-build')).not.toHaveTextContent('retries');
+  });
+
   it('counts the stages step apart from the steps it holds', () => {
     renderLane(STAGED);
     expect(screen.getByText('3 steps · 1 stages step')).toBeInTheDocument();

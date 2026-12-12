@@ -162,6 +162,7 @@ mod tests {
             // stages
             "items",
             "max_retries",
+            "replan",
             // mcp / plugins
             "servers",
             "allow",

@@ -54,7 +54,8 @@ plugins: { allow: [] }
 mcp: { allow: [] }
 steps:
   # Repeats until a human approves the Verify commands. Requesting changes at
-  # 'approve-verify' reopens the planning session with the comments.
+  # 'approve-verify' reopens the planning session with the comments. Rejecting a
+  # stage at 'accept' brings the run back here too, with that feedback.
   - id: planning
     kind: loop
     until: approve-verify
@@ -139,6 +140,10 @@ steps:
               that summary. The heading is the title the GitHub issue and the pull request take: name
               the change as it is now planned rather than repeating the request's wording, in
               at most 72 characters.
+              If a note says a human rejected a stage, start from their feedback: it outranks the
+              current plan. Rework that stage and the later ones with me, leave the files of the
+              stages already committed unchanged, and take into account that the rejected
+              attempt's changes are uncommitted in the tree.
               If a collect-verify log marked VERDICT: FAIL is attached, fix every section it
               names. If Verify feedback is attached, the human asked for changes: make every one.
               Before you tell me the plan is done, list {{ run.dir }}/plans/ and confirm that every
@@ -215,7 +220,8 @@ steps:
   # issue and the pull request share: the plan's `# ` heading (before its first
   # `## `, outside fenced blocks), or else the feature's first line, cut at 120
   # bytes on a UTF-8 character boundary. The issue body leaves out a heading
-  # used as the title.
+  # used as the title. A replan (a stage rejected at 'accept') does not re-run
+  # this step: the issue keeps the body it was opened with.
   - id: issue
     kind: command
     inputs: [plan, issue-body]
@@ -308,7 +314,7 @@ steps:
   - id: build
     kind: stages
     items: "{{ run.dir }}/plans/*.md"
-    max_retries: 2
+    replan: planning
     steps:
       - id: do-review
         kind: loop
@@ -328,9 +334,9 @@ steps:
                 # previous round's findings — both are simply dropped when there is
                 # nothing yet to read. 'accept' is a later sibling of the stages body
                 # itself, not of any loop that encloses this step, so it can never be a
-                # forward reference here — a human's rejection at 'accept' instead
-                # reaches this step, the stage's retry target, as injected findings
-                # when the stage is retried.
+                # forward reference here. A human's rejection at 'accept' does not reach
+                # this step: it takes the run back to 'planning' (the stages step's
+                # `replan`), and the stage is built again from the reworked plan.
                 inputs: [stage, checks, review]
                 kind: agent
                 runner: claude
@@ -370,7 +376,7 @@ steps:
                   its reason, every changed path the stage's `## Files` does not cover: a
                   check fails any such path this section does not name.
                   ## Findings addressed
-                  Only when a checks log, review findings or rejection feedback were
+                  Only when a checks log or review findings were
                   included: one line per point, and how you addressed it.
               # Deterministic checks, no tokens: `whiphand check-stage`, which
               # fails an empty diff, a change outside the stage's ## Files that the
@@ -434,14 +440,14 @@ steps:
               report's ## Changed matching the diff, the approved Verify commands) already
               passed; do not redo them.
               Walk the stage's acceptance criteria one by one and state for each whether it
-              is met and the code is correct. If the report says review findings or a
-              previous rejection's feedback were addressed, check that every point it names
+              is met and the code is correct. If the report says review findings were
+              addressed, check that every point it names
               was actually addressed.
               Check every claim in the execute report about what the code does against the
               diff. A false claim is blocking. Also blocking:
               - a path the checks log lists as [explained] whose reason does not hold
               - work that belongs to another stage or the stage's out of scope
-              - a review or rejection point that was not addressed
+              - a review point that was not addressed
               If neither the checks log nor the report's ## Verified shows the changed code
               exercised, say so; you may run other read-only commands to check a claim.
               An improvement outside the stage is non-blocking at most.

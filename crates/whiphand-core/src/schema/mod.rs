@@ -54,7 +54,7 @@ fn field_owner(key: &str) -> Option<&'static str> {
         "run" | "shell" | "expect_exit" | "timeout_ms" => "command",
         "title" | "instructions" | "capture" | "show_diff" | "attest" => "manual",
         "steps" | "until" | "max_iterations" | "on_exhausted" => "loop",
-        "items" | "max_retries" => "stages",
+        "items" | "max_retries" | "replan" => "stages",
         _ => return None,
     })
 }

@@ -1191,6 +1191,26 @@ describe('stages executions', () => {
     expect(row.exhausted).toBeUndefined();
   });
 
+  it('records a stage replan and keeps a loop\'s earlier rounds', () => {
+    apply({ type: 'loop:start', loopId: 'plan', maxIterations: 3 });
+    apply({ type: 'loop:iteration', loopId: 'plan', iteration: 1, maxIterations: 3 });
+    apply({ type: 'loop:done', loopId: 'plan', iterations: 1, passed: true });
+    apply({ type: 'stages:start', id: 'build', total: 2 });
+    apply({ type: 'stages:item', id: 'build', index: 1, total: 2, stageId: '01-a', title: 'Schema', attempt: 1 });
+    apply({ type: 'stages:replan', id: 'build', stageId: '01-a', gate: 'review', target: 'plan' });
+
+    let steps = useAppStore.getState().jobs[jobId].steps;
+    expect(steps.build.replans).toEqual([{ stageId: '01-a', gate: 'review', target: 'plan' }]);
+    expect(steps.build.currentStage).toBeUndefined();
+
+    apply({ type: 'loop:start', loopId: 'plan', maxIterations: 3 });
+    expect(useAppStore.getState().jobs[jobId].steps.plan.iterations).toBe(1);
+    apply({ type: 'loop:iteration', loopId: 'plan', iteration: 2, maxIterations: 3 });
+    apply({ type: 'loop:done', loopId: 'plan', iterations: 2, passed: true });
+    steps = useAppStore.getState().jobs[jobId].steps;
+    expect(steps.plan).toMatchObject({ iterations: 2, status: 'done' });
+  });
+
   it('carries the stage on a step reused from an earlier attempt', () => {
     apply({ type: 'step:skipped', stepId: 'accept', loopId: 'build', iteration: 1, stage: '01-a' });
     expect(useAppStore.getState().jobs[jobId].steps['accept@01-a#1']).toMatchObject({ stage: '01-a', status: 'done' });

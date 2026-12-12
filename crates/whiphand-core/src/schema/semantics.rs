@@ -325,7 +325,12 @@ fn check_input_env_collisions(workflow: &Workflow, problems: &mut Vec<String>) {
     }
 }
 
-fn validate_stages(step: &StagesStep, src: &Located, problems: &mut Vec<String>) {
+fn validate_stages(
+    step: &StagesStep,
+    src: &Located,
+    located: &[Located],
+    problems: &mut Vec<String>,
+) {
     if !src.loop_chain.is_empty() {
         problems.push(format!(
             "stages step '{}' cannot run inside a loop",
@@ -337,6 +342,9 @@ fn validate_stages(step: &StagesStep, src: &Located, problems: &mut Vec<String>)
             "stages step '{}' cannot run inside another stages step",
             step.id
         ));
+    }
+    if let Some(target) = step.replan.as_deref() {
+        validate_replan(step, target, src, located, problems);
     }
     // A failing verdict in a stages body needs an enabled gate after it, directly in the body.
     let body = flatten_steps(&step.steps);
@@ -361,6 +369,58 @@ fn validate_stages(step: &StagesStep, src: &Located, problems: &mut Vec<String>)
                 s.id()
             ));
         }
+    }
+}
+
+/// `replan: <loop id>` on a stages step: the loop must be an earlier sibling, the body needs a
+/// gate to reject at, and `max_retries` would mean nothing.
+fn validate_replan(
+    step: &StagesStep,
+    target: &str,
+    src: &Located,
+    located: &[Located],
+    problems: &mut Vec<String>,
+) {
+    match located.iter().find(|l| l.step.id() == target) {
+        None => problems.push(format!(
+            "stages step '{}': replan '{target}' names no step",
+            step.id
+        )),
+        Some(l) if !matches!(l.step, Step::Loop(_)) => problems.push(format!(
+            "stages step '{}': replan '{target}' must name a loop",
+            step.id
+        )),
+        Some(l) => {
+            let same_list = l.path.len() == src.path.len()
+                && l.path[..l.path.len() - 1] == src.path[..src.path.len() - 1];
+            if !same_list {
+                problems.push(format!(
+                    "stages step '{}': replan loop '{target}' must be in the same step list as the stages step",
+                    step.id
+                ));
+            } else if compare_paths(&l.path, &src.path) != Ordering::Less {
+                problems.push(format!(
+                    "stages step '{}': replan loop '{target}' must come before the stages step",
+                    step.id
+                ));
+            }
+        }
+    }
+    if !step
+        .steps
+        .iter()
+        .any(|s| matches!(s, Step::Approval(_) | Step::Manual(_)))
+    {
+        problems.push(format!(
+            "stages step '{}': replan '{target}' needs an approval or manual step directly in the stages body to reject at",
+            step.id
+        ));
+    }
+    if step.max_retries.is_some() {
+        problems.push(format!(
+            "stages step '{}': replan '{target}' replaces retries on rejection, so remove max_retries",
+            step.id
+        ));
     }
 }
 
@@ -439,7 +499,7 @@ pub fn validate_workflow_semantics(workflow: &Workflow) -> Vec<String> {
             continue;
         }
         if let Step::Stages(s) = step {
-            validate_stages(s, src, &mut problems);
+            validate_stages(s, src, &located, &mut problems);
             continue;
         }
         if let Some(m) = step.as_manual()

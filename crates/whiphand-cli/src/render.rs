@@ -467,6 +467,13 @@ impl Renderer {
                 s(e.prop("stageId")),
                 s(e.prop("attempts"))
             )),
+            "stages:replan" => self.out(&format!(
+                "▤ {} — stage '{}' rejected at {}, back to '{}' to replan",
+                s(e.prop("id")),
+                s(e.prop("stageId")),
+                s(e.prop("gate")),
+                s(e.prop("target"))
+            )),
             "stages:done" => self.out(&format!(
                 "▤ {} finished {} stages",
                 s(e.prop("id")),
@@ -816,6 +823,7 @@ mod tests {
         c.render(json!({ "type": "stages:accepted", "id": "build", "stageId": "03-api" }));
         c.render(json!({ "type": "stages:accepted", "id": "other", "stageId": "01-x" }));
         c.render(json!({ "type": "stages:exhausted", "id": "build", "stageId": "03-api", "attempts": 3 }));
+        c.render(json!({ "type": "stages:replan", "id": "build", "stageId": "03-api", "gate": "review", "target": "plan" }));
         c.render(json!({ "type": "stages:done", "id": "build", "completed": 7 }));
         assert_eq!(
             c.out(),
@@ -826,6 +834,7 @@ mod tests {
                 "▤ build — stage 3/7 accepted",
                 "▤ other — stage 01-x accepted",
                 "▤ build — stage '03-api' rejected after 3 attempt(s), handed to a human",
+                "▤ build — stage '03-api' rejected at review, back to 'plan' to replan",
                 "▤ build finished 7 stages",
             ]
         );

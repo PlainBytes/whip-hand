@@ -958,6 +958,34 @@ describe('WorkflowEditor: a stages step', () => {
     expect(wf.steps[1]).toMatchObject({ kind: 'stages', max_retries: 0 });
   });
 
+  it('Replan sets replan on a stages step, and saving keeps it', async () => {
+    const { transport } = renderEditor(STAGED_WORKFLOW);
+    fireEvent.click(screen.getByTestId('step-collapse-build'));
+    const field = within(screen.getByTestId('step-card-build')).getByLabelText(/^Replan/);
+    expect(field).toHaveValue('');
+    fireEvent.change(field, { target: { value: 'plan' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    const req = await lastRequest(transport, 'updateWorkflow');
+    const wf = (req.params as { workflow: Workflow }).workflow;
+    expect(wf.steps[1]).toMatchObject({ kind: 'stages', replan: 'plan' });
+  });
+
+  it('clearing Replan drops the field on save', async () => {
+    const withReplan: Workflow = {
+      ...STAGED_WORKFLOW,
+      steps: STAGED_WORKFLOW.steps.map(s => (s.id === 'build' ? { ...s, replan: 'plan' } : s)),
+    };
+    const { transport } = renderEditor(withReplan);
+    fireEvent.click(screen.getByTestId('step-collapse-build'));
+    const field = within(screen.getByTestId('step-card-build')).getByLabelText(/^Replan/);
+    expect(field).toHaveValue('plan');
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    const req = await lastRequest(transport, 'updateWorkflow');
+    const wf = (req.params as { workflow: Workflow }).workflow;
+    expect((wf.steps[1] as { replan?: string }).replan).toBeUndefined();
+  });
+
   it('a blank Stage files is flagged on the field at Save', async () => {
     const { transport } = renderEditor(STAGED_WORKFLOW, {
       validator: reporting(steps => (blank(field(steps, 'build', 'items'))

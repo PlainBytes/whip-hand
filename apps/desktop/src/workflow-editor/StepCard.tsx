@@ -319,6 +319,18 @@ function StagesFields({
           onChange={(_e, data) => patch({ max_retries: nonNegativeOrUndefined(data.value) })}
         />
       </Field>
+      <Field
+        label="Replan"
+        hint="Id of an earlier loop a rejected stage goes back to, instead of retrying. Blank = retry."
+        validationState={fieldErrors?.replan ? 'error' : 'none'}
+        validationMessage={fieldErrors?.replan}
+      >
+        <Input
+          className="wh-mono"
+          value={step.replan ?? ''}
+          onChange={(_e, data) => patch({ replan: data.value === '' ? undefined : data.value })}
+        />
+      </Field>
     </div>
   );
 }

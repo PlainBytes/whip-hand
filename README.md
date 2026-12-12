@@ -18,12 +18,12 @@ is clean and you sign it off. Every run keeps its log and the files its steps wr
 
 ## Install
 
-Whiphand comes as `whiphand`, the CLI and terminal UI in one file (Linux x86_64 and Windows
-x86_64), and as a desktop app (`.deb`, `.AppImage` or Windows installer); the `.deb` and the
+Whiphand comes as `whiphand`, the CLI and terminal UI in one file (macOS on Apple silicon,
+Linux x86_64 and arm64, Windows x86_64), and as a desktop app (`.deb`, `.AppImage` or Windows installer); the `.deb` and the
 Windows installer also install `whiphand`. Get them from the [releases](https://github.com/PlainBytes/whip-hand/releases), or:
 
 ```sh
-# Linux: into ~/.local/bin, checked against the release's SHA256SUMS
+# Linux and macOS: into ~/.local/bin, checked against the release's SHA256SUMS
 curl -fsSL https://raw.githubusercontent.com/PlainBytes/whip-hand/main/scripts/install/install.sh | sh
 ```
 

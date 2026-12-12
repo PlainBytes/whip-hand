@@ -15,7 +15,7 @@ use std::ops::Range;
 
 use saphyr_parser::{Event, Parser};
 
-use crate::raw::parse_yaml;
+use crate::raw::{Raw, parse_yaml};
 use crate::schema::{WORKFLOW_FORMAT_VERSION, newer_format_problem, validate_workflow_draft};
 use crate::types::Workflow;
 
@@ -227,7 +227,7 @@ impl<'a> Document<'a> {
                 },
             }
         }
-        let root = root.ok_or_else(|| MigrateRefusal::Invalid(vec!["the file is empty".into()]))?;
+        let root = root.ok_or_else(|| MigrateRefusal::Invalid(vec![NO_WORKFLOW.into()]))?;
         Ok(Document { text, root })
     }
 
@@ -263,7 +263,7 @@ fn stamp_version(doc: &Document) -> Result<Option<Change>, MigrateRefusal> {
     let indent = &doc.text[line_start..first.start];
     if !indent.bytes().all(|b| b == b' ') {
         return Err(MigrateRefusal::Unsafe(
-            "the workflow's first key does not start its own line; move it to a line of its own, then migrate again".into(),
+            "the workflow's first key is not a plain 'key:' line (such as a '? key' entry); write it as 'key: value' on a line of its own, then migrate again".into(),
         ));
     }
     Ok(Some(Change {
@@ -280,10 +280,16 @@ fn stamp_version(doc: &Document) -> Result<Option<Change>, MigrateRefusal> {
     }))
 }
 
+/// The problem for a file that is empty, comments only, or a bare null.
+const NO_WORKFLOW: &str = "the file has no workflow in it";
+
 /// Parses and validates `text` the way a run would (`parse_workflow`), as a
 /// refusal when it fails.
 fn validated(text: &str) -> Result<Workflow, MigrateRefusal> {
     let raw = parse_yaml(text).map_err(|e| MigrateRefusal::Yaml(e.to_string()))?;
+    if matches!(raw, Raw::Null) {
+        return Err(MigrateRefusal::Invalid(vec![NO_WORKFLOW.into()]));
+    }
     if let Some(problem) = newer_format_problem(&raw) {
         return Err(MigrateRefusal::Newer(problem));
     }
@@ -481,6 +487,27 @@ mod tests {
             migrate_workflow_text("version: 3\nname: w\nnew_key: x\n"),
             Err(MigrateRefusal::Newer(problem)) if problem.contains("version 3")
         ));
+    }
+
+    #[test]
+    fn an_empty_or_comment_only_file_has_no_workflow_in_it() {
+        for text in ["", "\n", "# only a comment\n", "---\n", "~\n"] {
+            assert_eq!(
+                migrate_workflow_text(text),
+                Err(MigrateRefusal::Invalid(vec![NO_WORKFLOW.into()])),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_first_key_that_is_not_a_plain_key_line() {
+        let text = format!("? name\n: w\n{STEPS}");
+        let reason = unsafe_reason(&text, RULES);
+        assert_eq!(
+            reason,
+            "the workflow's first key is not a plain 'key:' line (such as a '? key' entry); write it as 'key: value' on a line of its own, then migrate again"
+        );
     }
 
     /// Renames step key `from` to `to` on every top-level step: the test

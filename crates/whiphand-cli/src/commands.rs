@@ -2,7 +2,7 @@
 //! Usage errors exit 2; a run that legitimately failed exits 1; anything
 //! thrown in TS is a `Thrown`, which `main` prints and exits 1 with.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tokio_util::sync::CancellationToken;
 use whiphand_core::canonicalize::open_workspace;
@@ -14,6 +14,7 @@ use whiphand_core::config_home::global_workflows_dir;
 use whiphand_core::config_home::{global_config_path, host_config_home};
 use whiphand_core::doctor::config::{global_doctor_config_path, load_doctor_config};
 use whiphand_core::doctor::tools::{detect_tools, doctor_report};
+use whiphand_core::durable_fs::{rename_replacing, temp_name_for};
 use whiphand_core::engine::attachments::{AttachmentSource, validate_attachments};
 use whiphand_core::engine::resume::{ResumePlan, plan_resume};
 use whiphand_core::engine::runner::{RunError, RunOptions, run_workflow};
@@ -21,6 +22,7 @@ use whiphand_core::engine::worktree::{
     RemoveWorktree, busy_run, lock_claims, record_from_manifest, remove_sync, sharing_runs,
 };
 use whiphand_core::js::number_to_string;
+use whiphand_core::migrate::{MigrateRefusal, migrate_workflow_text};
 use whiphand_core::node_path;
 use whiphand_core::process::container::Container;
 use whiphand_core::scaffold::{
@@ -588,25 +590,30 @@ pub fn config_set(key: &str, value: &str, global: bool, dir: &str) -> CmdResult 
 
 // ---------------------------------------------------------------- validate
 
-/// The text `validate` checks: stdin for `-`, otherwise the workflow `run`
-/// would resolve. A reference that resolves to nothing, or a file that
-/// cannot be read, is a usage error.
-fn validate_source(reference: &str, dir: &str) -> Result<String, String> {
+/// The bytes of the workflow `reference` names: stdin for `-` (no path),
+/// otherwise the file `run` would resolve, with its path. A reference that
+/// resolves to nothing, or a file that cannot be read, is a usage error.
+fn read_workflow_source(reference: &str, dir: &str) -> Result<(Option<PathBuf>, Vec<u8>), String> {
     if reference == "-" {
         use std::io::Read;
         let mut bytes = Vec::new();
         std::io::stdin()
             .read_to_end(&mut bytes)
             .map_err(|e| format!("cannot read stdin: {e}"))?;
-        return Ok(String::from_utf8_lossy(&bytes).into_owned());
+        return Ok((None, bytes));
     }
     let workdir = node_path::resolve(dir);
     let resolved = resolve_workflow_path(reference, Path::new(&workdir), &host_config_home())?;
-    std::fs::read(&resolved.path)
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .map_err(|e| {
-            whiphand_core::process::launch::node_error_message(&e, &resolved.path.to_string_lossy())
-        })
+    let bytes = std::fs::read(&resolved.path).map_err(|e| {
+        whiphand_core::process::launch::node_error_message(&e, &resolved.path.to_string_lossy())
+    })?;
+    Ok((Some(resolved.path), bytes))
+}
+
+/// The text `validate` checks: stdin for `-`, otherwise the workflow `run`
+/// would resolve.
+fn validate_source(reference: &str, dir: &str) -> Result<String, String> {
+    read_workflow_source(reference, dir).map(|(_, b)| String::from_utf8_lossy(&b).into_owned())
 }
 
 /// `whiphand validate`: the checks the editor's `validateWorkflow` runs,
@@ -637,6 +644,83 @@ pub fn validate(reference: &str, dir: &str) -> CmdResult {
     });
     out_line(&lines.join("\n"));
     Ok(if n == 0 { 0 } else { 1 })
+}
+
+// ---------------------------------------------------------------- migrate
+
+/// `whiphand migrate`: rewrites a workflow file into the current format in
+/// place, or for `-` from stdin to stdout. Prints `migrated: <path>` and one
+/// indented line per change, `up to date: <path>`, or one `error:` line per
+/// reason it was left alone; on stdout for a file, on stderr for `-` (whose
+/// stdout is the workflow). Exit 0 when the file is current, 1 when it was
+/// refused, 2 when it could not be found or read.
+pub fn migrate(reference: &str, dir: &str) -> CmdResult {
+    let (path, bytes) = match read_workflow_source(reference, dir) {
+        Ok(source) => source,
+        Err(message) => {
+            err_line(&format!("✘ {message}"));
+            return Ok(USAGE_ERROR);
+        }
+    };
+    let say: fn(&str) = if path.is_some() { out_line } else { err_line };
+    let shown = path
+        .as_ref()
+        .map_or_else(|| "stdin".to_string(), |p| p.display().to_string());
+    // Rewriting lossily decoded text would change the bytes it could not decode.
+    let Ok(text) = String::from_utf8(bytes) else {
+        say("error: the file is not UTF-8 text");
+        return Ok(1);
+    };
+    match migrate_workflow_text(&text) {
+        Ok(None) => {
+            if path.is_none() {
+                out_raw(&text);
+            }
+            say(&format!("up to date: {shown}"));
+            Ok(0)
+        }
+        Ok(Some(migrated)) => {
+            match &path {
+                Some(path) => write_in_place(path, migrated.text.as_bytes()).map_err(|e| {
+                    Thrown::error(whiphand_core::process::launch::node_error_message(
+                        &e,
+                        &path.to_string_lossy(),
+                    ))
+                })?,
+                None => out_raw(&migrated.text),
+            }
+            let lines: Vec<String> = std::iter::once(format!("migrated: {shown}"))
+                .chain(migrated.changes.iter().map(|c| format!("  {c}")))
+                .collect();
+            say(&lines.join("\n"));
+            Ok(0)
+        }
+        Err(refusal) => {
+            let reasons = match refusal {
+                MigrateRefusal::Invalid(problems) => problems,
+                other => vec![other.to_string()],
+            };
+            let lines: Vec<String> = reasons.iter().map(|r| format!("error: {r}")).collect();
+            say(&lines.join("\n"));
+            Ok(1)
+        }
+    }
+}
+
+/// Replaces `path`'s contents atomically: a temp file beside it, given the
+/// file's permissions, renamed over it. A symlink is followed, so the file it
+/// names is rewritten and the link is kept.
+fn write_in_place(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let target = std::fs::canonicalize(path)?;
+    let permissions = std::fs::metadata(&target)?.permissions();
+    let tmp = temp_name_for(&target);
+    let result = std::fs::write(&tmp, data)
+        .and_then(|()| std::fs::set_permissions(&tmp, permissions))
+        .and_then(|()| rename_replacing(&tmp, &target));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 // ---------------------------------------------------------------- workflow-reference

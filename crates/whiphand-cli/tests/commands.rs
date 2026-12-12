@@ -2136,6 +2136,269 @@ fn validate_a_missing_file_is_a_usage_error() {
     );
 }
 
+// ------------------------------------------------------------------ migrate
+
+const MIGRATE_STEPS: &str = "steps:\n  - id: a\n    kind: command\n    run: echo a\n";
+const STAMPED_LINE: &str = "  added 'version: 1', the format the file is written in";
+
+impl Env {
+    /// `whiphand migrate - -C <workspace>` with `text` on stdin.
+    fn migrate_stdin(&self, text: &str) -> Out {
+        use std::io::Write;
+        let ws = self.ws().to_string_lossy().into_owned();
+        let mut child = self
+            .command(&["migrate", "-", "-C", &ws], self.ws())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        Out(child.wait_with_output().unwrap())
+    }
+
+    /// The file names in the workspace's top folder, to see no temp file is left.
+    fn top_files(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(self.ws())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+/// A time well before now, so a rewrite would show in the mtime.
+fn backdate(path: &Path) -> std::time::SystemTime {
+    let then = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(then)
+        .unwrap();
+    then
+}
+
+#[test]
+fn migrate_stamps_the_version_in_place() {
+    let e = Env::new();
+    let text = format!(
+        "# A workflow.\r\nname: w # its name\r\n{}",
+        MIGRATE_STEPS.replace('\n', "\r\n")
+    );
+    let path = e.write("w.yaml", &text);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+    }
+    let out = e.run(&["migrate", "w.yaml"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert!(out.stderr().is_empty(), "{}", out.stderr());
+    let stdout = out.stdout();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{stdout}");
+    assert!(
+        lines[0].starts_with("migrated: ") && lines[0].ends_with("w.yaml"),
+        "{stdout}"
+    );
+    assert_eq!(lines[1], STAMPED_LINE);
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        format!(
+            "# A workflow.\r\nversion: 1\r\nname: w # its name\r\n{}",
+            MIGRATE_STEPS.replace('\n', "\r\n")
+        )
+        .into_bytes()
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+    }
+    assert_eq!(e.top_files(), vec!["w.yaml"]);
+    // Done once, it is up to date.
+    let again = e.run(&["migrate", "w.yaml"]);
+    assert_eq!(again.code(), 0, "{}", again.stdout());
+    assert!(
+        again.stdout().starts_with("up to date: "),
+        "{}",
+        again.stdout()
+    );
+}
+
+#[test]
+fn migrate_leaves_an_up_to_date_file_untouched() {
+    let e = Env::new();
+    let text = format!("name: w\nversion: 1\n{MIGRATE_STEPS}");
+    let path = e.write("w.yaml", &text);
+    let then = backdate(&path);
+    let out = e.run(&["migrate", "w.yaml"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    let stdout = out.stdout();
+    assert_eq!(stdout.lines().count(), 1, "{stdout}");
+    assert!(
+        stdout.starts_with("up to date: ") && stdout.ends_with("w.yaml\n"),
+        "{stdout}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), then);
+}
+
+#[test]
+fn migrate_resolves_a_workflow_by_name() {
+    let e = Env::new();
+    let path = e.write(
+        ".whiphand/workflows/w.yaml",
+        &format!("name: w\n{MIGRATE_STEPS}"),
+    );
+    let out = e.run(&["migrate", "w"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        format!("version: 1\nname: w\n{MIGRATE_STEPS}")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn migrate_rewrites_the_file_a_symlink_names() {
+    let e = Env::new();
+    let real = e.write("real.yaml", &format!("name: w\n{MIGRATE_STEPS}"));
+    std::os::unix::fs::symlink(&real, e.ws().join("link.yaml")).unwrap();
+    let out = e.run(&["migrate", "link.yaml"]);
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert!(
+        std::fs::symlink_metadata(e.ws().join("link.yaml"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&real).unwrap(),
+        format!("version: 1\nname: w\n{MIGRATE_STEPS}")
+    );
+}
+
+#[test]
+fn migrate_refuses_an_invalid_file_and_writes_nothing() {
+    let e = Env::new();
+    let text = "name: w\nsteps: []\nmodel: x\n";
+    let path = e.write("bad.yaml", text);
+    let then = backdate(&path);
+    let out = e.run(&["migrate", "bad.yaml"]);
+    assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+    assert_eq!(
+        out.stdout(),
+        "error: workflow: 'model' belongs on a step, not on the workflow\n"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), then);
+
+    // One line per problem.
+    e.write(
+        "two.yaml",
+        "name: w\nsteps:\n  - id: a\n    kind: command\n    run: echo a\n  - id: a\n    kind: command\n    run: echo b\n  - id: l\n    kind: loop\n    until: nowhere\n    steps:\n      - id: b\n        kind: command\n        run: echo b\n",
+    );
+    let out = e.run(&["migrate", "two.yaml"]);
+    assert_eq!(out.code(), 1, "{}", out.stdout());
+    let stdout = out.stdout();
+    assert!(stdout.lines().count() >= 2, "{stdout}");
+    assert!(stdout.lines().all(|l| l.starts_with("error: ")), "{stdout}");
+
+    // A file with no workflow in it, and one that cannot be rewritten safely.
+    e.write("empty.yaml", "# nothing yet\n");
+    let out = e.run(&["migrate", "empty.yaml"]);
+    assert_eq!(out.code(), 1, "{}", out.stdout());
+    assert_eq!(out.stdout(), "error: the file has no workflow in it\n");
+    let flow = "{ name: w, steps: [{ id: a, kind: command, run: echo a }] }\n";
+    let path = e.write("flow.yaml", flow);
+    let out = e.run(&["migrate", "flow.yaml"]);
+    assert_eq!(out.code(), 1, "{}", out.stdout());
+    assert!(
+        out.stdout().starts_with("error: ") && out.stdout().contains("flow mapping"),
+        "{}",
+        out.stdout()
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), flow);
+}
+
+#[test]
+fn migrate_refuses_a_newer_format() {
+    let e = Env::new();
+    let text = format!("version: 2\nname: w\n{MIGRATE_STEPS}");
+    let path = e.write("new.yaml", &text);
+    let out = e.run(&["migrate", "new.yaml"]);
+    assert_eq!(out.code(), 1, "{}{}", out.stdout(), out.stderr());
+    assert_eq!(
+        out.stdout(),
+        "error: workflow: this file uses workflow format version 2, but this Whiphand reads up to version 1 — upgrade Whiphand to use it\n"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+}
+
+#[test]
+fn migrate_a_missing_file_is_a_usage_error() {
+    let e = Env::new();
+    let out = e.run(&["migrate", "missing/nope.yaml"]);
+    assert_eq!(out.code(), 2, "{}{}", out.stdout(), out.stderr());
+    assert!(out.stdout().is_empty(), "{}", out.stdout());
+    assert!(out.stderr().contains("not found"), "{}", out.stderr());
+    let out = e.run(&["migrate", "nope"]);
+    assert_eq!(out.code(), 2);
+    assert!(
+        out.stderr().contains("'nope' not found"),
+        "{}",
+        out.stderr()
+    );
+}
+
+#[test]
+fn migrate_reads_stdin_and_writes_stdout() {
+    let e = Env::new();
+    let out = e.migrate_stdin(&format!("name: w\n{MIGRATE_STEPS}"));
+    assert_eq!(out.code(), 0, "{}{}", out.stdout(), out.stderr());
+    assert_eq!(
+        out.stdout(),
+        format!("version: 1\nname: w\n{MIGRATE_STEPS}")
+    );
+    assert_eq!(out.stderr(), format!("migrated: stdin\n{STAMPED_LINE}\n"));
+
+    let current = format!("version: 1\nname: w\n{MIGRATE_STEPS}");
+    let out = e.migrate_stdin(&current);
+    assert_eq!(out.code(), 0, "{}", out.stderr());
+    assert_eq!(out.stdout(), current);
+    assert_eq!(out.stderr(), "up to date: stdin\n");
+
+    let out = e.migrate_stdin(&format!("version: 2\nname: w\n{MIGRATE_STEPS}"));
+    assert_eq!(out.code(), 1, "{}", out.stderr());
+    assert!(out.stdout().is_empty(), "{}", out.stdout());
+    assert!(
+        out.stderr()
+            .starts_with("error: workflow: this file uses workflow format version 2"),
+        "{}",
+        out.stderr()
+    );
+
+    let out = e.migrate_stdin("name: [unclosed\n");
+    assert_eq!(out.code(), 1);
+    assert!(out.stdout().is_empty(), "{}", out.stdout());
+    assert!(
+        out.stderr().starts_with("error: YAML parse error: "),
+        "{}",
+        out.stderr()
+    );
+    assert_eq!(e.top_files(), Vec::<String>::new());
+}
+
 // ------------------------------------------------------------ workflow-reference
 
 #[test]

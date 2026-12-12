@@ -36,3 +36,9 @@ test('issue config disables blank issues and links to this repository', () => {
     );
   }
 });
+
+test('CODE_OF_CONDUCT.md exists and has no contact placeholder', () => {
+  const text = read('CODE_OF_CONDUCT.md');
+  assert.ok(text.length > 0);
+  assert.ok(!text.includes('[INSERT'), 'placeholder left in CODE_OF_CONDUCT.md');
+});

@@ -35,8 +35,8 @@ Decisions carried in from research and from direct discussion:
 
 ## Why the three runner CLIs make a thin adapter layer viable
 
-All flags below were confirmed directly against `claude --help` and `copilot --help` at
-the time this table was written — not taken from memory or documentation that could be
+All flags below were confirmed directly against `claude --help`, `copilot --help` and
+`opencode run --help` at the time this table was written — not taken from memory or documentation that could be
 stale. Re-check against a current install before relying on an exact flag spelling; `whiphand
 doctor` reports the installed versions.
 
@@ -167,7 +167,7 @@ doesn't have (e.g. `mode: interactive` on an adapter without `sessionResume`) mu
 
 A headless step's stdout is a pure side-channel — the model writes its artifact through
 its own Write tool, and the verdict is read back out of that *file* — so `headless()`
-switches both runners to structured output and sets `SpawnSpec.progress.format`. Whoever
+switches every runner to structured output and sets `SpawnSpec.progress.format`. Whoever
 spawns the process (the CLI, or the desktop's agent) hands raw lines back through
 `spawnHeadless`'s optional `onLine`; only `crates/whiphand-core/src/engine/progress.rs` parses
 them, so neither frontend knows a runner's schema.

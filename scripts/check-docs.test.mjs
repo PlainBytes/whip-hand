@@ -123,7 +123,7 @@ test('a short-only option must appear somewhere on the CLI page', () => {
   });
 });
 
-const shapeWith = fields => `fn x() {\n${fields}\n    let steps = field!(cx, m, "steps", f);\n    let kind = m.get("kind");\n}\n`;
+const shapeWith = fields => `fn x() {\n${fields}\n    let steps = field!(cx, m, "steps", f);\n    let prompt = field!(cx, m, "prompt", f);\n    let model = field!(cx, m, "model", f);\n    let kind = m.get("kind");\n}\n`;
 
 test('schemaKeys finds the root keys and keys from every scrape pattern', () => {
   const keys = schemaKeys(repoRoot);
@@ -139,8 +139,8 @@ test('codeSpans keeps inline code and fenced lines, and drops prose', () => {
 test('a workflow key missing from the reference and the guides is reported', () => {
   withRepo({
     'crates/whiphand-core/src/schema/shape.rs': shapeWith('    let v = field!(cx, m, "version", f);'),
-    'crates/whiphand-core/reference/workflow-authoring.md': '`steps` `kind`\n',
-    'docs/guides/a.md': '# A\n\n`steps` `kind`\n',
+    'crates/whiphand-core/reference/workflow-authoring.md': '`steps` `kind` `prompt` `model`\n',
+    'docs/guides/a.md': '# A\n\n`steps` `kind` `prompt` `model`\n',
   }, root => {
     assert.deepEqual(checkKeyDocs(root), [
       "crates/whiphand-core/reference/workflow-authoring.md: the workflow key 'version' is never named in code",
@@ -152,10 +152,21 @@ test('a workflow key missing from the reference and the guides is reported', () 
 test('a workflow key named only in prose is reported', () => {
   withRepo({
     'crates/whiphand-core/src/schema/shape.rs': shapeWith('    let v = field!(cx, m, "version", f);'),
-    'crates/whiphand-core/reference/workflow-authoring.md': '`steps` `kind` `version`\n',
-    'docs/guides/a.md': '# A\n\n`steps` `kind`\n\nThe version key is prose here.\n',
+    'crates/whiphand-core/reference/workflow-authoring.md': '`steps` `kind` `prompt` `model` `version`\n',
+    'docs/guides/a.md': '# A\n\n`steps` `kind` `prompt` `model`\n\nThe version key is prose here.\n',
   }, root => {
     assert.deepEqual(checkKeyDocs(root), ["docs/guides: the workflow key 'version' is never named in code"]);
+  });
+});
+
+test('a field! form the scrape no longer matches is reported, not passed', () => {
+  // The other patterns still find steps and kind; most keys would be lost.
+  const shape = 'fn x() {\n    let steps = fld!(cx, m, "steps", f);\n    let prompt = fld!(cx, m, "prompt", f);\n'
+    + '    let kind = m.get("kind");\n    only_keys(cx, m, &["steps", "kind"]);\n}\n';
+  withRepo({ 'crates/whiphand-core/src/schema/shape.rs': shape }, root => {
+    assert.deepEqual(checkKeyDocs(root), [
+      'crates/whiphand-core/src/schema/shape.rs: found no workflow keys; update schemaKeys in scripts/check-docs.mjs',
+    ]);
   });
 });
 

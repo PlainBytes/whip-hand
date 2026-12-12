@@ -208,13 +208,18 @@ const SHAPE_FILE = `${SCHEMA_DIR}/shape.rs`;
 /**
  * Every workflow key the schema reads, scraped from shape.rs (`field!` calls,
  * `cx.key("k"`, `.get("k")`, `only_keys` lists) and `ROOT_KEYS` in mod.rs.
- * Returns [] when shape.rs is absent.
+ * Returns [] when shape.rs is absent, and also when the `field!` scrape on its
+ * own misses `steps`, `prompt` or `model`: the other patterns and ROOT_KEYS
+ * still find a few keys, so without that a changed `field!` form would drop
+ * most keys and pass.
  */
 export function schemaKeys(root) {
   const shape = readMarkdown(path.join(root, SHAPE_FILE));
   if (shape === null) return [];
-  const keys = new Set();
-  for (const m of shape.matchAll(/field!\(\s*cx\s*,\s*\w+\s*,\s*"([^"]+)"/g)) keys.add(m[1]);
+  const fields = new Set();
+  for (const m of shape.matchAll(/field!\(\s*cx\s*,\s*\w+\s*,\s*"([^"]+)"/g)) fields.add(m[1]);
+  if (!['steps', 'prompt', 'model'].every(k => fields.has(k))) return [];
+  const keys = new Set(fields);
   for (const m of shape.matchAll(/\bcx\.key\(\s*"([^"]+)"/g)) keys.add(m[1]);
   for (const m of shape.matchAll(/\.get\(\s*"([^"]+)"\s*\)/g)) keys.add(m[1]);
   for (const m of shape.matchAll(/only_keys\([^;]*?&\[([^\]]*)\]/g)) {
@@ -249,7 +254,7 @@ const REFERENCE_PAGE = 'crates/whiphand-core/reference/workflow-authoring.md';
 export function checkKeyDocs(root) {
   const keys = schemaKeys(root);
   if (!existsSync(path.join(root, SHAPE_FILE))) return [];
-  if (keys.length === 0 || !keys.includes('steps') || !keys.includes('kind')) {
+  if (keys.length === 0 || !keys.includes('kind')) {
     return [`${SHAPE_FILE}: found no workflow keys; update schemaKeys in scripts/check-docs.mjs`];
   }
   const named = (code, key) => new RegExp(`(?<![\\w-])${key}(?![\\w-])`).test(code);

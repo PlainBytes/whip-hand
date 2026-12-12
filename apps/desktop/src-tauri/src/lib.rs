@@ -7,6 +7,10 @@ use tauri_plugin_fs::FsExt;
 mod agent;
 mod editor;
 mod notify;
+// Pure helpers are exercised by tests on every OS; only macOS uses them at
+// runtime, so the module is left out of non-macOS builds rather than dead.
+#[cfg(any(target_os = "macos", test))]
+mod shell_path;
 
 // Checks the path canonicalizes to a real directory and refuses the
 // filesystem root, but cannot verify it's the workspace the user actually
@@ -51,6 +55,10 @@ fn install_kind() -> &'static str {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First, while the process is still single-threaded: it sets PATH.
+    #[cfg(target_os = "macos")]
+    shell_path::apply();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())

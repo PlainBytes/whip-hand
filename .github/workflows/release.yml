@@ -129,7 +129,7 @@ jobs:
             whiphand-cli_*_arm64.deb
 
   # The desktop app, one leg per OS. Its bundle carries the CLI as a sidecar,
-  # which the "Build the web resource" step builds for itself.
+  # which the "Build the CLI sidecar" step builds for itself.
   build:
     needs: prepare
     permissions:

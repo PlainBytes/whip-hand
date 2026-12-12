@@ -14,7 +14,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-use whiphand_agent::{Client, ClientKind, Host};
+use whiphand_agent::{Client, Host};
 use whiphand_protocol as p;
 
 use crate::cmd::Then;
@@ -146,12 +146,9 @@ impl AgentClient {
     /// agent sends; it closes when the host is gone.
     pub fn connect(host: &Host) -> (AgentClient, mpsc::UnboundedReceiver<String>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        let client = host.connect(
-            ClientKind::Desktop,
-            Box::new(move |line| {
-                let _ = tx.send(line);
-            }),
-        );
+        let client = host.connect(Box::new(move |line| {
+            let _ = tx.send(line);
+        }));
         let client = AgentClient {
             client,
             next_id: 1,

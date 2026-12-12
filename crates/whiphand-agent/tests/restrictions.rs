@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use whiphand_agent::frontend::SessionTimings;
-use whiphand_agent::{Client, ClientKind, Host, HostConfig};
+use whiphand_agent::{Client, Host, HostConfig};
 
 struct Harness {
     _dir: tempfile::TempDir,
@@ -25,12 +25,9 @@ impl Harness {
         })
         .unwrap();
         let (tx, lines) = mpsc::channel();
-        let client = host.connect(
-            ClientKind::Desktop,
-            Box::new(move |l| {
-                let _ = tx.send(serde_json::from_str(&l).unwrap());
-            }),
-        );
+        let client = host.connect(Box::new(move |l| {
+            let _ = tx.send(serde_json::from_str(&l).unwrap());
+        }));
         Harness {
             _dir: dir,
             host: Some(host),

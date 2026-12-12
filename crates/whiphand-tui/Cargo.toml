@@ -7,9 +7,7 @@ description = "`whiphand tui`: a terminal front end on an in-process whiphand-ag
 publish = false
 
 [dependencies]
-# Without remote access: the TUI runs beside the desktop and must not bind
-# its port (docs/tui-plan.md, section 8).
-whiphand-agent = { path = "../whiphand-agent", default-features = false }
+whiphand-agent = { path = "../whiphand-agent" }
 whiphand-core = { path = "../whiphand-core" }
 whiphand-protocol = { path = "../whiphand-protocol" }
 crossterm = { version = "0.29", features = ["event-stream"] }

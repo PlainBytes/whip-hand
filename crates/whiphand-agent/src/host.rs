@@ -29,14 +29,6 @@ const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 /// Where a client receives its lines. Called on the engine thread.
 pub type Sink = Box<dyn Fn(String) + Send + 'static>;
 
-/// What a client may call: the desktop everything, a browser on the LAN the
-/// remote partition only.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClientKind {
-    Desktop,
-    Remote,
-}
-
 /// Where the agent keeps its own files.
 #[derive(Clone, Debug)]
 pub struct HostConfig {
@@ -55,18 +47,9 @@ impl HostConfig {
 }
 
 pub(crate) enum Msg {
-    Connect {
-        id: u64,
-        kind: ClientKind,
-        sink: Sink,
-    },
-    Line {
-        id: u64,
-        line: String,
-    },
-    Disconnect {
-        id: u64,
-    },
+    Connect { id: u64, sink: Sink },
+    Line { id: u64, line: String },
+    Disconnect { id: u64 },
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -115,9 +98,9 @@ impl Host {
         })
     }
 
-    pub fn connect(&self, kind: ClientKind, sink: Sink) -> Client {
+    pub fn connect(&self, sink: Sink) -> Client {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let _ = self.tx.send(Msg::Connect { id, kind, sink });
+        let _ = self.tx.send(Msg::Connect { id, sink });
         Client {
             id,
             tx: self.tx.clone(),
@@ -156,7 +139,6 @@ impl Drop for Host {
 }
 
 struct ClientEntry {
-    kind: ClientKind,
     sink: Sink,
 }
 
@@ -176,7 +158,6 @@ pub struct Agent {
 #[derive(Clone, Copy, Debug)]
 pub struct RequestCtx {
     pub client_id: u64,
-    pub kind: ClientKind,
 }
 
 impl Agent {
@@ -217,10 +198,8 @@ impl Agent {
 
     /// A client added on the engine thread itself (the session tests).
     #[cfg(all(test, unix))]
-    pub(crate) fn add_client(&self, id: u64, kind: ClientKind, sink: Sink) {
-        self.clients
-            .borrow_mut()
-            .insert(id, ClientEntry { kind, sink });
+    pub(crate) fn add_client(&self, id: u64, sink: Sink) {
+        self.clients.borrow_mut().insert(id, ClientEntry { sink });
     }
 
     fn send_to(&self, id: u64, line: String) {
@@ -229,8 +208,8 @@ impl Agent {
         }
     }
 
-    fn kind_of(&self, id: u64) -> Option<ClientKind> {
-        self.clients.borrow().get(&id).map(|c| c.kind)
+    fn is_connected(&self, id: u64) -> bool {
+        self.clients.borrow().contains_key(&id)
     }
 }
 
@@ -260,11 +239,8 @@ fn run(config: HostConfig, mut rx: mpsc::UnboundedReceiver<Msg>) {
             };
             let Some(msg) = msg else { break };
             match msg {
-                Msg::Connect { id, kind, sink } => {
-                    agent
-                        .clients
-                        .borrow_mut()
-                        .insert(id, ClientEntry { kind, sink });
+                Msg::Connect { id, sink } => {
+                    agent.clients.borrow_mut().insert(id, ClientEntry { sink });
                 }
                 Msg::Disconnect { id } => {
                     agent.clients.borrow_mut().remove(&id);
@@ -272,9 +248,9 @@ fn run(config: HostConfig, mut rx: mpsc::UnboundedReceiver<Msg>) {
                     agent.pty_sizes.borrow_mut().forget(id);
                 }
                 Msg::Line { id, line } => {
-                    let Some(kind) = agent.kind_of(id) else {
+                    if !agent.is_connected(id) {
                         continue;
-                    };
+                    }
                     let trimmed = line.trim();
                     if trimmed.is_empty() {
                         continue;
@@ -284,10 +260,7 @@ fn run(config: HostConfig, mut rx: mpsc::UnboundedReceiver<Msg>) {
                     // Each request runs on its own, so responses can come back
                     // out of order, as they did from the TS agent.
                     requests.spawn_local(async move {
-                        let ctx = RequestCtx {
-                            client_id: id,
-                            kind,
-                        };
+                        let ctx = RequestCtx { client_id: id };
                         // Its own task, so a handler that panics fails only
                         // its request; the caller still gets an answer.
                         let handler = {
@@ -362,13 +335,10 @@ mod tests {
         let dropped = Arc::new(AtomicBool::new(false));
         let flag = Flag(dropped.clone());
         let (tx, rx) = std_mpsc::channel();
-        let client = host.connect(
-            ClientKind::Desktop,
-            Box::new(move |line| {
-                let _ = &flag;
-                let _ = tx.send(line);
-            }),
-        );
+        let client = host.connect(Box::new(move |line| {
+            let _ = &flag;
+            let _ = tx.send(line);
+        }));
         client.send(r#"{"id":1,"method":"hello","params":{}}"#.into());
         let answer = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
         assert!(answer.starts_with(r#"{"id":1,"result":"#), "{answer}");

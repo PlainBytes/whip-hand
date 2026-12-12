@@ -560,7 +560,7 @@ mod tests {
     use whiphand_core::jsval::{JsValue, from_json};
 
     use super::*;
-    use crate::host::{ClientKind, HostConfig};
+    use crate::host::HostConfig;
 
     type Lines = Arc<Mutex<Vec<Value>>>;
 
@@ -577,7 +577,6 @@ mod tests {
         let sink = lines.clone();
         agent.add_client(
             1,
-            ClientKind::Desktop,
             Box::new(move |l| sink.lock().unwrap().push(serde_json::from_str(&l).unwrap())),
         );
         let job = agent.jobs.create(dir.to_string_lossy().into_owned(), None);
@@ -772,10 +771,7 @@ mod tests {
     }
 
     async fn resize(agent: &Rc<Agent>, job_id: &str, client: u64, cols: u32, rows: u32) -> Value {
-        let ctx = crate::host::RequestCtx {
-            client_id: client,
-            kind: ClientKind::Desktop,
-        };
+        let ctx = crate::host::RequestCtx { client_id: client };
         let p = json!({ "jobId": job_id, "cols": cols, "rows": rows });
         crate::job_handlers::call(agent, ctx, "ptyResize", &p)
             .await

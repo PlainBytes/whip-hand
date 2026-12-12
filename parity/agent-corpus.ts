@@ -7,7 +7,7 @@
  * cover the envelope, workflow files, config, dry runs, real runs with
  * command steps, manual gates, cancellation, resume, an interactive
  * terminal, run housekeeping, artifacts, app state, models and doctor, the
- * working diff, work directories, and remote access.
+ * working diff and work directories.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';

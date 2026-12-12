@@ -13,7 +13,7 @@ use tauri::ipc::Channel;
 use whiphand_agent::batch::{
     batched_sink, is_notification, WEBVIEW_BATCH_MAX_LINES, WEBVIEW_BATCH_WINDOW,
 };
-use whiphand_agent::{Client, ClientKind, Host, HostConfig};
+use whiphand_agent::{Client, Host, HostConfig};
 
 #[derive(Default)]
 pub struct AgentState(Mutex<Inner>);
@@ -100,7 +100,6 @@ pub fn agent_attach(
         },
     );
     let client = inner.host.as_ref().unwrap().connect(
-        ClientKind::Desktop,
         // The desktop UI reads step output from `whiphandEvent`'s `step:log`,
         // so the `stepLog` copy of each line never needs to cross the bridge.
         Box::new(move |line| {

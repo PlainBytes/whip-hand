@@ -23,4 +23,4 @@ pub mod runs;
 pub mod schema;
 pub mod scrollback;
 
-pub use host::{Client, ClientKind, Host, HostConfig, Sink};
+pub use host::{Client, Host, HostConfig, Sink};

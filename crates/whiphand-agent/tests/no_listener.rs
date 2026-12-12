@@ -5,7 +5,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
-use whiphand_agent::{ClientKind, Host, HostConfig};
+use whiphand_agent::{Host, HostConfig};
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -33,12 +33,9 @@ fn an_old_remote_access_config_opens_no_port_and_stays_untouched() {
 
     let host = Host::start(HostConfig::from_env()).unwrap();
     let (tx, rx) = mpsc::channel();
-    let client = host.connect(
-        ClientKind::Desktop,
-        Box::new(move |line| {
-            let _ = tx.send(line);
-        }),
-    );
+    let client = host.connect(Box::new(move |line| {
+        let _ = tx.send(line);
+    }));
 
     client.send(r#"{"id":1,"method":"hello","params":{}}"#.into());
     let hello = rx.recv_timeout(WAIT).unwrap();

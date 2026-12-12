@@ -17,22 +17,23 @@ by role (`plan`, `findings`, `report`) rather than by guessing a filename.
 ## Summary
 
 `whiphand` executes **workflows**: an ordered list of steps against a working folder, each step
-pinned to its own runner (`claude`, `copilot`, …), model, and tool policy. The canonical
-workflow is *plan* interactively with Opus → *execute* headlessly with Copilot/GPT →
-*review* headlessly with Haiku.
+pinned to its own runner (`claude`, `copilot`, `opencode`), model, and tool policy. The canonical
+workflow (`crates/whiphand-core/templates/iterate.yaml`) is *plan* interactively with Opus →
+*execute* headlessly with Sonnet → *review* with Opus, with Haiku writing the commit message.
 
 Decisions carried in from research and from direct discussion:
 
-1. Node + TypeScript.
+1. A Rust workspace (`crates/`); only the desktop webview is TypeScript.
 2. Plan-type steps are a **live interactive chat** in the terminal; execute/review steps
    run headless.
 3. Plan and review steps are read-only; only execute steps may modify the working tree.
 4. What happens after a review finds problems is **configurable per workspace**, not fixed
    by the tool.
-5. A future frontend is planned as **Tauri**, not a web server or Electron app. This shapes
-   the architecture from the start (see "The TTY seam" below) rather than being retrofitted.
+5. The desktop frontend is **Tauri** (`apps/desktop`), not a web server or Electron app. This
+   shaped the architecture from the start (see "The TTY seam" below) rather than being
+   retrofitted.
 
-## Why the two target CLIs make a thin adapter layer viable
+## Why the three runner CLIs make a thin adapter layer viable
 
 All flags below were confirmed directly against `claude --help` and `copilot --help` at
 the time this table was written — not taken from memory or documentation that could be
@@ -121,8 +122,9 @@ each attach the human its own way:
 
 The CLI and the TUI are one executable, `whiphand`: `whiphand tui`, or bare
 `whiphand` when both stdin and stdout are a terminal (from a script or a pipe,
-bare `whiphand` stays the usage error). It ships on its own (a static Linux
-binary, a Windows exe, a `whiphand-cli` .deb, winget) and inside the desktop
+bare `whiphand` stays the usage error). It ships on its own (a static
+Linux binary for x86_64 and aarch64, a macOS binary for Apple silicon, a Windows x86_64 exe, the
+install scripts, a `whiphand-cli` .deb for amd64 and arm64, winget) and inside the desktop
 bundle as a sidecar. The desktop's own executable is `whiphand-desktop`, and
 `whiphand desktop` starts it, so `whiphand` is the one name a user types.
 
@@ -517,8 +519,8 @@ step", below). See "Stages", below, for `kind: stages` in full.
 
 `enabled` belongs on a step, not on the workflow — putting it (or any other unknown key) at
 the workflow root fails to parse with `workflow: '<key>' belongs on a step, not on the
-workflow`, naming the key. This is a root-level allow-list (`name`, `description`, `inputs`,
-`on_findings`, `steps`), separate from the per-step misplaced-field diagnostic that catches a
+workflow`, naming the key. This is a root-level allow-list (`ROOT_KEYS` in
+`crates/whiphand-core/src/schema/mod.rs`), separate from the per-step misplaced-field diagnostic that catches a
 `run:` on a step that forgot `kind: command`: that one maps a field to the single step kind
 that owns it, and `enabled` has no single owner — it is valid on every kind — so it cannot be
 registered there and gets its own check instead.
@@ -2457,7 +2459,8 @@ source of truth for how the app looks; this section records only how Whiphand wi
 ## Out of scope
 
 DAG or parallel steps, `codex`/`gemini` adapters, per-step git worktree isolation, merging a run's branch back, and
-spend ceilings/telemetry (`max_spend_usd` — cycles are bounded by `max_iterations` only).
+telemetry. (Spend is bounded by a step's `max_budget_usd`, a run's `budget:`, `--max-cost` and
+`--extra-budget`.)
 These are plausible follow-ups, not commitments.
 
 ## Releases

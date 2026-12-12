@@ -43,9 +43,12 @@ and its absence after the resume shows that `first` did not run again.
 
 The store records the workspace as an absolute path (`workdir` in `run.json`),
 and early versions also recorded each artifact as one (`steps[].artifact`), as
-do the events in `events.ndjson` and `run.log`. The generator runs in a fixed
-folder, `<os temp dir>/whiphand-corpus/ws`, so these paths point there. The
-test does not rely on them: it resumes with its own workspace (the engine takes
+do the events in `events.ndjson` and `run.log`. The generator runs in a new
+private folder with a random name, `<os temp dir>/whiphand-corpus-<random>`,
+and before keeping a run folder rewrites that folder's path in its text files
+to the fixed `<os temp dir>/whiphand-corpus` (the symlinked macOS temp dir's
+real path too), so these paths point there and a regenerated fixture differs
+only where the run did. The test does not rely on them: it resumes with its own workspace (the engine takes
 the workspace from the caller, not from `workdir`) and only checks that a
 recorded artifact path ends in the artifact's file name.
 
@@ -53,7 +56,8 @@ recorded artifact path ends in the artifact's file name.
 
 Since version 5, `run.json` records `pidScope`: the platform, the machine's
 hostname and a PID-namespace id. The generator replaces the hostname there with
-`corpus-host`, the only change it makes to a run folder. The scope only matters
+`corpus-host`, the only change it makes to a run folder besides the temp
+folder's path (above). The scope only matters
 for a run still marked running, and every corpus run is failed. It then refuses
 to keep a folder that names the machine, the user, the home folder or a value
 from the caller's environment; the old CLI runs with PATH, a temp home and, on
@@ -124,9 +128,8 @@ release's CLI there (`npm ci` for the TypeScript CLI up to 0.3.x; `cargo build
 -p whiphand-cli` into a target folder in the temp folder for the Rust CLI from
 0.4.0), runs it, copies the run folder here and updates `index.json` (the entries already there
 keep their fields; a `pending` change it ships is resolved, see above). It never
-checks the tag out in your working tree. The temp folder is
-`<os temp dir>/whiphand-corpus`; the script refuses to start while it exists,
-so remove a leftover one first.
+checks the tag out in your working tree. The temp folder is a new
+`<os temp dir>/whiphand-corpus-<random>`, removed when the script ends.
 
 Generating is supported on Linux and macOS: on Windows the temp folder sits
 under `%USERPROFILE%`, so the generator would refuse every run folder for

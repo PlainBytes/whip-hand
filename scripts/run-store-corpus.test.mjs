@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { CORPUS_HOST, addEntry, corpusEnv, scrubHostname } from './run-store-corpus.mjs';
+import { CORPUS_HOST, addEntry, corpusEnv, scrubHostname, scrubTempDir } from './run-store-corpus.mjs';
 
 // The corpus generator runs an old CLI on the caller's machine and keeps what
 // it writes, so nothing of the caller's may reach the run or the kept files:
@@ -90,6 +90,55 @@ test('scrubHostname leaves another host, or a longer name, alone', () => {
   ]) {
     assert.equal(scrub(text, 'box', 'linux'), text);
   }
+});
+
+// The run happens in a random private temp folder; the kept files name the
+// fixed one, so a regenerated fixture differs only where the run did.
+
+const ACTUAL = '/tmp/whiphand-corpus-abc123';
+const FIXED = '/tmp/whiphand-corpus';
+
+test('scrubTempDir moves the folder and every path under it to the fixed folder', () => {
+  const text = '{"workdir": "/tmp/whiphand-corpus-abc123/ws",\n'
+    + '"WHIPHAND_BIN":"/tmp/whiphand-corpus-abc123/target/debug/whiphand",\n'
+    + '"root":"/tmp/whiphand-corpus-abc123"}\n'
+    + 'wrote artifact /tmp/whiphand-corpus-abc123/ws/x.log (86B)\n';
+  assert.equal(
+    scrubTempDir(text, ACTUAL, FIXED),
+    '{"workdir": "/tmp/whiphand-corpus/ws",\n'
+    + '"WHIPHAND_BIN":"/tmp/whiphand-corpus/target/debug/whiphand",\n'
+    + '"root":"/tmp/whiphand-corpus"}\n'
+    + 'wrote artifact /tmp/whiphand-corpus/ws/x.log (86B)\n',
+  );
+});
+
+test('scrubTempDir maps the real path of a symlinked temp dir to its own fixed form', () => {
+  const real = '/private/var/folders/xy/T/whiphand-corpus-abc123';
+  const link = '/var/folders/xy/T/whiphand-corpus-abc123';
+  const pairs = [
+    [real, '/private/var/folders/xy/T/whiphand-corpus'],
+    [link, '/var/folders/xy/T/whiphand-corpus'],
+  ];
+  const text = `"${real}/ws" "${link}/ws"`;
+  assert.equal(
+    pairs.reduce((t, [a, f]) => scrubTempDir(t, a, f), text),
+    '"/private/var/folders/xy/T/whiphand-corpus/ws" "/var/folders/xy/T/whiphand-corpus/ws"',
+  );
+});
+
+test('scrubTempDir leaves a longer name or another folder alone', () => {
+  for (const text of [
+    '/tmp/whiphand-corpus-abc123x/ws',
+    '/tmp/whiphand-corpus-abc123.old',
+    '/tmp/whiphand-corpus-abc124/ws',
+    '/tmp/whiphand-corpus/ws',
+  ]) {
+    assert.equal(scrubTempDir(text, ACTUAL, FIXED), text);
+  }
+});
+
+test('scrubTempDir treats the folder path literally, not as a pattern', () => {
+  assert.equal(scrubTempDir('/t/a.b+c/ws /t/aXb+c/ws', '/t/a.b+c', '/t/f'), '/t/f/ws /t/aXb+c/ws');
 });
 
 // Adding a release's run resolves the pending run-store change it ships, so

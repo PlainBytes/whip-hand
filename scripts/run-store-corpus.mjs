@@ -25,8 +25,9 @@
  * Run by hand, once per release; needs git and tar, plus npm (TypeScript CLI)
  * or cargo (Rust CLI). The build may use the network (`npm ci`; cargo only
  * when its registry cache lacks a crate). The workflow itself spawns no agent
- * and uses no network. The temp folder is fixed, `<os temp dir>/whiphand-corpus`;
- * the script refuses to start while it exists.
+ * and uses no network. The temp folder is a new private one,
+ * `<os temp dir>/whiphand-corpus-<random>`; before anything is kept, its path
+ * is rewritten in the run folder to the fixed `<os temp dir>/whiphand-corpus`.
  *
  * Generating is supported on Linux and macOS only: on Windows the temp folder
  * sits under %USERPROFILE%, so every kept file would name the home folder and
@@ -182,6 +183,40 @@ export function scrubHostname(file, host = os.hostname(), platform = process.pla
   if (scrubbed !== text) fs.writeFileSync(file, scrubbed);
 }
 
+/**
+ * `text` with every path under the temp folder `actual` moved under `fixed`:
+ * `actual` itself, or `actual` followed by anything that cannot continue a
+ * folder name (`/`, a quote, a space, the end). A longer name that merely
+ * starts with `actual` (`…/whiphand-corpus-abc123x`) is left alone.
+ */
+export function scrubTempDir(text, actual, fixed) {
+  const escaped = actual.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`${escaped}(?![A-Za-z0-9._-])`, 'g'), () => fixed);
+}
+
+/**
+ * Rewrites the random temp folder's path to the fixed one in every UTF-8 file
+ * under `dir`, so a regenerated fixture differs only where the run did.
+ * `pairs` are [actual, fixed] pairs, applied in order. A file that is not
+ * valid UTF-8 is left as it is (a run folder holds only text; refuseLeaks
+ * still reads every file).
+ */
+function scrubTempDirs(dir, pairs) {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  for (const entry of fs.readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const full = path.join(entry.parentPath, entry.name);
+    let text;
+    try {
+      text = decoder.decode(fs.readFileSync(full));
+    } catch {
+      continue;
+    }
+    const scrubbed = pairs.reduce((t, [actual, fixed]) => scrubTempDir(t, actual, fixed), text);
+    if (scrubbed !== text) fs.writeFileSync(full, scrubbed);
+  }
+}
+
 /** The corpus index, or an empty one when there is none yet. */
 function readIndex(file) {
   let text;
@@ -199,7 +234,7 @@ function refuseLeaks(dir, runEnv) {
   const user = os.userInfo().username;
   const needles = new Set([os.hostname(), user, os.homedir()]);
   // The values the old CLI got from the caller, not the ones the script set
-  // (those name the fixed temp folder). PATH is left out: its system entries
+  // (those name the temp folder). PATH is left out: its system entries
   // (`/bin`) are named by any shell command, and a private one sits in the home.
   for (const [k, v] of Object.entries(runEnv)) {
     if (k.toUpperCase() !== 'PATH' && process.env[k] === v && v.length >= 4) needles.add(v);
@@ -225,22 +260,21 @@ function main() {
   }
   const commit = run(['git', 'rev-parse', '--verify', `${tag}^{commit}`], { cwd: repoRoot }).trim();
 
-  // A fixed folder rather than a random one: the store records the workspace's
-  // absolute path (`workdir`, and in early versions each artifact's), so a
-  // fixed one keeps a regenerated fixture's diff to what really changed.
-  // Never removed before a run: it is someone's to remove if it is there.
-  // Created in one step, private to this user: mkdir refuses a path that
-  // already exists, a planted symlink included, so nobody else's folder or
-  // file is ever written into.
-  const tmp = path.join(os.tmpdir(), 'whiphand-corpus');
+  // A new folder with a random name, private to this user, so nobody else's
+  // folder or file is ever written into. The store records the workspace's
+  // absolute path (`workdir`, and in early versions each artifact's), so the
+  // kept copy names the fixed `<os temp dir>/whiphand-corpus` instead (only
+  // ever as text; nothing is written there), which keeps a regenerated
+  // fixture's diff to what really changed. On macOS the temp dir is a
+  // symlink and a CLI may record the real path, so both forms are rewritten,
+  // the longer real one first.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'whiphand-corpus-'));
   try {
-    fs.mkdirSync(tmp, { mode: 0o700 });
-  } catch (err) {
-    if (err.code !== 'EEXIST') throw err;
-    console.error(`${tmp} already exists (a run that did not clean up?); remove it and run again`);
-    process.exit(1);
-  }
-  try {
+    const fixed = path.join(os.tmpdir(), 'whiphand-corpus');
+    const tempPairs = [
+      [fs.realpathSync(tmp), path.join(fs.realpathSync(os.tmpdir()), 'whiphand-corpus')],
+      [tmp, fixed],
+    ];
     const src = path.join(tmp, 'src');
     const ws = path.join(tmp, 'ws');
     const home = path.join(tmp, 'home');
@@ -280,6 +314,7 @@ function main() {
     const kept = path.join(tmp, 'kept');
     fs.cpSync(runDir, kept, { recursive: true });
     scrubHostname(path.join(kept, 'run.json'));
+    scrubTempDirs(kept, tempPairs);
     refuseLeaks(kept, env);
     fs.rmSync(dest, { recursive: true, force: true });
     fs.cpSync(kept, path.join(dest, 'runs', runId), { recursive: true });

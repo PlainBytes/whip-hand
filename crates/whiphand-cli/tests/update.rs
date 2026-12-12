@@ -431,3 +431,68 @@ fn a_source_build_gets_the_rebuild_hint_and_no_network() {
 
     assert_eq!(server.accepts(), 0);
 }
+
+/// `whiphand doctor` ends with a "Whiphand" section read from the cached
+/// state alone: a seeded newer release shows, and no connection is made.
+#[test]
+fn doctor_shows_the_cached_release_without_the_network() {
+    let dir = temp_dir();
+    let exe = copy_binary(dir.path(), "bin");
+    let home = dir.path().join("home");
+    let config = dir.path().join("config");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&config).unwrap();
+    let state = format!(r#"{{"checked_at":1,"latest":"{NEWER}","notified_at":1}}"#);
+    std::fs::write(config.join("update-check.json"), &state).unwrap();
+    let server = Server::start(vec![latest(NEWER)]);
+
+    let mut cmd = Command::new(&exe);
+    cmd.args(["doctor", "-C"])
+        .arg(dir.path())
+        .env("WHIPHAND_RELEASES_URL", server.base())
+        .env("WHIPHAND_CONFIG_HOME", &config)
+        .env("HOME", &home)
+        .env("USERPROFILE", &home)
+        .stdin(Stdio::null());
+    for var in [
+        "CI",
+        "DO_NOT_TRACK",
+        "WHIPHAND_NO_UPDATE_CHECK",
+        "CARGO_TARGET_DIR",
+        "APPDIR",
+        "ALL_PROXY",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "all_proxy",
+        "https_proxy",
+        "http_proxy",
+    ] {
+        cmd.env_remove(var);
+    }
+    let out = cmd.output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    let stdout = text(&out.stdout);
+    let section = stdout
+        .split("\nWhiphand\n")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no Whiphand section: {stdout}"));
+    assert!(
+        section.contains(&format!("  version {VERSION}\n")),
+        "{stdout}"
+    );
+    assert!(
+        section.contains(&format!("  installed as standalone: {}", exe.display())),
+        "{stdout}"
+    );
+    assert!(
+        section.contains(&format!(
+            "  updates: a newer release {NEWER} is out. Update it with `whiphand update`."
+        )),
+        "{stdout}"
+    );
+    assert_eq!(server.accepts(), 0);
+    assert_eq!(
+        std::fs::read_to_string(config.join("update-check.json")).unwrap(),
+        state
+    );
+}

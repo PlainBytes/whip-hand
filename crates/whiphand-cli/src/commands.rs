@@ -92,6 +92,14 @@ pub async fn doctor(dir: &str) -> CmdResult {
     let workdir = node_path::resolve(dir);
     let statuses = detect_tools(&config, Some(&workdir)).await?;
     out_line(&doctor_report(&statuses));
+    // CLI-only, after everything the desktop's doctor shares: this copy and
+    // its update status, from the cached state (no network).
+    let exe = std::env::current_exe().ok();
+    out_line("");
+    out_line(&crate::update::check::doctor_section(
+        &crate::update::check::Context::host(),
+        exe.as_deref(),
+    ));
     Ok(0)
 }
 

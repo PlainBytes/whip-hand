@@ -252,30 +252,119 @@ fn config_home(ctx: &Context) -> Option<PathBuf> {
     ))
 }
 
+/// Why the check is off for every command, whatever the terminals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Off {
+    Ci,
+    NoUpdateCheck,
+    DoNotTrack,
+    /// There is no home folder to keep the state in.
+    NoHome,
+    /// `updates.yaml` turns it off (or can't be read), at this path.
+    Settings(PathBuf),
+    SourceBuild,
+}
+
+impl std::fmt::Display for Off {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Off::Ci => f.write_str("CI is set"),
+            Off::NoUpdateCheck => f.write_str("WHIPHAND_NO_UPDATE_CHECK is set"),
+            Off::DoNotTrack => f.write_str("DO_NOT_TRACK is set"),
+            Off::NoHome => f.write_str("no home folder"),
+            Off::Settings(path) => {
+                write!(f, "turned off by, or could not read, {}", path.display())
+            }
+            Off::SourceBuild => f.write_str("source build"),
+        }
+    }
+}
+
+/// The gates that hold for every command, in the order [`enabled`] asks
+/// them: the environment, the home, `updates.yaml`, the install kind. On
+/// success, the config home and the install kind.
+fn policy(ctx: &Context) -> Result<(PathBuf, InstallKind), Off> {
+    if (ctx.env)("CI").is_some() {
+        return Err(Off::Ci);
+    }
+    if (ctx.env)("WHIPHAND_NO_UPDATE_CHECK").is_some() {
+        return Err(Off::NoUpdateCheck);
+    }
+    if truthy((ctx.env)("DO_NOT_TRACK")) {
+        return Err(Off::DoNotTrack);
+    }
+    let home = config_home(ctx).ok_or(Off::NoHome)?;
+    let settings = home.join(SETTINGS_FILE);
+    if !settings_allow(&settings) {
+        return Err(Off::Settings(settings));
+    }
+    let kind = (ctx.kind)();
+    if kind == InstallKind::SourceBuild {
+        return Err(Off::SourceBuild);
+    }
+    Ok((home, kind))
+}
+
 /// Every gate: when it returns `None`, nothing is read beyond the settings
 /// file, nothing is written and no connection is made.
 fn enabled(ctx: &Context, args: &[OsString]) -> Option<(PathBuf, InstallKind)> {
     if !ctx.stdout_tty || !ctx.stderr_tty {
         return None;
     }
-    if (ctx.env)("CI").is_some()
-        || (ctx.env)("WHIPHAND_NO_UPDATE_CHECK").is_some()
-        || truthy((ctx.env)("DO_NOT_TRACK"))
-    {
-        return None;
-    }
     if !command_allows(args, ctx.stdin_tty) {
         return None;
     }
-    let home = config_home(ctx)?;
-    if !settings_allow(&home.join(SETTINGS_FILE)) {
-        return None;
+    policy(ctx).ok()
+}
+
+/// How `kind` reads in `whiphand doctor`.
+fn kind_name(kind: InstallKind) -> &'static str {
+    match kind {
+        InstallKind::Desktop => "desktop app",
+        InstallKind::AptCli => "whiphand-cli .deb",
+        InstallKind::Winget => "winget",
+        InstallKind::SourceBuild => "source build",
+        InstallKind::Standalone => "standalone",
     }
-    let kind = (ctx.kind)();
-    if kind == InstallKind::SourceBuild {
-        return None;
+}
+
+/// The UTC date of `secs` since the epoch, `YYYY-MM-DD`.
+fn date(secs: u64) -> String {
+    let iso = whiphand_core::time::to_iso(secs as f64 * 1000.0);
+    iso[..10].to_owned()
+}
+
+/// `whiphand doctor`'s trailing "Whiphand" section: this version, how it was
+/// installed and where, and the update status from the cached state alone
+/// (never the network). The terminal and command gates are left out: they
+/// depend on how a command is run, not on this copy, and doctor's own
+/// output may be piped. `exe` is this binary, when it can be found.
+pub(crate) fn doctor_section(ctx: &Context, exe: Option<&Path>) -> String {
+    let (kind, status) = match policy(ctx) {
+        Ok((home, kind)) => (kind, cached_status(ctx, &home, kind)),
+        Err(off) => ((ctx.kind)(), format!("update check off ({off})")),
+    };
+    let exe = exe.map_or_else(|| "(path unknown)".to_owned(), |p| p.display().to_string());
+    format!(
+        "Whiphand\n  version {}\n  installed as {}: {exe}\n  updates: {status}",
+        ctx.current,
+        kind_name(kind),
+    )
+}
+
+/// The update status the state file in `home` gives.
+fn cached_status(ctx: &Context, home: &Path, kind: InstallKind) -> String {
+    let state = State::read(&home.join(STATE_FILE));
+    let Some(checked_at) = state.checked_at else {
+        return "no check yet".to_owned();
+    };
+    match state.latest.as_deref().and_then(|v| Version::parse(v).ok()) {
+        Some(latest) if latest > ctx.current => {
+            format!("a newer release {latest} is out. {}", kind.hint())
+        }
+        Some(_) => format!("up to date (checked {})", date(checked_at)),
+        None => format!("no answer yet (last tried {})", date(checked_at)),
     }
-    Some((home, kind))
 }
 
 /// Before the command: decides whether this run checks, and starts the
@@ -467,6 +556,17 @@ mod tests {
                 })
                 .unwrap_or_default();
             assert!(written.is_empty(), "{what}: {written:?}");
+        }
+
+        /// No connection was made and only the state file a test seeded
+        /// is in the config home.
+        fn assert_untouched_but_state(&self) {
+            assert_eq!(self.server.accepts(), 0);
+            let names: Vec<String> = std::fs::read_dir(self.config_home())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(names, [STATE_FILE]);
         }
 
         fn assert_on(&self, args: &[&str]) {
@@ -847,5 +947,135 @@ mod tests {
         assert_eq!(names, [STATE_FILE]);
         let text = std::fs::read_to_string(rig.state_path()).unwrap();
         assert!(serde_json::from_str::<Value>(&text).is_ok(), "{text}");
+    }
+
+    /// `doctor_section`'s update status line for `rig`.
+    fn doctor_status(rig: &Rig) -> String {
+        let text = doctor_section(&rig.context(), Some(Path::new("/opt/x/whiphand")));
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4, "{text}");
+        assert_eq!(lines[0], "Whiphand");
+        assert_eq!(lines[1], "  version 1.0.0");
+        lines[3]
+            .strip_prefix("  updates: ")
+            .unwrap_or_else(|| panic!("{text}"))
+            .to_owned()
+    }
+
+    #[test]
+    fn doctor_names_the_version_kind_and_path() {
+        let mut rig = Rig::new("2.0.0");
+        rig.kind = InstallKind::Winget;
+        let text = doctor_section(&rig.context(), Some(Path::new("/opt/x/whiphand")));
+        assert!(
+            text.contains("\n  installed as winget: /opt/x/whiphand\n"),
+            "{text}"
+        );
+        let text = doctor_section(&rig.context(), None);
+        assert!(
+            text.contains("installed as winget: (path unknown)"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn doctor_shows_a_newer_cached_release_with_the_kinds_hint() {
+        let mut rig = Rig::new("2.0.0");
+        rig.kind = InstallKind::AptCli;
+        State {
+            checked_at: Some(NOW),
+            latest: Some("2.0.0".into()),
+            notified_at: Some(NOW),
+        }
+        .write(&rig.state_path());
+        assert_eq!(
+            doctor_status(&rig),
+            format!(
+                "a newer release 2.0.0 is out. {}",
+                InstallKind::AptCli.hint()
+            )
+        );
+        rig.assert_untouched_but_state();
+    }
+
+    #[test]
+    fn doctor_says_up_to_date_with_the_check_date() {
+        for latest in ["1.0.0", "0.9.0"] {
+            let rig = Rig::new("2.0.0");
+            State {
+                // NOW is 2027-01-15T08:00:00Z.
+                checked_at: Some(NOW - 3 * DAY),
+                latest: Some(latest.into()),
+                notified_at: None,
+            }
+            .write(&rig.state_path());
+            assert_eq!(doctor_status(&rig), "up to date (checked 2027-01-12)");
+            rig.assert_untouched_but_state();
+        }
+    }
+
+    #[test]
+    fn doctor_says_when_there_is_no_check_or_no_answer_yet() {
+        let rig = Rig::new("2.0.0");
+        assert_eq!(doctor_status(&rig), "no check yet");
+        rig.assert_untouched("no state");
+        State {
+            checked_at: Some(NOW),
+            latest: None,
+            notified_at: None,
+        }
+        .write(&rig.state_path());
+        assert_eq!(doctor_status(&rig), "no answer yet (last tried 2027-01-15)");
+        rig.assert_untouched_but_state();
+    }
+
+    #[test]
+    fn doctor_gives_the_reason_the_check_is_off() {
+        for (name, value, reason) in [
+            ("CI", "true", "CI is set"),
+            (
+                "WHIPHAND_NO_UPDATE_CHECK",
+                "1",
+                "WHIPHAND_NO_UPDATE_CHECK is set",
+            ),
+            ("DO_NOT_TRACK", "1", "DO_NOT_TRACK is set"),
+        ] {
+            let mut rig = Rig::new("2.0.0");
+            rig.env.insert(name.into(), value.into());
+            assert_eq!(doctor_status(&rig), format!("update check off ({reason})"));
+            rig.assert_untouched(name);
+        }
+
+        let rig = Rig::new("2.0.0");
+        rig.settings("check: false\n");
+        let path = rig.config_home().join(SETTINGS_FILE);
+        assert_eq!(
+            doctor_status(&rig),
+            format!(
+                "update check off (turned off by, or could not read, {})",
+                path.display()
+            )
+        );
+        rig.assert_untouched("updates.yaml");
+
+        let mut rig = Rig::new("2.0.0");
+        rig.kind = InstallKind::SourceBuild;
+        assert_eq!(doctor_status(&rig), "update check off (source build)");
+        let text = doctor_section(&rig.context(), None);
+        assert!(text.contains("installed as source build"), "{text}");
+        rig.assert_untouched("source build");
+
+        let mut rig = Rig::new("2.0.0");
+        rig.home = None;
+        assert_eq!(doctor_status(&rig), "update check off (no home folder)");
+    }
+
+    #[test]
+    fn doctor_ignores_the_terminals() {
+        let mut rig = Rig::new("2.0.0");
+        rig.stdin_tty = false;
+        rig.stdout_tty = false;
+        rig.stderr_tty = false;
+        assert_eq!(doctor_status(&rig), "no check yet");
     }
 }

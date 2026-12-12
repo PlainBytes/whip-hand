@@ -369,7 +369,11 @@ const GROUP_BY_LABEL = new Map<string, ToolGroup>(
  *   tool     "✔|✘|○ <id> <rest>"
  *   note     "  · <text>", belonging to the tool above it
  *   blank    separates sections
+ * then the CLI-only "Whiphand" section (this copy and its update status, from
+ * crates/whiphand-cli/src/update/check.rs, `doctor_section`), which the agent
+ * has no counterpart for: the parse stops at its heading.
  */
+const CLI_ONLY_HEADING = 'Whiphand';
 const TOOL_LINE_RE = /^(✔|✘|○) (\S+) (.+)$/;
 const NOTE_LINE_RE = /^ {2}· (.+)$/;
 
@@ -378,6 +382,7 @@ function parseCliDoctorOutput(stdout: string): DoctorFact[] {
   let group: ToolGroup | null = null;
 
   for (const line of stdout.split('\n')) {
+    if (line === CLI_ONLY_HEADING) break;
     if (line.length === 0) continue;
 
     const note = line.match(NOTE_LINE_RE);

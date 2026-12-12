@@ -2,9 +2,10 @@ import { createContext, useContext, type ReactNode } from 'react';
 import type { EditorPreference } from './shared/protocol.gen.ts';
 
 /**
- * What this host can do that the other cannot — the same UI runs in the Tauri
- * desktop shell and in a browser talking to the agent over WebSocket. A
- * capability is a function whose absence is the flag, not a separate boolean.
+ * What the host can do. The UI runs in the Tauri desktop shell; `browser`
+ * stands for a host without the shell's affordances, which tests use to check
+ * the UI hides them. A capability is a function whose absence is the flag, not
+ * a separate boolean.
  */
 export interface AppCapabilities {
   readonly host: 'desktop' | 'browser';

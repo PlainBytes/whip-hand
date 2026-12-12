@@ -39,7 +39,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gatesFile = path.join(root, 'scripts/platform-gates.json');
 
 const IGNORED_DIRS = new Set([
-  'node_modules', 'dist', 'dist-web', 'target', '.git', '.whiphand', '.worktrees', 'gen', 'binaries', 'resources',
+  'node_modules', 'dist', 'target', '.git', '.whiphand', '.worktrees', 'gen', 'binaries', 'resources',
 ]);
 const CODE = /\.(?:ts|tsx|mjs|js|cjs)$/;
 const TEST_FILE = /\.test\.(?:ts|tsx|mjs)$/;

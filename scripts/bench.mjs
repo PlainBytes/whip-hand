@@ -5,10 +5,10 @@
  * and has to beat the numbers saved under the `phase0` label.
  *
  *   node scripts/bench.mjs                      # everything, print a summary
- *   node scripts/bench.mjs --only cli,rpc       # a subset: cli agent rpc sizes ui
+ *   node scripts/bench.mjs --only cli,rpc       # a subset: cli agent rpc sizes
  *   node scripts/bench.mjs --save phase0        # record into scripts/bench/results/<platform>-<arch>.json
  *   node scripts/bench.mjs --compare phase0     # print a markdown delta table against a saved label
- *   node scripts/bench.mjs --fixtures-only DIR  # just write the bench workspace (for the manual Tauri check)
+ *   node scripts/bench.mjs --fixtures-only DIR  # just write the bench workspace: the large run and the 500 small runs, to check the desktop runs list by hand
  *
  * The packaged-binary rows need `npm run package` first; without it they are
  * recorded as null with a note, not silently skipped. Local only by design:
@@ -35,7 +35,7 @@ const CLI_PACKAGED = path.join(distDir, `whiphand${exeSuffix}`);
 // The agent is a Rust binary since Phase 3, and ships only inside the desktop
 // app, so its stdio build is the one there is to measure.
 const AGENT_DEV = [path.join(repoRoot, 'target/release', `whiphand-agent${exeSuffix}`)];
-const SECTIONS = ['cli', 'agent', 'rpc', 'sizes', 'ui'];
+const SECTIONS = ['cli', 'agent', 'rpc', 'sizes'];
 export const RESULTS_FILE = path.join(repoRoot, 'scripts/bench/results', `${process.platform}-${process.arch}.json`);
 
 const notes = [];
@@ -206,9 +206,10 @@ function benchSizes() {
     if (match && name.startsWith(`Whiphand_${version}_`)) installers[match[1]] = fileSize(path.join(distDir, name));
   }
   if (Object.keys(installers).length === 0) note(`no ${version} installers in dist/ — run \`npm run package\` for installer sizes`);
-  const web = path.join(repoRoot, 'apps/desktop/dist-web');
+  // The front end the desktop app ships: Vite's build of apps/desktop.
+  const web = path.join(repoRoot, 'apps/desktop/dist');
   const webFiles = walkFiles(web);
-  if (webFiles.length === 0) note('apps/desktop/dist-web missing — run `npm run build:web -w desktop` for web bundle sizes');
+  if (webFiles.length === 0) note('apps/desktop/dist missing — run `npm run build -w desktop` for web bundle sizes');
   const js = webFiles.filter(file => file.endsWith('.js'));
   return {
     cliBytes: fileSize(CLI_PACKAGED),
@@ -254,10 +255,11 @@ async function main() {
       compare: { type: 'string' },
       json: { type: 'boolean', default: false },
       'fixtures-only': { type: 'string' },
-      headed: { type: 'boolean', default: false },
     },
   });
 
+  // The bench workspace alone (the large run and the 500 small runs), to
+  // open in the desktop app and check its runs list by hand.
   if (values['fixtures-only']) {
     const dir = path.resolve(values['fixtures-only']);
     const { workspace } = createWorkspace(dir);
@@ -281,10 +283,6 @@ async function main() {
     if (sections.includes('agent')) metrics.agent = await benchAgent({ runs, workspace });
     if (sections.includes('rpc')) metrics.rpc = await benchRpc({ runs, workspace });
     if (sections.includes('sizes')) metrics.sizes = benchSizes();
-    if (sections.includes('ui')) {
-      const { benchUi } = await import('./bench/ui.mjs');
-      metrics.ui = await benchUi({ workspace, headed: values.headed, note, log, agentEnv });
-    }
   } finally {
     discard(workspaceRoot);
   }

@@ -28,9 +28,6 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "resources": [
-      "resources/web/**/*"
-    ],
     "externalBin": [
       "binaries/whiphand"
     ],

@@ -4,9 +4,8 @@
  * installer on Windows.
  *
  * This script does not bundle anything itself — Tauri's own bundler does
- * that. `prepareDesktopBuild()` is the handoff: build the web UI the agent's
- * remote access serves, as a Tauri resource, and the `whiphand` CLI the app
- * installs beside itself, as a sidecar (sidecar.mjs). The agent itself is compiled
+ * that. `prepareDesktopBuild()` is the handoff: build the `whiphand` CLI the
+ * app installs beside itself, as a sidecar (sidecar.mjs). The agent itself is compiled
  * into the app (crates/whiphand-agent). It is exported separately from the
  * `tauri build` invocation below because release.yml needs exactly this
  * half: the release build hands the actual `tauri build` off to
@@ -18,7 +17,6 @@ import path from 'node:path';
 import { runInherited } from '../lib/exec.mjs';
 import { repoRoot, distDir } from './common.mjs';
 import { prepareSidecar } from './sidecar.mjs';
-import { buildWebResource } from './web-resource.mjs';
 
 /**
  * @returns {{ isWindows: boolean, bundleFormats: string[], bundleExtensions: string[] }}
@@ -34,10 +32,8 @@ export function prepareDesktopBuild() {
   // self-updating bundle, and it belongs in dist/ next to what it signs.
   const bundleExtensions = isWindows ? ['exe', 'exe.sig'] : ['deb', 'AppImage', 'AppImage.sig'];
 
-  const webResource = buildWebResource();
-  process.stdout.write(`\n  resource  ${path.relative(repoRoot, webResource)}\n`);
   const sidecar = prepareSidecar();
-  process.stdout.write(`  sidecar   ${path.relative(repoRoot, sidecar)}\n\n`);
+  process.stdout.write(`\n  sidecar   ${path.relative(repoRoot, sidecar)}\n\n`);
 
   return { isWindows, bundleFormats, bundleExtensions };
 }

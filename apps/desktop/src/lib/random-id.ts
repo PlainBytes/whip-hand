@@ -1,10 +1,9 @@
 /**
  * A random RFC 4122 v4 UUID.
  *
- * Browsers expose `crypto.randomUUID` only in secure contexts. Remote access
- * serves this UI over plain HTTP on the LAN, which is not one, so there the
- * native call is missing. `crypto.getRandomValues` is available in insecure
- * contexts too, so the fallback builds the UUID from it.
+ * Browsers expose `crypto.randomUUID` only in secure contexts, so outside one
+ * the native call is missing. `crypto.getRandomValues` is available in
+ * insecure contexts too, so the fallback builds the UUID from it.
  */
 export function randomId(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();

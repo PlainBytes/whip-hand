@@ -6,21 +6,13 @@
  *     tree of 20 folders × 300 files (run artifacts auto-expand every folder
  *     in the run view, so this is the file tree's worst ordinary case).
  *   - SMALL_RUN_COUNT small finished runs, for listRuns and the Runs grid.
- *   - A git repo with one large uncommitted change, for the diff scenario.
- *   - flood.yaml / review.yaml under .whiphand/workflows, for the live and
- *     review scenarios.
  *
  * `buildLargeRunLog` and `smallRunManifest` are pure so bench.test.mjs can
  * check their shape without writing a workspace.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { runSync } from '../lib/exec.mjs';
 import { formatLogLine } from '../../apps/desktop/src/shared/log-rows.ts';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-export const FIXTURES_DIR = path.join(here, 'fixtures');
 
 export const LARGE_RUN_ID = '20260101-120000-bnch';
 export const LARGE_RUN_NAME = 'bench-large';
@@ -28,8 +20,6 @@ export const LARGE_RUN_LOG_LINES = 50_000;
 export const SMALL_RUN_COUNT = 500;
 export const ARTIFACT_DIRS = 20;
 export const ARTIFACT_FILES_PER_DIR = 300;
-export const DIFF_FILE = 'src/big.txt';
-export const DIFF_FILE_LINES = 6_000;
 
 /** mulberry32: tiny, seedable, good enough to vary line lengths. */
 export function rng(seed) {
@@ -102,20 +92,6 @@ function writeJson(file, value) {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-function git(args, cwd) {
-  runSync(['git', '-c', 'user.name=bench', '-c', 'user.email=bench@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
-    cwd, stdio: ['ignore', 'ignore', 'inherit'], check: true,
-  });
-}
-
-function bigFile(lines, variant) {
-  const out = [];
-  for (let i = 0; i < lines; i += 1) {
-    out.push(variant && i % 2 === 1 ? `line ${i} changed in the working tree` : `line ${i} as committed`);
-  }
-  return `${out.join('\n')}\n`;
-}
-
 /**
  * Writes the whole workspace under `dir` (created; must not exist or be
  * empty). Returns the paths the bench needs.
@@ -123,22 +99,6 @@ function bigFile(lines, variant) {
 export function createWorkspace(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const runsDir = path.join(dir, '.whiphand', 'runs');
-
-  // A git repo first, so the runs and workflows are ignored rather than diffed.
-  fs.writeFileSync(path.join(dir, '.gitignore'), '.whiphand/\nflood.mjs\n');
-  fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
-  fs.writeFileSync(path.join(dir, DIFF_FILE), bigFile(DIFF_FILE_LINES, false));
-  git(['init', '-q', '-b', 'main'], dir);
-  git(['add', '-A'], dir);
-  git(['commit', '-q', '-m', 'bench fixture'], dir);
-  fs.writeFileSync(path.join(dir, DIFF_FILE), bigFile(DIFF_FILE_LINES, true));
-
-  const workflowsDir = path.join(dir, '.whiphand', 'workflows');
-  fs.mkdirSync(workflowsDir, { recursive: true });
-  for (const name of ['flood.yaml', 'review.yaml']) {
-    fs.copyFileSync(path.join(FIXTURES_DIR, name), path.join(workflowsDir, name));
-  }
-  fs.copyFileSync(path.join(FIXTURES_DIR, 'flood.mjs'), path.join(dir, 'flood.mjs'));
 
   for (let i = 0; i < SMALL_RUN_COUNT; i += 1) {
     const manifest = smallRunManifest(i, dir);
@@ -170,23 +130,4 @@ export function createWorkspace(dir) {
   }
 
   return { workspace: dir, largeRunId: LARGE_RUN_ID, largeRunDir: largeDir };
-}
-
-/** The app-state the agent reads at startup: this workspace as the most recent one, on `lastPage`. */
-export function seedAppState(file, workspace, { theme = 'light', lastPage = 'runs' } = {}) {
-  writeJson(file, {
-    schemaVersion: 1,
-    recentWorkspaces: [{ path: workspace, lastOpenedAt: '2026-01-01T00:00:00.000Z' }],
-    window: null,
-    lastPage,
-    theme,
-    workspaces: {},
-    runsRetention: { maxPerWorkspace: 0 },
-    showOngoingRuns: true,
-  });
-}
-
-/** PATH with the bench's stub `claude` and this node first. */
-export function benchPath() {
-  return [path.join(FIXTURES_DIR, 'bin'), path.dirname(process.execPath), process.env.PATH ?? ''].join(path.delimiter);
 }

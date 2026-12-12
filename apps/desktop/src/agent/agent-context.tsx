@@ -103,9 +103,9 @@ export function AgentClientProvider({ client, children }: { client: AgentClient;
       client.onNotification('ptyAwait', ordered(applyPtyAwait)),
       client.onNotification('manualRequest', ordered(applyManualRequest)),
       client.onNotification('manualResolved', ordered(applyManualResolved)),
-      // Emitted on every app-state write, whoever made it, so a desktop and a
-      // browser converge instead of drifting until one restarts. Re-applying
-      // one's own change is a no-op.
+      // Emitted on every app-state write, whoever made it, so this window
+      // follows the agent's state instead of drifting until a restart.
+      // Re-applying one's own change is a no-op.
       client.onNotification('appStateChanged', params => {
         setAppState(params);
         applyRemoteDrafts(params);

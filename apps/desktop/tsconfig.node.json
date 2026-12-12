@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vite.web.config.ts", "vite-fail-on-warn.ts", "vite-fail-on-warn.test.ts", "vitest.config.ts"]
+  "include": ["vite.config.ts", "vite-fail-on-warn.ts", "vite-fail-on-warn.test.ts", "vitest.config.ts"]
 }

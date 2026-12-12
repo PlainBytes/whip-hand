@@ -1466,7 +1466,7 @@ describe('draft tabs', () => {
     expect(activeTabKey).toBe(ids[2]);
   });
 
-  it('creates a draft and activates its tab without crypto.randomUUID (remote access over plain HTTP)', () => {
+  it('creates a draft and activates its tab without crypto.randomUUID (no secure context)', () => {
     const real = globalThis.crypto;
     vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real), randomUUID: undefined });
     try {

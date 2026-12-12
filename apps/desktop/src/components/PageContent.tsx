@@ -14,7 +14,7 @@ import { PbSpinner } from './PbSpinner.tsx';
  * Pages load on first visit, not with the app entry: together they pull in
  * most of the app's code (markdown, the run stepper, the editor), and keeping
  * them out of the entry chunk is what holds it under the chunk-size budget in
- * vite.config.ts / vite.web.config.ts. Named exports, so each is adapted to
+ * vite.config.ts. Named exports, so each is adapted to
  * the default export lazy() expects.
  */
 const RunsPage = lazy(async () => ({ default: (await import('../pages/RunsPage.tsx')).RunsPage }));

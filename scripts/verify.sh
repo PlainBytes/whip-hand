@@ -14,14 +14,13 @@ else
   npm run test:parity
 fi
 npm run build -w desktop
-npm run build:web -w desktop
 
 if command -v cargo >/dev/null 2>&1; then
   cargo fmt --all --check
   cargo clippy --workspace --all-targets -- -D warnings
-  # Same bundle-input override as ci.yml's tauri job: the web resource and
-  # the CLI sidecar only exist after `npm run package`.
-  TAURI_CONFIG='{"bundle":{"resources":null,"externalBin":null}}' \
+  # Same bundle-input override as ci.yml's tauri job: the CLI sidecar only
+  # exists after `npm run package`.
+  TAURI_CONFIG='{"bundle":{"externalBin":null}}' \
     cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
 else
   echo "WARNING: cargo not found — skipping the Rust workspace and the Tauri clippy; install Rust to verify them" >&2

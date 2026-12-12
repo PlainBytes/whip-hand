@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { anchors, checkCliDocs, checkDocs, links, manifestDocs, slug } from './check-docs.mjs';
+import { anchors, checkCliDocs, checkDocs, checkKeyDocs, codeSpans, schemaKeys, links, manifestDocs, slug } from './check-docs.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -120,5 +120,49 @@ test('a short-only option must appear somewhere on the CLI page', () => {
     'docs/reference/cli.md': '# CLI\n\n### run\n\nNothing.\n',
   }, root => {
     assert.deepEqual(checkCliDocs(root), ['docs/reference/cli.md: the page never names -C']);
+  });
+});
+
+const shapeWith = fields => `fn x() {\n${fields}\n    let steps = field!(cx, m, "steps", f);\n    let kind = m.get("kind");\n}\n`;
+
+test('schemaKeys finds the root keys and keys from every scrape pattern', () => {
+  const keys = schemaKeys(repoRoot);
+  for (const k of ['name', 'description', 'inputs', 'on_findings', 'worktree', 'mcp', 'plugins', 'context', 'budget', 'steps', 'runner', 'run']) {
+    assert.ok(keys.includes(k), `missing ${k}`);
+  }
+});
+
+test('codeSpans keeps inline code and fenced lines, and drops prose', () => {
+  assert.equal(codeSpans('prose `a_key` more\n```yaml\nb_key: 1\n```\nc_key\n'), 'a_key\nb_key: 1');
+});
+
+test('a workflow key missing from the reference and the guides is reported', () => {
+  withRepo({
+    'crates/whiphand-core/src/schema/shape.rs': shapeWith('    let v = field!(cx, m, "version", f);'),
+    'crates/whiphand-core/reference/workflow-authoring.md': '`steps` `kind`\n',
+    'docs/guides/a.md': '# A\n\n`steps` `kind`\n',
+  }, root => {
+    assert.deepEqual(checkKeyDocs(root), [
+      "crates/whiphand-core/reference/workflow-authoring.md: the workflow key 'version' is never named in code",
+      "docs/guides: the workflow key 'version' is never named in code",
+    ]);
+  });
+});
+
+test('a workflow key named only in prose is reported', () => {
+  withRepo({
+    'crates/whiphand-core/src/schema/shape.rs': shapeWith('    let v = field!(cx, m, "version", f);'),
+    'crates/whiphand-core/reference/workflow-authoring.md': '`steps` `kind` `version`\n',
+    'docs/guides/a.md': '# A\n\n`steps` `kind`\n\nThe version key is prose here.\n',
+  }, root => {
+    assert.deepEqual(checkKeyDocs(root), ["docs/guides: the workflow key 'version' is never named in code"]);
+  });
+});
+
+test('a scrape that finds no keys says to update schemaKeys', () => {
+  withRepo({ 'crates/whiphand-core/src/schema/shape.rs': 'fn x() {}\n' }, root => {
+    assert.deepEqual(checkKeyDocs(root), [
+      'crates/whiphand-core/src/schema/shape.rs: found no workflow keys; update schemaKeys in scripts/check-docs.mjs',
+    ]);
   });
 });

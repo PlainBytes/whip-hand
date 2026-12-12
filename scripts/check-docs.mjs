@@ -13,7 +13,10 @@
  * - docs/reference/cli.md has a section for every command in
  *   parity/fixtures/cli-surface.json (a subcommand may sit under its group's
  *   heading), each naming every `--long` option the command has, and no
- *   section for a command that no longer exists.
+ *   section for a command that no longer exists;
+ * - every workflow key the schema accepts (scraped from
+ *   crates/whiphand-core/src/schema) is named in code in the format reference
+ *   and in at least one guide under docs/guides/.
  *
  * Usage: node scripts/check-docs.mjs [repo root]. Exit 0 clean, 1 problems.
  */
@@ -199,6 +202,69 @@ export function checkCliDocs(root) {
   return problems;
 }
 
+const SCHEMA_DIR = 'crates/whiphand-core/src/schema';
+const SHAPE_FILE = `${SCHEMA_DIR}/shape.rs`;
+
+/**
+ * Every workflow key the schema reads, scraped from shape.rs (`field!` calls,
+ * `cx.key("k"`, `.get("k")`, `only_keys` lists) and `ROOT_KEYS` in mod.rs.
+ * Returns [] when shape.rs is absent.
+ */
+export function schemaKeys(root) {
+  const shape = readMarkdown(path.join(root, SHAPE_FILE));
+  if (shape === null) return [];
+  const keys = new Set();
+  for (const m of shape.matchAll(/field!\(\s*cx\s*,\s*\w+\s*,\s*"([^"]+)"/g)) keys.add(m[1]);
+  for (const m of shape.matchAll(/\bcx\.key\(\s*"([^"]+)"/g)) keys.add(m[1]);
+  for (const m of shape.matchAll(/\.get\(\s*"([^"]+)"\s*\)/g)) keys.add(m[1]);
+  for (const m of shape.matchAll(/only_keys\([^;]*?&\[([^\]]*)\]/g)) {
+    for (const k of m[1].matchAll(/"([^"]+)"/g)) keys.add(k[1]);
+  }
+  const mod = readMarkdown(path.join(root, SCHEMA_DIR, 'mod.rs'));
+  const root_keys = mod === null ? null : /const ROOT_KEYS[^=]*=\s*\[([^\]]*)\]/.exec(mod);
+  if (root_keys) for (const k of root_keys[1].matchAll(/"([^"]+)"/g)) keys.add(k[1]);
+  return [...keys];
+}
+
+/** The code in a markdown text: inline code spans and the lines of fenced blocks, joined by newlines. */
+export function codeSpans(text) {
+  const out = [];
+  let fence = null;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (m) {
+      if (fence === null) fence = m[1];
+      else if (m[1][0] === fence[0] && m[1].length >= fence.length && m[2].trim() === '') fence = null;
+      continue;
+    }
+    if (fence !== null) out.push(line);
+    else for (const span of line.matchAll(/`([^`]+)`/g)) out.push(span[1]);
+  }
+  return out.join('\n');
+}
+
+const REFERENCE_PAGE = 'crates/whiphand-core/reference/workflow-authoring.md';
+
+/** Problems with workflow keys the format reference or the guides never name in code. */
+export function checkKeyDocs(root) {
+  const keys = schemaKeys(root);
+  if (!existsSync(path.join(root, SHAPE_FILE))) return [];
+  if (keys.length === 0 || !keys.includes('steps') || !keys.includes('kind')) {
+    return [`${SHAPE_FILE}: found no workflow keys; update schemaKeys in scripts/check-docs.mjs`];
+  }
+  const named = (code, key) => new RegExp(`(?<![\\w-])${key}(?![\\w-])`).test(code);
+  const reference = readMarkdown(path.join(root, REFERENCE_PAGE));
+  const referenceCode = reference === null ? '' : codeSpans(reference);
+  const guides = docsMarkdown(root).filter(p => p.startsWith('docs/guides/'));
+  const guideCode = guides.map(p => codeSpans(readMarkdown(path.join(root, p)) ?? '')).join('\n');
+  const problems = [];
+  for (const key of keys) {
+    if (!named(referenceCode, key)) problems.push(`${REFERENCE_PAGE}: the workflow key '${key}' is never named in code`);
+    if (!named(guideCode, key)) problems.push(`docs/guides: the workflow key '${key}' is never named in code`);
+  }
+  return problems;
+}
+
 /** Every problem with the repo's docs, as human-readable lines; empty when clean. */
 export function checkDocs(root) {
   const problems = [];
@@ -226,6 +292,7 @@ export function checkDocs(root) {
     problems.push(...checkLinks(root, rel, rel === 'README.md' || published.has(rel)));
   }
   problems.push(...checkCliDocs(root));
+  problems.push(...checkKeyDocs(root));
   return problems;
 }
 

@@ -83,7 +83,7 @@ apps/desktop      Tauri. Runs the agent (crates/whiphand-agent: the JSON-RPC
                   via its own PTY widget instead of inherited stdio.
 ```
 
-The engine was first written in TypeScript and ported to Rust (docs/migration.md).
+The engine was first written in TypeScript and ported to Rust.
 Module names in this document that end in `.ts` name the TS original; each Rust
 module's header names the TS file it ports.
 
@@ -115,7 +115,7 @@ each attach the human its own way:
   terminal inherited, so the harness has the user's terminal to itself;
 - the **desktop app** (`apps/desktop`) runs the agent's `Host` in-process; the
   agent spawns the step in a PTY it owns and the webview shows it in xterm.js;
-- the **TUI** (`whiphand tui`, `crates/whiphand-tui`, docs/tui-plan.md) is one
+- the **TUI** (`whiphand tui`, `crates/whiphand-tui`) is one
   more in-process client of a `Host`. It attaches to the same agent-owned PTY
   by leaving its own screen and passing the PTY's bytes straight through to
   the real terminal, and the user's keys back, until a detach key.
@@ -2306,8 +2306,7 @@ Three principles hold the desktop shell to the same guarantees as the CLI:
 2. **The agent owns all disk I/O.** App-state persistence goes through the agent's RPCs
    (`crates/whiphand-agent`),
    same as `readArtifact`. The webview gets no fs capability of its own beyond the Files
-   tab's explicitly-granted scope (see the desktop webview security notes in
-   `docs/review-backlog.md` if present, or `apps/desktop/src-tauri/src/lib.rs`).
+   tab's explicitly-granted scope (see `apps/desktop/src-tauri/src/lib.rs`).
 3. **CLI/UI parity holds.** `whiphand-core` is never given a UI-only code path, and no
    desktop feature does something the CLI cannot — see `parity/`.
 
@@ -2341,7 +2340,7 @@ it through the same `openRun` path as a click on the sidebar's "Ongoing runs", s
 tab opens or is activated, and a run in another workspace switches workspace first. Limits:
 
 - On GNOME Wayland, focus-stealing prevention may show a "ready" prompt instead of raising
-  the window, because no xdg-activation token is passed (tracked in `docs/review-backlog.md`).
+  the window, because no xdg-activation token is passed.
 - On Windows a click only navigates while the app is running.
 
 **The run's step strip.** The strip above the tabs on the run screen follows five rules, so

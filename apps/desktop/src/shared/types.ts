@@ -215,6 +215,8 @@ export interface StagesStep {
 export type Step = AgentStep | CommandStep | ManualStep | LoopStep | StagesStep;
 
 export interface Workflow {
+  /** The workflow format version; absent means 1. */
+  version?: number;
   name: string;
   description?: string;
   inputs?: Record<string, WorkflowInput>;

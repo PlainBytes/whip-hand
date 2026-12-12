@@ -5,5 +5,7 @@
 // `whiphand update` build on it in the steps that follow.
 #[allow(dead_code)]
 pub(crate) mod http;
+#[allow(dead_code)]
+pub(crate) mod release;
 #[cfg(test)]
 pub(crate) mod test_server;

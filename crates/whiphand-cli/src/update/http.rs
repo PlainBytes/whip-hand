@@ -29,26 +29,46 @@ pub(crate) enum Profile {
     Download,
 }
 
-/// An agent for `profile`, with the proxy the environment names.
-pub(crate) fn agent(profile: Profile) -> Agent {
-    agent_with_proxy(profile, Proxy::try_from_env())
+/// An agent for `profile` that fetches from `base` (the releases URL), with
+/// the proxy the environment names.
+///
+/// The base sets the scheme the agent allows: an `https://` base (and any
+/// base that is not plainly `http://`) makes it https-only, so no redirect
+/// can drop a download to plain http; only an `http://` base, which a test
+/// or a mirror names through `WHIPHAND_RELEASES_URL`, allows http.
+pub(crate) fn agent(profile: Profile, base: &str) -> Agent {
+    agent_with_proxy(profile, base, Proxy::try_from_env())
 }
 
-/// An agent for `profile` through `proxy` (none: direct).
-pub(crate) fn agent_with_proxy(profile: Profile, proxy: Option<Proxy>) -> Agent {
-    Agent::new_with_config(config(profile, proxy))
+/// [`agent`] through `proxy` (none: direct).
+pub(crate) fn agent_with_proxy(profile: Profile, base: &str, proxy: Option<Proxy>) -> Agent {
+    Agent::new_with_config(config(profile, https_only(base), proxy))
 }
 
-fn config(profile: Profile, proxy: Option<Proxy>) -> Config {
+/// Whether an agent for `base` refuses plain http: unless the base itself
+/// is http.
+fn https_only(base: &str) -> bool {
+    !base
+        .get(..7)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("http://"))
+}
+
+fn config(profile: Profile, https_only: bool, proxy: Option<Proxy>) -> Config {
     let builder = Agent::config_builder()
         .tls_config(tls_config())
         .proxy(proxy)
+        .https_only(https_only)
         .user_agent(USER_AGENT);
     match profile {
+        // Every status comes back as a response, not an error: the lookup
+        // reads the 302 itself, and a 200 or a 404 there says something
+        // different from a network failure, which stays an `Err`. Its
+        // messages can then name the status and the URL.
         Profile::Check => builder
             .timeout_connect(Some(Duration::from_secs(3)))
             .timeout_global(Some(Duration::from_secs(5)))
-            .max_redirects(0),
+            .max_redirects(0)
+            .http_status_as_error(false),
         Profile::Download => builder
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_per_read(Some(Duration::from_secs(30)))
@@ -91,7 +111,7 @@ mod tests {
     fn sends_only_the_whiphand_user_agent() {
         let server = TestServer::start(vec![("/", response(200, &[], "ok"))]);
         for profile in [Profile::Check, Profile::Download] {
-            let mut res = agent_with_proxy(profile, None)
+            let mut res = agent_with_proxy(profile, &server.url(""), None)
                 .get(server.url("/"))
                 .call()
                 .unwrap();
@@ -115,7 +135,7 @@ mod tests {
             ("/latest", response(302, &[("Location", "/tag/v9.9.9")], "")),
             ("/tag/v9.9.9", response(200, &[], "followed")),
         ]);
-        let res = agent_with_proxy(Profile::Check, None)
+        let res = agent_with_proxy(Profile::Check, &server.url(""), None)
             .get(server.url("/latest"))
             .call()
             .unwrap();
@@ -131,7 +151,7 @@ mod tests {
             ("/asset", response(302, &[("Location", "/cdn/asset")], "")),
             ("/cdn/asset", response(200, &[], "binary")),
         ]);
-        let mut res = agent_with_proxy(Profile::Download, None)
+        let mut res = agent_with_proxy(Profile::Download, &server.url(""), None)
             .get(server.url("/asset"))
             .call()
             .unwrap();
@@ -141,12 +161,13 @@ mod tests {
 
     #[test]
     fn profiles_set_their_timeouts() {
-        let check = config(Profile::Check, None);
+        let check = config(Profile::Check, true, None);
         assert_eq!(check.timeouts().connect, Some(Duration::from_secs(3)));
         assert_eq!(check.timeouts().global, Some(Duration::from_secs(5)));
         assert_eq!(check.max_redirects(), 0);
+        assert!(!check.http_status_as_error());
 
-        let download = config(Profile::Download, None);
+        let download = config(Profile::Download, true, None);
         assert_eq!(download.timeouts().connect, Some(Duration::from_secs(10)));
         assert_eq!(download.timeout_per_read(), Some(Duration::from_secs(30)));
         assert_eq!(download.timeouts().global, Some(Duration::from_secs(300)));
@@ -160,11 +181,48 @@ mod tests {
         // agent has a crypto provider (ureq panics without one).
         let server = TestServer::start(vec![]);
         let url = server.url("/").replacen("http://", "https://", 1);
-        let err = agent_with_proxy(Profile::Check, None)
+        let err = agent_with_proxy(Profile::Check, &url, None)
             .get(&url)
             .call()
             .unwrap_err();
         assert!(!matches!(err, ureq::Error::Timeout(_)), "{err}");
         assert_eq!(server.accepts(), 1);
+    }
+
+    #[test]
+    fn the_base_sets_https_only() {
+        assert!(https_only(
+            "https://github.com/PlainBytes/whip-hand/releases"
+        ));
+        assert!(https_only("HTTPS://mirror.example/releases"));
+        assert!(https_only("ftp://mirror.example/releases"));
+        assert!(https_only(""));
+        assert!(!https_only("http://127.0.0.1:8080/releases"));
+        assert!(!https_only("HTTP://mirror.example/releases"));
+        for profile in [Profile::Check, Profile::Download] {
+            assert!(config(profile, true, None).https_only());
+            assert!(!config(profile, false, None).https_only());
+        }
+    }
+
+    #[test]
+    fn an_https_agent_refuses_http() {
+        let server = TestServer::start(vec![("/asset", response(200, &[], "binary"))]);
+        let err = agent_with_proxy(Profile::Download, "https://mirror.example/releases", None)
+            .get(server.url("/asset"))
+            .call()
+            .unwrap_err();
+        assert!(matches!(err, ureq::Error::RequireHttpsOnly(_)), "{err}");
+        assert_eq!(server.accepts(), 0);
+    }
+
+    #[test]
+    fn an_http_agent_allows_http() {
+        let server = TestServer::start(vec![("/asset", response(200, &[], "binary"))]);
+        let mut res = agent_with_proxy(Profile::Download, &server.url(""), None)
+            .get(server.url("/asset"))
+            .call()
+            .unwrap();
+        assert_eq!(res.body_mut().read_to_string().unwrap(), "binary");
     }
 }

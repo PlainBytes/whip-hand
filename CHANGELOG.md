@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### The CLI on macOS and Linux arm64
+
+- `whiphand` is now built for macOS on Apple silicon and for Linux arm64 (static, like the x86_64
+  build), next to Linux x86_64 and Windows x86_64. Linux arm64 also gets
+  `whiphand-cli_<version>_arm64.deb`. The install script installs the new builds; on an Intel Mac
+  it stops with a message to build from source.
+- Release assets are named `whiphand-<os>-<arch>` (`.exe` on Windows). The existing names are
+  unchanged, so current installs and the winget package keep working.
+- The macOS binary is ad-hoc signed, not notarized. A copy downloaded in a browser needs
+  `xattr -d com.apple.quarantine whiphand` before it runs; the install script's download doesn't.
+
 - Resuming with a fresh session no longer fails with "session exited with code 1": the step
   now starts under a new session id.
 

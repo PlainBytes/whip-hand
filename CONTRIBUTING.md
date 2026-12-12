@@ -146,17 +146,47 @@ Both the CLI and the desktop app build as self-contained executables that need n
 
 ```sh
 npm run package:cli       # dist/whiphand (dist/whiphand.exe on Windows): the CLI, a native Rust binary
-npm run package:cli-deb   # Linux: dist/whiphand-cli_<version>_amd64.deb, from dist/whiphand
+npm run package:cli-deb   # Linux: dist/whiphand-cli_<version>_<amd64|arm64>.deb, from dist/whiphand
 npm run package:desktop   # dist/*.deb + dist/*.AppImage on Linux, an NSIS installer on Windows
 npm run package           # the CLI and the desktop app
 npm run reinstall         # Ubuntu: build the .deb, then apt-remove and reinstall it
 ```
 
 `dist/whiphand` is the Rust CLI (`crates/whiphand-cli`), about 5.5 MB with the starter workflows
-compiled in. On Linux it is built for musl (`rustup target add x86_64-unknown-linux-musl` once),
-so it is static and runs on any distribution; `node scripts/package/cli.mjs --host` builds for
-this machine's glibc instead. `npm run package:cli` finishes by smoke-testing the binary it built
-(`scripts/package/smoke.mjs`), so a broken CLI is not produced silently.
+compiled in. On Linux it is built for musl, so it is static and runs on any distribution;
+`node scripts/package/cli.mjs --host` builds for this machine's glibc instead. `npm run
+package:cli` finishes by smoke-testing the binary it built (`scripts/package/smoke.mjs`), so a
+broken CLI is not produced silently.
+
+The CLI has four targets, listed in `scripts/package/targets.mjs`, the source for the release
+assets, Rust triples, CI runners and .deb architectures. `cli.yml` keeps a hand-written copy of
+that table as its matrix, and `release.yml` lists the asset names by hand;
+`scripts/cli-targets.test.mjs` fails when they drift apart. With no flag, `package:cli` builds
+for this machine. `--target <triple>` builds one row of the table, and `package:cli-deb` takes the
+same flag. It has to be a row for this machine's OS and arch, because the build ends by running
+the binary it made (the smoke test) and no cross linker is set up:
+
+```sh
+npm run package:cli -- --target x86_64-unknown-linux-musl
+npm run package:cli-deb -- --target x86_64-unknown-linux-musl   # dist/whiphand-cli_<version>_amd64.deb
+```
+
+The `aarch64-unknown-linux-musl` target works the same way on an arm64 Linux machine, and
+produces the `_arm64.deb`.
+
+Add the Rust target once with `rustup target add`:
+
+```sh
+rustup target add x86_64-unknown-linux-musl    # Linux x86_64
+rustup target add aarch64-unknown-linux-musl   # Linux aarch64
+rustup target add aarch64-apple-darwin         # macOS, Apple silicon
+rustup target add x86_64-pc-windows-msvc       # Windows x86_64
+```
+
+CI builds each target natively, on a runner of its own OS and arch, so the smoke test and the
+`install.sh` and .deb install checks can run the binary it built. The macOS build is built and
+smoke-tested on an Apple silicon runner (`macos-latest`) and is ad-hoc signed, not notarized.
+Intel Macs are not a target.
 
 `npm run package:desktop` builds the browser UI that remote access serves as a Tauri resource,
 then has Tauri's bundler produce a `.deb` to install and an `.AppImage` to run from anywhere (an
@@ -177,9 +207,10 @@ wider reach means building in an older-glibc container.
 
 ### Code signing
 
-The Windows downloads are unsigned: there is no code-signing certificate yet. The seam for one
-exists, `WHIPHAND_SIGN_COMMAND` for `whiphand.exe` and Tauri's `bundle.windows.signCommand` for
-the installer, but both are unset. `WHIPHAND_SIGN_COMMAND` must name a single executable, not a
+The macOS binary is ad-hoc signed, not notarized, and the Windows downloads are unsigned: there
+is no code-signing certificate yet. The seam for one exists, `WHIPHAND_SIGN_COMMAND` for
+`whiphand.exe` and Tauri's `bundle.windows.signCommand` for the installer, but both are unset.
+`WHIPHAND_SIGN_COMMAND` must name a single executable, not a
 full command line with its own arguments: it is resolved and spawned directly, never through a
 shell. Until a certificate is in place, users see Windows SmartScreen's "Windows protected your
 PC" prompt on first run, and antivirus software may flag either binary.
@@ -193,12 +224,20 @@ Releases are started by hand from GitHub Actions:
 2. **Run the release workflow.** On GitHub, go to **Actions → Release → Run workflow**, keep
    the branch on `main`, enter the version (`0.1.4`), and run it.
 3. **Wait for the build** (about 10–15 minutes). `.github/workflows/release.yml` checks that
-   the version matches the code, then builds Linux and Windows into a draft release: the CLI
-   binaries (`whiphand-linux-x86_64`, static, and `whiphand-windows-x86_64.exe`), the
-   `whiphand-cli` .deb, the desktop bundles (which carry the same CLI as a sidecar),
-   `latest.json` for Tauri's updater, and a `SHA256SUMS` file.
-   It publishes the release as `v0.1.4` only once everything is uploaded, with notes
-   generated from the merged PRs. You can edit the title and notes afterwards.
+   the version matches the code, then builds into a draft release: the four CLI binaries
+   (`whiphand-linux-x86_64` and `whiphand-linux-aarch64`, both static, `whiphand-macos-aarch64`
+   and `whiphand-windows-x86_64.exe`), the two `whiphand-cli` .debs (`_amd64` and `_arm64`), the
+   Linux x86_64 and Windows desktop bundles (which carry the same CLI as a sidecar),
+   `latest.json` for Tauri's updater, and a `SHA256SUMS` file. The CLI builds come from
+   `.github/workflows/cli.yml`, the same workflow CI runs on pull requests that touch the CLI. It
+   publishes the release as `v0.1.4` only once everything is uploaded, with notes generated from
+   the merged PRs. You can edit the title and notes afterwards.
+
+The CLI asset names follow `whiphand-<os>-<arch>[.exe]`, with `os` and `arch` as Rust's
+`std::env::consts::OS` and `ARCH` give them. Other tools rely on this (the install scripts, and a
+future `whiphand update` that picks its own asset from those two constants), so don't rename an
+asset. To add a target, edit `scripts/package/targets.mjs`, the matrix in `cli.yml` and the asset
+list in `release.yml`; `scripts/cli-targets.test.mjs` catches a miss.
 
 Releases in this repo are **immutable**: once published, their files can't be changed, and a
 version can't be released twice, even after deleting the release. A mistake ships as a new

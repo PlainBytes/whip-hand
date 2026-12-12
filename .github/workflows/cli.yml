@@ -1,0 +1,109 @@
+name: CLI
+
+# Builds and smoke-tests `whiphand` for every release target, each on a runner
+# of its own OS and arch, so the smoke test runs the binary it built. Called by
+# ci.yml on every PR that touches the CLI. The matrix is the table in
+# scripts/package/targets.mjs, row for row (scripts/cli-targets.test.mjs).
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.asset }}
+    strategy:
+      # One red target should not hide the others.
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: x86_64
+            asset: whiphand-linux-x86_64
+            triple: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+            debArch: amd64
+          - os: linux
+            arch: aarch64
+            asset: whiphand-linux-aarch64
+            triple: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+            debArch: arm64
+          - os: macos
+            arch: aarch64
+            asset: whiphand-macos-aarch64
+            triple: aarch64-apple-darwin
+            runner: macos-latest
+          - os: windows
+            arch: x86_64
+            asset: whiphand-windows-x86_64.exe
+            triple: x86_64-pc-windows-msvc
+            runner: windows-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Install Rust for ${{ matrix.triple }}
+        shell: bash
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add "$TRIPLE"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.triple }}
+      # The packaging scripts use nothing from node_modules, so no npm ci.
+      # No RUSTFLAGS: set at all, it replaces the target rustflags in
+      # .cargo/config.toml, and the Windows build loses +crt-static.
+      - name: Build and smoke-test the CLI
+        shell: bash
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        run: npm run package:cli -- --target "$TRIPLE"
+      - name: Name the binary for the release
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          set -euo pipefail
+          src="dist/whiphand"
+          [ -f "$src.exe" ] && src="$src.exe"
+          cp "$src" "$ASSET"
+      # Unix only (Windows installs with install.ps1): install.sh, with the
+      # real uname, fetches this binary under its asset name from a local
+      # server and installs it.
+      - name: Install with install.sh
+        if: matrix.os != 'windows'
+        run: node scripts/package/install-check.mjs
+      # Linux only: the whiphand-cli .deb around the binary just built, checked
+      # for its Architecture and installed the way a user would.
+      - name: Build, check and install the .deb
+        if: matrix.debArch
+        env:
+          TRIPLE: ${{ matrix.triple }}
+          DEB_ARCH: ${{ matrix.debArch }}
+        run: |
+          set -euo pipefail
+          npm run package:cli-deb -- --target "$TRIPLE"
+          deb="$(echo dist/whiphand-cli_*_"$DEB_ARCH".deb)"
+          [ -f "$deb" ] || { echo "no $DEB_ARCH .deb in dist/" >&2; exit 1; }
+          arch="$(dpkg-deb --field "$deb" Architecture)"
+          [ "$arch" = "$DEB_ARCH" ] || { echo "$deb says Architecture: $arch, not $DEB_ARCH" >&2; exit 1; }
+          sudo apt-get install -y "./$deb"
+          /usr/bin/whiphand --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.debArch
+        with:
+          name: whiphand-cli-${{ matrix.debArch }}.deb
+          path: dist/whiphand-cli_*_${{ matrix.debArch }}.deb
+          if-no-files-found: error

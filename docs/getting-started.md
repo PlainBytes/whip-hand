@@ -8,16 +8,17 @@ Whiphand comes in two shapes, from the same
 [releases](https://github.com/PlainBytes/whip-hand/releases):
 
 - **`whiphand`**: the CLI and the terminal UI in one file, for terminals, tmux and SSH. Linux
-  x86_64 (static, so any distribution) and Windows x86_64.
+  x86_64 and aarch64 (static, so any distribution), macOS on Apple silicon, and Windows x86_64.
+  On an Intel Mac, build from source.
 - **The desktop app** (`whiphand-desktop`): a `.deb`, an `.AppImage` or a Windows installer. The
   `.deb` and the Windows installer also install `whiphand`, so installing the app gets you both.
 
 ```sh
-# Linux: the binary into ~/.local/bin, checked against the release's SHA256SUMS
+# Linux and macOS: the binary into ~/.local/bin, checked against the release's SHA256SUMS
 curl -fsSL https://raw.githubusercontent.com/PlainBytes/whip-hand/main/scripts/install/install.sh | sh
 
 # Linux, as a package (conflicts with the desktop .deb, which carries the same /usr/bin/whiphand)
-sudo apt install ./whiphand-cli_<version>_amd64.deb
+sudo apt install ./whiphand-cli_<version>_arm64.deb    # or _amd64
 ```
 
 ```powershell
@@ -27,8 +28,12 @@ winget install PlainBytes.Whiphand    # once its first version is accepted into 
 ```
 
 `WHIPHAND_VERSION=0.5.1` picks a release for either script, and `WHIPHAND_INSTALL_DIR` the folder.
-You can also download `whiphand-linux-x86_64` or `whiphand-windows-x86_64.exe` from the release
-yourself and check it against `SHA256SUMS`.
+You can also download `whiphand-linux-x86_64`, `whiphand-linux-aarch64`, `whiphand-macos-aarch64`
+or `whiphand-windows-x86_64.exe` from the release yourself and check it against `SHA256SUMS`.
+
+The macOS binary is ad-hoc signed, not notarized. The install script's download isn't
+quarantined, so it runs as is. A binary downloaded in a browser is quarantined by macOS: remove
+that with `xattr -d com.apple.quarantine whiphand`.
 
 The Windows downloads are not code-signed yet, so Windows SmartScreen shows "Windows protected
 your PC" on first run, and antivirus software may flag them.

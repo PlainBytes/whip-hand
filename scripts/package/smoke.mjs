@@ -12,6 +12,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { runSync } from '../lib/exec.mjs';
 import { repoRoot, distDir } from './common.mjs';
+import { rustArch, shippedTarget } from './targets.mjs';
 
 /** The workflows `whiphand init` writes, compiled into the binary from here. */
 const TEMPLATES_DIR = path.join(repoRoot, 'crates/whiphand-core/templates');
@@ -43,10 +44,50 @@ export function hasInterpreter(bytes) {
   return false;
 }
 
-/** `static`: the Linux build is the musl one (cli.mjs without `--host`). */
-export function smokeCli({ static: isStatic = true } = {}) {
+const ELF_MACHINES = { 0x3e: 'x86_64', 0xb7: 'aarch64' };
+const MACHO_CPUTYPES = { 0x01000007: 'x86_64', 0x0100000c: 'aarch64' };
+const PE_MACHINES = { 0x8664: 'x86_64', 0xaa64: 'aarch64' };
+
+/**
+ * The format and CPU of an executable, from its header: the ELF e_machine,
+ * the 64-bit Mach-O cputype or the PE machine field. `arch` is in Rust's
+ * vocabulary (x86_64, aarch64), or `unknown:0x…` for a CPU not listed here.
+ */
+export function binaryArch(bytes) {
+  const named = (table, value) => table[value] ?? `unknown:0x${value.toString(16)}`;
+  if (bytes.length >= 0x14 && bytes.toString('latin1', 0, 4) === '\x7fELF') {
+    assert.equal(bytes[5], 1, 'not a little-endian ELF file');
+    return { format: 'elf', arch: named(ELF_MACHINES, bytes.readUInt16LE(0x12)) };
+  }
+  if (bytes.length >= 8 && bytes.readUInt32LE(0) === 0xfeedfacf) {
+    return { format: 'macho', arch: named(MACHO_CPUTYPES, bytes.readUInt32LE(4)) };
+  }
+  if (bytes.length >= 0x40 && bytes.toString('latin1', 0, 2) === 'MZ') {
+    const pe = bytes.readUInt32LE(0x3c);
+    assert.ok(pe + 6 <= bytes.length && bytes.toString('latin1', pe, pe + 4) === 'PE\0\0', 'no PE header');
+    return { format: 'pe', arch: named(PE_MACHINES, bytes.readUInt16LE(pe + 4)) };
+  }
+  throw new Error('not an ELF, 64-bit Mach-O or PE file');
+}
+
+/** The executable format each OS the CLI ships for runs. */
+const FORMATS = { linux: 'elf', darwin: 'macho', win32: 'pe' };
+
+/**
+ * `target`: the triple cli.mjs built for, or null for the host's own
+ * (`--host`). The binary must be that target's arch; a musl build must be
+ * static.
+ */
+export function smokeCli({ target = null } = {}) {
   const whiphand = path.join(distDir, `whiphand${exeSuffix}`);
-  process.stdout.write('smoke: whiphand\n');
+  process.stdout.write(`smoke: whiphand${target ? ` (${target})` : ''}\n`);
+
+  const arch = target ? target.split('-')[0] : rustArch();
+  check(`the binary is ${FORMATS[process.platform] ?? 'native'} for ${arch}`, () => {
+    const found = binaryArch(fs.readFileSync(whiphand));
+    if (FORMATS[process.platform]) assert.equal(found.format, FORMATS[process.platform]);
+    assert.equal(found.arch, arch);
+  });
 
   check('--version prints the core version', () => {
     const version = runSync([whiphand, '--version'], { stdio: ['ignore', 'pipe', 'inherit'], check: true }).stdout.trim();
@@ -118,9 +159,25 @@ export function smokeCli({ static: isStatic = true } = {}) {
 
   // Linux only: the shipped binary is static, so it runs on any distribution
   // rather than only on the glibc of the runner that built it.
-  if (process.platform === 'linux' && isStatic) {
+  if (process.platform === 'linux' && target?.endsWith('-linux-musl')) {
     check('the binary is static (no program interpreter)', () => {
       assert.ok(!hasInterpreter(fs.readFileSync(whiphand)), 'needs a dynamic loader');
+    });
+  }
+
+  // macOS only: no signing (CONTRIBUTING.md), but an arm64 binary will not
+  // start without a signature, so the linker's ad-hoc one has to be intact.
+  // And it links nothing a stock Mac lacks: no Homebrew or MacPorts library.
+  if (process.platform === 'darwin') {
+    check('the binary carries a valid (ad-hoc) signature', () => {
+      runSync(['codesign', '--verify', '--verbose', whiphand], { stdio: ['ignore', 'pipe', 'pipe'], check: true });
+    });
+    check('the binary links only system libraries', () => {
+      const { stdout } = runSync(['otool', '-L', whiphand], { stdio: ['ignore', 'pipe', 'inherit'], check: true });
+      const libraries = stdout.split('\n').slice(1).map(line => line.trim().split(' (')[0]).filter(Boolean);
+      assert.ok(libraries.length > 0, `otool -L listed nothing:\n${stdout}`);
+      const foreign = libraries.filter(lib => !lib.startsWith('/usr/lib/') && !lib.startsWith('/System/'));
+      assert.deepEqual(foreign, [], 'links a library outside /usr/lib and /System');
     });
   }
 
@@ -152,5 +209,6 @@ export function smokeCli({ static: isStatic = true } = {}) {
 }
 
 if (import.meta.filename === process.argv[1]) {
-  smokeCli();
+  const at = process.argv.indexOf('--target');
+  smokeCli({ target: at === -1 ? shippedTarget() : process.argv[at + 1] });
 }

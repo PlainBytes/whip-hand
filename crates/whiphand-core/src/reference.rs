@@ -103,6 +103,7 @@ mod tests {
         let text = workflow_reference();
         let fields = [
             // workflow
+            "version",
             "name",
             "description",
             "inputs",

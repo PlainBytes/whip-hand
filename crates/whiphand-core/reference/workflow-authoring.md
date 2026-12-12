@@ -1,6 +1,6 @@
 # Whiphand workflow format: reference for authors
 
-A workflow is one YAML file (`<name>.yaml`) that `whiphand run` executes step by step. This
+A workflow is one YAML file (`<name>.yaml`) that `whiphand run` executes. This
 reference lists every key the schema accepts. Check a file with `whiphand validate <file>`
 (see the last section) before you call it done.
 
@@ -10,6 +10,7 @@ Every `yaml` block below is a complete, valid workflow unless its first line is 
 
 | Key | Required | Value |
 |---|---|---|
+| `version` | no | Format version, a positive integer; absent = `1` (current). A newer one fails: upgrade Whiphand. |
 | `name` | yes | Non-blank string, shown in run lists. |
 | `description` | no | One line of text. |
 | `inputs` | no | Input name → input spec (below). |
@@ -26,7 +27,7 @@ No other key is allowed at the root: `enabled:` or any step field there fails wi
 
 ### `inputs:` (workflow level)
 
-Values the operator supplies at run start (`--input key=value`, or the desktop's New Run form).
+Values supplied at run start (`--input key=value`, or the desktop's New Run form).
 Names use only letters, digits, `-` and `_`. Two names that differ only by `-`/`_` (`a-b`,
 `a_b`) are refused, because both map to one environment variable.
 
@@ -69,8 +70,7 @@ Rules for every step:
 - `enabled: false` (every kind, `loop`/`stages` included) parks a step: it never runs, and
   `inputs:` naming it are dropped at run time. Absent = enabled. Disabling a loop disables its
   body; its `until` step must stay enabled. Validation ignores `enabled`.
-- A field of another kind is refused (`run:` without `kind: command` → "has 'run', which
-  belongs to kind 'command' — add 'kind: command'").
+- A field of another kind is refused (`run:` needs `kind: command`).
 
 Leaf kinds (`agent`, `command`, `manual`, `approval`) also take:
 
@@ -204,7 +204,7 @@ Runs its body once per file matching a glob, one stage at a time, each gated by 
 - At a body-level gate, *continue* accepts the stage; *retry* re-runs the stage from the top
   with the rejection injected into the last `writes: true` agent step before the gate.
 - **Replan:** with `replan: planning`, a gate rejection sends the run back to loop `planning`
-  with the feedback; building then continues from the reworked plan files, skipping accepted stages.
+  with the feedback; building continues from the reworked plan files, skipping accepted stages.
 - `inputs: [stage]` attaches the current stage file. `{{ stage.index }}`, `{{ stage.total }}`,
   `{{ stage.id }}`, `{{ stage.title }}` are available in the body.
 - Each stage sees only what existed before the stages step plus its own work; outside steps
@@ -290,8 +290,8 @@ a resolved `allow` names it. Write credentials as `${NAME}` references, never li
 `tools:` (agent steps only) lists the built-in tools a step gets, which shrinks every
 spawn's fixed prompt: `read`, `search` (find files, grep), `edit` (create and change
 files), `shell`, `web` (fetch, search), `task` (subagents). The file-writing tool always
-stays; leaving out `edit` only drops claude's Edit and
-NotebookEdit and changes nothing on copilot or opencode, so stop edits with `writes: false`.
+stays; leaving out `edit` only drops claude's Edit and NotebookEdit (nothing on copilot or
+opencode), so stop edits with `writes: false`.
 Runner extras outside these names (claude's Skill, TodoWrite, ToolSearch; copilot's skill,
 update_todo, store_memory) are gone too. An interactive step keeps the shell and asking the
 user. Where a runner can't apply the list, the run reports `run:degraded` and the step gets its defaults.
@@ -321,7 +321,6 @@ only `inputs` (a workflow default's `diff`/`tests` are dropped there).
 
 ```yaml
 name: plan-build
-description: Plan with a human, then implement and review until the review passes.
 inputs:
   feature:
     required: true
@@ -465,7 +464,6 @@ steps:
   - id: build
     kind: stages
     items: "{{ run.dir }}/plans/*.md"
-    max_retries: 2
     steps:
       - id: do-review
         kind: loop
@@ -541,4 +539,6 @@ whiphand validate path/to/workflow.yaml   # or a workflow name; '-' reads stdin
 ```
 
 It prints an `error:` or `warning:` line per problem, then `ok: <name>` or `N problems`. Exit
-0 = valid (warnings allowed), 1 = problems, 2 = file unreadable. Fix every `error:`. It does not check that runners or the shell are installed (`whiphand doctor` does).
+0 = valid (warnings allowed), 1 = problems, 2 = file unreadable. Fix every `error:`. It does not
+check that runners or the shell are installed (`whiphand doctor` does). `whiphand migrate <file>`
+rewrites a deprecated form or older format into the current one.

@@ -19,6 +19,28 @@ use crate::raw::{Raw, parse_yaml};
 use crate::types::Workflow;
 use crate::zod::Ctx;
 
+/// The newest workflow format this build reads: the highest `version:` a
+/// workflow file may declare. A file without `version:` is version 1.
+pub const WORKFLOW_FORMAT_VERSION: u32 = 1;
+
+/// The one problem for a workflow written for a newer format than this build
+/// reads, checked before anything else: such a file may use keys this build
+/// does not know, and listing each of them would bury the actual fix.
+pub(crate) fn newer_format_problem(raw: &Raw) -> Option<String> {
+    let Some(Raw::Num(n)) = raw.get("version") else {
+        return None;
+    };
+    // Only whole numbers in the safe-integer range; anything else is a shape error.
+    if n.fract() != 0.0 || *n <= f64::from(WORKFLOW_FORMAT_VERSION) || *n > 9_007_199_254_740_991.0
+    {
+        return None;
+    }
+    Some(format!(
+        "workflow: this file uses workflow format version {n}, but this Whiphand reads up to version {WORKFLOW_FORMAT_VERSION} — upgrade Whiphand to use it",
+        n = *n as u64
+    ))
+}
+
 /// A workflow that does not validate: every problem, one line each.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowError {
@@ -98,7 +120,8 @@ fn check_misplaced_fields(raw: &Raw, problems: &mut Vec<String>) {
     }
 }
 
-const ROOT_KEYS: [&str; 10] = [
+const ROOT_KEYS: [&str; 11] = [
+    "version",
     "name",
     "description",
     "inputs",
@@ -168,6 +191,13 @@ pub struct DraftValidation {
 
 /// One-stop validation for a workflow draft, however it was produced.
 pub fn validate_workflow_draft(raw: &Raw) -> DraftValidation {
+    if let Some(problem) = newer_format_problem(raw) {
+        return DraftValidation {
+            workflow: None,
+            field_problems: vec![WorkflowFieldProblem::plain(&problem)],
+            problems: vec![problem],
+        };
+    }
     let mut misplaced = Vec::new();
     check_root_fields(raw, &mut misplaced);
     if let Some(steps) = raw.get("steps").and_then(Raw::as_seq) {
@@ -1333,5 +1363,107 @@ mod gate_default_tests {
         };
         assert_eq!(unattended_problems(&staged("")).len(), 1);
         assert!(unattended_problems(&staged("        default: ask\n")).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+    use crate::engine::workflow_js::workflow_to_js;
+    use crate::yaml_emit::stringify_yaml;
+
+    const STEP: &str = "steps:\n  - id: a\n    kind: command\n    run: echo a\n";
+    const UPGRADE: &str = "workflow: this file uses workflow format version 2, but this Whiphand reads up to version 1 — upgrade Whiphand to use it";
+
+    #[test]
+    fn the_current_version_is_one() {
+        assert_eq!(WORKFLOW_FORMAT_VERSION, 1);
+        assert_eq!(crate::WORKFLOW_FORMAT_VERSION, WORKFLOW_FORMAT_VERSION);
+    }
+
+    #[test]
+    fn a_workflow_without_a_version_parses_as_before() {
+        let w = parse_workflow(&format!("name: w\n{STEP}")).unwrap();
+        assert_eq!(w.version, None);
+        // The run snapshot of such a workflow gains no `version:` key.
+        let snapshot = stringify_yaml(&workflow_to_js(&w));
+        assert!(!snapshot.contains("version"), "{snapshot}");
+        assert_eq!(parse_workflow(&snapshot).unwrap(), w);
+        let check = check_workflow_text(&format!("name: w\n{STEP}"));
+        assert!(
+            check.problems.is_empty() && check.warnings.is_empty(),
+            "{check:?}"
+        );
+    }
+
+    #[test]
+    fn version_one_parses_and_round_trips() {
+        let text = format!("version: 1\nname: w\n{STEP}");
+        let w = parse_workflow(&text).unwrap();
+        assert_eq!(w.version, Some(1));
+        let without = parse_workflow(&format!("name: w\n{STEP}")).unwrap();
+        assert_eq!(
+            Workflow {
+                version: None,
+                ..w.clone()
+            },
+            without
+        );
+        let snapshot = stringify_yaml(&workflow_to_js(&w));
+        assert!(snapshot.starts_with("version: 1\n"), "{snapshot}");
+        assert_eq!(parse_workflow(&snapshot).unwrap(), w);
+        let check = check_workflow_text(&text);
+        assert!(
+            check.problems.is_empty() && check.warnings.is_empty(),
+            "{check:?}"
+        );
+    }
+
+    #[test]
+    fn a_newer_version_gives_only_the_upgrade_error() {
+        // Unknown root and step keys from the newer format, and a step that would
+        // otherwise fail its shape: none of it is reported.
+        for text in [
+            format!("version: 2\nname: w\n{STEP}"),
+            "version: 2\nname: w\nfuture_root: x\nsteps:\n  - id: a\n    kind: teleport\n    tools: [x]\n    run: echo a\n".to_string(),
+            "version: 2\n".to_string(),
+        ] {
+            assert_eq!(parse_workflow(&text).unwrap_err().problems, vec![UPGRADE], "{text}");
+            let check = check_workflow_text(&text);
+            assert_eq!(check.problems, vec![UPGRADE], "{text}");
+            assert!(check.warnings.is_empty() && check.name.is_none());
+            let draft = validate_workflow_draft(&parse_yaml(&text).unwrap());
+            assert_eq!(draft.problems, vec![UPGRADE]);
+            assert_eq!(draft.field_problems, vec![WorkflowFieldProblem::plain(UPGRADE)]);
+            assert_eq!(draft.workflow, None);
+        }
+        let problems = parse_workflow(&format!("version: 7\nname: w\n{STEP}"))
+            .unwrap_err()
+            .problems;
+        assert_eq!(problems, vec![UPGRADE.replace("version 2", "version 7")]);
+    }
+
+    #[test]
+    fn a_malformed_version_is_a_shape_error() {
+        for version in ["0", "-1", "'1'", "1.5", "true", "[1]", "null", "1e300"] {
+            let found = parse_workflow(&format!("version: {version}\nname: w\n{STEP}"))
+                .unwrap_err()
+                .problems;
+            assert_eq!(found.len(), 1, "{version}: {found:?}");
+            assert!(
+                found[0].starts_with("workflow: version"),
+                "{version}: {found:?}"
+            );
+            assert!(!found[0].contains("upgrade"), "{version}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn the_shape_alone_refuses_a_newer_version() {
+        // `updateWorkflow` checks the shape without `validate_workflow_draft`.
+        let raw = parse_yaml(&format!("version: 2\nname: w\n{STEP}")).unwrap();
+        let mut cx = Ctx::new();
+        assert_eq!(shape::workflow(&mut cx, Some(&raw)), None);
+        assert_eq!(cx.issues.len(), 1);
     }
 }

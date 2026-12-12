@@ -74,6 +74,14 @@ export const uiActions: Record<string, Record<string, string>> = {
     '<workflow>': 'exempt:cli-only',
     '-C': 'sidebar:workspaceSwitcher',
   },
+  // `whiphand migrate` rewrites a workflow file into the current format, for
+  // whoever keeps the file (by hand, in a script or an authoring agent). The
+  // desktop runs and edits older files as they are, so there is no button.
+  migrate: {
+    _command: 'exempt:cli-only-rewrites-a-workflow-file-into-the-current-format',
+    '<workflow>': 'exempt:cli-only',
+    '-C': 'sidebar:workspaceSwitcher',
+  },
   // `whiphand workflow-reference` prints the format reference for an
   // authoring agent in a terminal; the desktop editor needs no copy of it.
   'workflow-reference': {

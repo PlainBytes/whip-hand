@@ -21,6 +21,7 @@ pub mod glob;
 pub mod js;
 pub mod jsval;
 pub mod log_rows;
+pub mod migrate;
 pub mod node_path;
 pub mod path_form;
 pub mod process;
@@ -50,6 +51,8 @@ pub mod workspace;
 pub mod workspace_info;
 pub mod yaml_emit;
 pub mod zod;
+
+pub use schema::WORKFLOW_FORMAT_VERSION;
 
 #[doc(hidden)]
 pub mod parity;

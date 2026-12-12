@@ -13,6 +13,20 @@
 - The macOS binary is ad-hoc signed, not notarized. A copy downloaded in a browser needs
   `xattr -d com.apple.quarantine whiphand` before it runs; the install script's download doesn't.
 
+### Workflow format version and `whiphand migrate`
+
+- A workflow file can now say which format it's written in with a top-level `version: 1`. It is
+  optional: a file without it is version 1, and every existing workflow runs unchanged. A file in
+  a newer format than your Whiphand reads is refused with a message to upgrade.
+- `whiphand migrate <workflow>` rewrites a workflow into the current format in place, keeping
+  comments and layout, and refuses anything it can't rewrite without changing what the workflow
+  does. Today it only adds `version: 1`.
+- `whiphand init` and the starter workflows now write `version: 1`, so an unedited copy of a
+  starter from an earlier release shows as modified.
+- Releases before this one can't resume a run started from a workflow that has `version:`, because
+  the run keeps a copy of the workflow as it was.
+- The deprecation policy is in [Writing workflows](docs/guides/writing-workflows.md#format-version).
+
 ### Remote access is removed
 
 - The desktop app no longer serves its UI to a browser on your network: the Remote access card in

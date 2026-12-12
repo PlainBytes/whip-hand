@@ -238,6 +238,20 @@ pub fn build_cli() -> Command {
         )
         .subcommand(
             sub(
+                "migrate",
+                "rewrite a workflow file into the current format without changing what it does; \
+                 prints 'migrated:' and one line per change, or 'up to date:'; \
+                 exits 0 when the file is current, 1 when it cannot be migrated, 2 when it cannot be found or read",
+            )
+            .arg(Arg::new("workflow").required(true).help(
+                "workflow name, path or 'project:' / 'workspace:' / 'global:' selector, resolved as `validate` resolves it; \
+                 '-' reads the YAML from stdin and writes the result to stdout",
+            ))
+            .arg(dir_option("working folder"))
+            .arg(extra()),
+        )
+        .subcommand(
+            sub(
                 "workflow-reference",
                 "print the workflow format reference (markdown) for whoever is writing a workflow, \
                  such as an authoring agent",

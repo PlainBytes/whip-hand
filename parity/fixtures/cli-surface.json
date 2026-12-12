@@ -155,6 +155,23 @@
       ]
     },
     {
+      "name": "migrate",
+      "args": [
+        {
+          "name": "workflow",
+          "required": true
+        }
+      ],
+      "options": [
+        {
+          "flags": "-C <dir>",
+          "required": true,
+          "hasDefault": true,
+          "short": "-C"
+        }
+      ]
+    },
+    {
       "name": "workflow-reference",
       "args": [],
       "options": []

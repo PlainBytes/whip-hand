@@ -709,6 +709,7 @@ mod tests {
 
     fn empty_workflow() -> Workflow {
         Workflow {
+            version: None,
             name: "w".into(),
             description: None,
             inputs: None,

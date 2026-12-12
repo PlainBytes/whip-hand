@@ -98,6 +98,21 @@ summary. Exits 0 with no errors, 1 with errors, and 2 when the workflow can't be
 whiphand validate examples/cycle.yaml
 ```
 
+### migrate
+
+Rewrites a workflow file into the current format without changing what it does, keeping its
+comments and layout. Today that means adding `version: 1` to a file that has no `version:`. A
+changed file is rewritten in place and the command prints `migrated:` with one line per change;
+a current file is left untouched and it prints `up to date:`. A file that doesn't validate, or
+can't be rewritten safely as it is written, is left alone with one `error:` line per reason. Exits
+0 when the file is current, 1 when it can't be migrated, and 2 when the workflow can't be found or
+read. `-` reads the YAML from stdin and writes the result to stdout, with the messages on stderr.
+
+```sh
+whiphand migrate examples/cycle.yaml
+whiphand migrate - < old.yaml > new.yaml
+```
+
 ### workflow-reference
 
 Prints the workflow format reference as markdown, for whoever is writing a workflow, such as an

@@ -375,6 +375,11 @@ impl Step {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Workflow {
+    /// `version:` — the workflow format version the file declares; absent means 1
+    /// (see [`crate::schema::WORKFLOW_FORMAT_VERSION`]). Kept as written so a save
+    /// writes back only what the file had.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,

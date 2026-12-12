@@ -7,6 +7,7 @@
 # reports no CI checks fails the run's CI wait unless allow_no_checks is yes
 # (and never passes when the branch changed .github/workflows). Reference:
 # docs/design.md
+version: 1
 name: factory
 description: "GitHub only (needs the gh CLI, logged in): plan stages, open an issue, build and commit AI-reviewed stages, open the pull request and fix CI until it passes."
 inputs:

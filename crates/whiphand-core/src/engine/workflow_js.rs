@@ -283,6 +283,7 @@ fn worktree_to_js(setting: &WorktreeSetting) -> JsValue {
 
 pub fn workflow_to_js(w: &Workflow) -> JsValue {
     let mut o = JsObject::new();
+    opt(&mut o, "version", w.version);
     o.set("name", w.name.as_str());
     opt(&mut o, "description", w.description.clone());
     if let Some(inputs) = &w.inputs {

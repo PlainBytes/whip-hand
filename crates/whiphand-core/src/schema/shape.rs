@@ -10,6 +10,8 @@ use crate::raw::Raw;
 use crate::types::*;
 use crate::zod::{self, Bound, Code, Ctx, PathSeg};
 
+use super::WORKFLOW_FORMAT_VERSION;
+
 /// The step kinds, in the order the discriminated union lists them.
 pub const STEP_KINDS: [&str; 6] = ["agent", "command", "manual", "approval", "loop", "stages"];
 
@@ -686,6 +688,11 @@ fn context_diff(cx: &mut Ctx, v: Option<&Raw>) -> Option<ContextDiff> {
 /// `workflowSchema`.
 pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
     let m = zod::object(cx, v)?;
+    let version = field!(cx, m, "version", |cx, v| zod::optional(
+        cx,
+        v,
+        format_version
+    ));
     let name = field!(cx, m, "name", required_text);
     let description = field!(cx, m, "description", optional_text);
     let inputs = field!(cx, m, "inputs", |cx, v| zod::optional(cx, v, |cx, v| {
@@ -717,6 +724,7 @@ pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
     let budget = field!(cx, m, "budget", |cx, v| zod::optional(cx, v, run_budget));
     let steps = field!(cx, m, "steps", |cx, v| zod::array(cx, v, true, step));
     Some(Workflow {
+        version: version?,
         name: name?,
         description: description?,
         inputs: inputs?,
@@ -728,6 +736,22 @@ pub fn workflow(cx: &mut Ctx, v: Option<&Raw>) -> Option<Workflow> {
         budget: budget?,
         steps: steps?,
     })
+}
+
+/// `version:` — a positive integer no higher than [`WORKFLOW_FORMAT_VERSION`].
+/// `validate_workflow_draft` turns a higher one into the upgrade error before
+/// this runs; the bound here covers callers that check the shape alone.
+fn format_version(cx: &mut Ctx, v: Option<&Raw>) -> Option<u32> {
+    let n = zod::uint(cx, v, Bound::Positive)?;
+    if n > u64::from(WORKFLOW_FORMAT_VERSION) {
+        cx.push(
+            Code::TooBig,
+            format!("Too big: expected int to be <={WORKFLOW_FORMAT_VERSION}"),
+            true,
+        );
+        return None;
+    }
+    Some(n as u32)
 }
 
 /// `budget:` — `{ usd: <positive number> }`.

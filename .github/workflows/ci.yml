@@ -33,6 +33,7 @@ jobs:
       desktop: ${{ steps.area_filter.outputs.desktop }}
       tauri: ${{ steps.area_filter.outputs.tauri }}
       rust: ${{ steps.area_filter.outputs.rust }}
+      cli: ${{ steps.area_filter.outputs.cli }}
     steps:
       # Everything except docs and Markdown. `every` makes the negations
       # subtract from `**`; it applies to the whole step, hence a step of its own.
@@ -95,6 +96,13 @@ jobs:
               - 'apps/desktop/src/shared/protocol.gen.ts'
               - '.github/workflows/**'
               - '.gitattributes'
+            cli:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'scripts/package/**'
+              - 'scripts/install/**'
+              - '.github/workflows/**'
 
   test:
     needs: changes
@@ -247,15 +255,15 @@ jobs:
       # The TUI links the agent without remote access; keep that build honest.
       - run: cargo clippy -p whiphand-agent --no-default-features --all-targets -- -D warnings
       - run: cargo test -p whiphand-agent --no-default-features
-      # The Linux CLI ships static (scripts/package/cli.mjs); a dependency
-      # that cannot build for musl should fail here, not at release time.
-      - name: The CLI builds static for Linux
-        if: runner.os == 'Linux'
-        env:
-          RUSTFLAGS: -D warnings
-        run: |
-          rustup target add x86_64-unknown-linux-musl
-          cargo build -p whiphand-cli --target x86_64-unknown-linux-musl
+
+  # Every CLI release target (scripts/package/targets.mjs), each built and
+  # smoke-tested on its own OS and arch: the static musl builds for both
+  # Linux arches, Apple silicon macOS and Windows. A dependency that cannot
+  # build for one of them fails here, not at release time.
+  cli:
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.cli == 'true'
+    uses: ./.github/workflows/cli.yml
 
   # The full `npm run package` pipeline — the CLI and the Tauri bundle — on
   # push to main only, not on PRs: ~4 minutes per platform is too slow for a
@@ -300,7 +308,7 @@ jobs:
   # skipped counts as passing.
   ci:
     if: always()
-    needs: [changes, test, parity, desktop, tauri, rust, package]
+    needs: [changes, test, parity, desktop, tauri, rust, cli, package]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -7,8 +7,8 @@
  *
  * Tauri looks for `binaries/whiphand-<target triple>` and the triple is the
  * one the app is built for (the host's, gnu on Linux), while the binary put
- * there is the shipped CLI, which on Linux is the static musl one: it runs
- * wherever the app does.
+ * there is the shipped CLI (shippedTarget() in targets.mjs), which on Linux is
+ * the static musl one for the host's own arch: it runs wherever the app does.
  *
  * tauri-build refuses to compile the app, `tauri dev` included, without the
  * file, so the desktop's `pretauri` script runs this too. The release build is
@@ -18,7 +18,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runSync } from '../lib/exec.mjs';
 import { repoRoot, runSignCommand } from './common.mjs';
-import { buildCli, cliTarget } from './cli.mjs';
+import { buildCli } from './cli.mjs';
+import { shippedTarget } from './targets.mjs';
 
 /** The triple `rustc` builds for here, which is what tauri-build names the sidecar after. */
 function hostTriple() {
@@ -30,7 +31,7 @@ function hostTriple() {
 
 /** @returns {string} the sidecar's path under apps/desktop/src-tauri/binaries/ */
 export function prepareSidecar() {
-  const built = buildCli(cliTarget());
+  const built = buildCli(shippedTarget());
   const exe = process.platform === 'win32' ? '.exe' : '';
   const sidecar = path.join(repoRoot, 'apps/desktop/src-tauri/binaries', `whiphand-${hostTriple()}${exe}`);
   fs.mkdirSync(path.dirname(sidecar), { recursive: true });

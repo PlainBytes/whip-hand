@@ -59,8 +59,6 @@ Three changes broke workflows written for earlier versions:
   share to a drive letter instead. App state and run folders on redirected or network paths are
   best effort and not tested.
 - **WSL** is neither supported nor blocked: to Whiphand, it is Linux.
-- **The remote-access token file** can't be made private on Windows, where file permissions only
-  toggle read-only. Doctor says so.
 
 ## Unsigned downloads
 

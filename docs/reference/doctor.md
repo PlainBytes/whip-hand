@@ -31,8 +31,6 @@ The support group also has rows about the machine rather than a binary:
   Without one it is `✘`, and command steps refuse to run.
 - **git launcher** (Windows): shown when `git` resolves to a `.cmd` wrapper, which can't be
   launched directly; the write-guard and the diff need a real `git.exe`.
-- **Remote token file mode** (Windows): the remote-access token file can't be made private on
-  Windows, where file permissions only toggle read-only.
 
 ## Login notes
 

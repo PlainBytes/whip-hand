@@ -21,10 +21,6 @@ pub const DEGRADATIONS: &[(&str, &str)] = &[
         "git refuses this repository (dubious ownership)",
     ),
     (
-        "token-file-mode",
-        "Remote token file mode is not enforceable",
-    ),
-    (
         "long-path",
         "Workspace path leaves little headroom under 260 characters",
     ),
@@ -74,6 +70,15 @@ mod tests {
         assert_eq!(
             degradation_line("agent-restrictions", "no flag", Some("plan")),
             "Agent restriction not enforceable for this runner [plan] — no flag"
+        );
+    }
+
+    #[test]
+    fn an_unknown_capability_renders_as_its_raw_id() {
+        assert!(!is_degradation_id("from-the-future"));
+        assert_eq!(
+            degradation_line("from-the-future", "newer engine", None),
+            "from-the-future — newer engine"
         );
     }
 

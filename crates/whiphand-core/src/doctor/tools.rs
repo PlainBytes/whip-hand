@@ -428,13 +428,6 @@ pub fn machine_checks() -> Vec<ToolStatus> {
                 )],
             ));
         }
-        rows.push(fact(
-            "token-file-mode",
-            "Remote token file mode",
-            true,
-            false,
-            vec!["fs.chmod only toggles the read-only attribute on Windows, so the remote access token file cannot be made 0600 (a known gap; Credential Manager is the follow-up)".into()],
-        ));
     }
     rows
 }

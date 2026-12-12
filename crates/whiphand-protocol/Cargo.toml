@@ -1,6 +1,6 @@
 [package]
 name = "whiphand-protocol"
-version = "0.20.0"
+version = "0.21.0"
 edition = "2024"
 license = "MIT"
 description = "The agent RPC's wire types, shared by the desktop host and (as generated TS) the webview"

@@ -120,6 +120,11 @@ fn base(cx: &mut Ctx, m: &Record<Raw>) -> Base {
 }
 
 /// Runs one field validator under its key.
+///
+/// Read every workflow field through `field!` or `Ctx::key`: the JSON Schema
+/// drift test (`json_schema_declares_exactly_the_keys_the_validator_reads`)
+/// sees only those reads, so a field read with `m.get` or `cx.at` alone could
+/// be accepted here and missing from schema/workflow.schema.json.
 macro_rules! field {
     ($cx:expr, $m:expr, $key:literal, $f:expr) => {
         $cx.key($key, |cx| $f(cx, $m.get($key)))

@@ -4,6 +4,8 @@
 //! (the CLI and the desktop editor print them), so they are spelled here
 //! byte for byte as zod 4.5 spells them.
 
+use std::collections::BTreeSet;
+
 use crate::js::{self, Record};
 use crate::raw::Raw;
 
@@ -81,11 +83,55 @@ pub struct Issue {
 pub struct Ctx {
     pub issues: Vec<Issue>,
     pub path: Vec<PathSeg>,
+    /// Off (`None`) unless a test turns it on; never touches `issues`.
+    pub(crate) seen: Option<KeyRecorder>,
+}
+
+/// The key paths a validator asks for, whether or not the value has them,
+/// so a test can hold them against the JSON Schema. A path is its keys
+/// joined with `.`; an array index is `[]` and a record entry's name `<name>`,
+/// as in `steps[].mcp` or `inputs.<name>.required`.
+#[derive(Default)]
+pub(crate) struct KeyRecorder {
+    pub(crate) paths: BTreeSet<String>,
+    /// Depths in `path` whose key is a record entry's name.
+    entries: Vec<usize>,
 }
 
 impl Ctx {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A context that records every key path read through it.
+    #[cfg(test)]
+    pub(crate) fn recording() -> Self {
+        Self {
+            seen: Some(KeyRecorder::default()),
+            ..Self::default()
+        }
+    }
+
+    /// Records the current path; nothing when recording is off.
+    fn note_read(&mut self) {
+        let Some(rec) = &mut self.seen else { return };
+        let mut out = String::new();
+        for (depth, seg) in self.path.iter().enumerate() {
+            match seg {
+                PathSeg::Index(_) => out.push_str("[]"),
+                PathSeg::Key(k) => {
+                    if !out.is_empty() {
+                        out.push('.');
+                    }
+                    out.push_str(if rec.entries.contains(&depth) {
+                        "<name>"
+                    } else {
+                        k
+                    });
+                }
+            }
+        }
+        rec.paths.insert(out);
     }
 
     pub fn push(&mut self, code: Code, message: impl Into<String>, cont: bool) {
@@ -105,8 +151,25 @@ impl Ctx {
         out
     }
 
+    /// Runs `f` under `key`: the validator reading that key.
     pub fn key<T>(&mut self, key: &str, f: impl FnOnce(&mut Ctx) -> T) -> T {
-        self.at(PathSeg::Key(key.to_string()), f)
+        self.at(PathSeg::Key(key.to_string()), |cx| {
+            cx.note_read();
+            f(cx)
+        })
+    }
+
+    /// [`Ctx::key`] for a record entry, whose name is data, not a key.
+    fn entry<T>(&mut self, name: &str, f: impl FnOnce(&mut Ctx) -> T) -> T {
+        let Some(rec) = &mut self.seen else {
+            return self.key(name, f);
+        };
+        rec.entries.push(self.path.len());
+        let out = self.key(name, f);
+        if let Some(rec) = &mut self.seen {
+            rec.entries.pop();
+        }
+        out
     }
 
     pub fn invalid_type(&mut self, expected: &str, v: Option<&Raw>) {
@@ -123,8 +186,10 @@ impl Ctx {
         let mut sub = Ctx {
             issues: Vec::new(),
             path: self.path.clone(),
+            seen: self.seen.take(),
         };
         let out = f(&mut sub);
+        self.seen = sub.seen;
         (out, sub.issues)
     }
 }
@@ -349,7 +414,7 @@ pub fn record<T>(
     let mut out = Some(Record::new());
     for (k, raw) in entries.iter() {
         if let Some(problem) = key_check(k) {
-            cx.key(k, |cx| {
+            cx.entry(k, |cx| {
                 cx.push(
                     Code::InvalidKey {
                         nested: vec![problem],
@@ -361,7 +426,7 @@ pub fn record<T>(
             out = None;
             continue;
         }
-        match (cx.key(k, |cx| value(cx, Some(raw))), out.as_mut()) {
+        match (cx.entry(k, |cx| value(cx, Some(raw))), out.as_mut()) {
             (Some(p), Some(o)) => o.insert(k.to_string(), p),
             _ => out = None,
         }

@@ -809,11 +809,12 @@ pub fn workflow_json_schema() -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::PathBuf;
 
     use super::super::{ROOT_KEYS, field_owner, owner_matches, shape};
     use super::*;
-    use crate::raw::parse_yaml;
+    use crate::raw::{Raw, parse_yaml};
     use crate::zod::{Ctx, PathSeg};
 
     fn schema_file() -> PathBuf {
@@ -871,16 +872,38 @@ mod tests {
             .collect()
     }
 
+    /// Step fields `field_owner` leaves unowned: the ones every kind (`kind`,
+    /// `id`, `enabled`) or every leaf kind (`inputs`, `verdict`) takes,
+    /// `output` (agent, command and gates), and single-kind fields it does not
+    /// list yet (`cwd`, `env`, `default`, `harvest_timeout_ms`), so a misplaced
+    /// one is not reported. Kept exact: a new kind-specific field must be given
+    /// an owner, and one given an owner must leave this list.
+    const UNOWNED_STEP_FIELDS: [&str; 10] = [
+        "kind",
+        "id",
+        "inputs",
+        "verdict",
+        "enabled",
+        "output",
+        "cwd",
+        "env",
+        "default",
+        "harvest_timeout_ms",
+    ];
+
+    /// Both ways: every key the schema lists on a kind is owned by that kind
+    /// or is a known unowned field, and every kind `field_owner` gives a key
+    /// lists it.
     #[test]
     fn json_schema_kind_fields_agree_with_field_owner() {
-        let all: Vec<String> = STEP_KINDS.iter().flat_map(|k| kind_properties(k)).collect();
+        let all: BTreeSet<String> = STEP_KINDS.iter().flat_map(|k| kind_properties(k)).collect();
         for kind in STEP_KINDS {
             let props = kind_properties(kind);
             for key in &props {
                 if let Some(owner) = field_owner(key) {
                     assert!(
                         owner_matches(owner, kind, key),
-                        "the schema puts '{key}' on kind '{kind}', but it belongs to '{owner}'"
+                        "the schema puts '{key}' on kind '{kind}', but field_owner gives it to '{owner}'"
                     );
                 }
             }
@@ -890,11 +913,21 @@ mod tests {
                 {
                     assert!(
                         props.contains(key),
-                        "kind '{kind}' takes '{key}', but the schema does not list it"
+                        "field_owner gives '{key}' to kind '{kind}', but the schema does not list it there"
                     );
                 }
             }
         }
+        let unowned: BTreeSet<&str> = all
+            .iter()
+            .map(String::as_str)
+            .filter(|key| field_owner(key).is_none())
+            .collect();
+        assert_eq!(
+            unowned,
+            BTreeSet::from(UNOWNED_STEP_FIELDS),
+            "step fields without a field_owner entry changed: give a new kind-specific field an owner"
+        );
     }
 
     /// Every property the schema lists on a kind is one the validator reads:
@@ -908,7 +941,7 @@ mod tests {
                     continue;
                 }
                 let mut raw = parse_yaml(&format!("kind: {kind}")).unwrap();
-                if let crate::raw::Raw::Map(m) = &mut raw {
+                if let Raw::Map(m) = &mut raw {
                     m.insert(key.clone(), bad.clone());
                 }
                 let mut cx = Ctx::new();
@@ -965,5 +998,247 @@ mod tests {
             problems.iter().any(|p| p.contains("on_exhausted 'loop'")),
             "{problems:?}"
         );
+    }
+
+    /// Workflows that between them reach every part of the validator: every
+    /// step kind, and every form of `worktree`, `context`, `context.diff` and
+    /// MCP server. The validator asks for a key whether or not it is set, so
+    /// what matters is reaching each object, not setting each field.
+    const MAXIMAL_DRAFTS: [&str; 3] = [
+        r#"
+version: 1
+name: w
+description: d
+inputs:
+  topic: { required: true, prompt: p, default: x, remember: true, multiline: false }
+on_findings: report
+worktree: { base: main, branch: b, sync: true }
+mcp:
+  servers:
+    local: { command: c, args: [a], env: { K: v } }
+    far: { type: http, url: "https://x", headers: { H: v } }
+  allow: [local]
+plugins: { deny: [p] }
+context: { inputs: inline, diff: { max_kb: 10 }, tests: tail }
+budget: { usd: 1 }
+steps:
+  - id: a
+    inputs: [x]
+    verdict: false
+    enabled: true
+    runner: claude
+    model: m
+    fallback_model: f
+    mode: headless
+    writes: true
+    prompt: p
+    output: o.md
+    allow_paths: [src]
+    allow_commits: true
+    effort: high
+    harvest_timeout_ms: 1
+    timeout_ms: 1
+    max_budget_usd: 1
+    mcp: { allow: [local] }
+    plugins: { allow: [p] }
+    context: { inputs: paths, diff: { max_kb: 5 }, tests: full }
+    tools: [read]
+  - { id: c, kind: command, run: x, shell: sh, cwd: d, env: { K: v }, timeout_ms: 1, expect_exit: [0], output: o }
+  - { id: m, kind: manual, title: t, instructions: i, capture: note, show_diff: true, default: ask, attest: [f], output: o }
+  - { id: ap, kind: approval, title: t, instructions: i }
+  - id: l
+    kind: loop
+    until: c2
+    max_iterations: 2
+    on_exhausted: report
+    enabled: true
+    steps:
+      - { id: c2, kind: command, run: x, verdict: true }
+      - id: l2
+        kind: loop
+        until: c3
+        steps:
+          - { id: c3, kind: command, run: x, verdict: true }
+  - id: s
+    kind: stages
+    items: "*.md"
+    max_retries: 1
+    replan: l
+    enabled: true
+    steps:
+      - { id: g, kind: approval, title: t, instructions: i }
+"#,
+        r#"
+name: w
+worktree: true
+context: none
+steps:
+  - { id: a, runner: claude, mode: headless, writes: false, prompt: p, output: o, context: { diff: true } }
+"#,
+        r#"
+name: w
+worktree: false
+context: { diff: false }
+steps:
+  - { id: a, runner: claude, mode: interactive, writes: false, prompt: p, output: o, context: none }
+"#,
+    ];
+
+    /// Paths below a step body belong to the steps there, checked on their own.
+    fn outside_step_bodies(paths: BTreeSet<String>, root: &str) -> BTreeSet<String> {
+        paths
+            .into_iter()
+            .filter(|p| !p.starts_with("steps[]"))
+            .map(|p| format!("{root}: {p}"))
+            .collect()
+    }
+
+    /// Every step object in a body, nested ones included.
+    fn all_steps<'a>(steps: Option<&'a Raw>, out: &mut Vec<&'a Raw>) {
+        let Some(Raw::Seq(items)) = steps else {
+            return;
+        };
+        for step in items {
+            out.push(step);
+            all_steps(step.as_map().and_then(|m| m.get("steps")), out);
+        }
+    }
+
+    /// The key paths the validator reads, as `<root>: <path>`, where root is
+    /// `workflow` or a step kind and a step's paths are relative to it.
+    fn validator_paths() -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for draft in MAXIMAL_DRAFTS {
+            let raw = parse_yaml(draft).unwrap();
+            let mut cx = Ctx::recording();
+            let parsed = shape::workflow(&mut cx, Some(&raw));
+            assert!(
+                parsed.is_some() && cx.issues.is_empty(),
+                "a draft has issues: {:?}",
+                cx.issues
+            );
+            out.extend(outside_step_bodies(cx.seen.unwrap().paths, "workflow"));
+            let mut steps = Vec::new();
+            all_steps(raw.as_map().and_then(|m| m.get("steps")), &mut steps);
+            for step in steps {
+                let kind = step
+                    .as_map()
+                    .and_then(|m| m.get("kind"))
+                    .and_then(Raw::as_str)
+                    .unwrap_or("agent");
+                let mut cx = Ctx::recording();
+                let _ = shape::step(&mut cx, Some(step));
+                assert!(cx.issues.is_empty(), "{:?}", cx.issues);
+                out.extend(outside_step_bodies(cx.seen.unwrap().paths, kind));
+            }
+        }
+        out
+    }
+
+    fn join(prefix: &str, key: &str) -> String {
+        if prefix.is_empty() {
+            key.to_string()
+        } else {
+            format!("{prefix}.{key}")
+        }
+    }
+
+    /// Every property path under `node`, written as the recorder writes them;
+    /// a `$ref` to `step` stops the walk, as each kind is walked on its own.
+    fn walk(node: &Value, prefix: &str, definitions: &Value, out: &mut BTreeSet<String>) {
+        let Some(object) = node.as_object() else {
+            return;
+        };
+        if let Some(target) = object.get("$ref").and_then(Value::as_str) {
+            let name = target
+                .strip_prefix("#/definitions/")
+                .expect("a local definition");
+            if name != "step" {
+                walk(&definitions[name], prefix, definitions, out);
+            }
+        }
+        if let Some(properties) = object.get("properties").and_then(Value::as_object) {
+            for (key, sub) in properties {
+                let path = join(prefix, key);
+                out.insert(path.clone());
+                walk(sub, &path, definitions, out);
+            }
+        }
+        if let Some(entry) = object.get("additionalProperties").filter(|v| v.is_object()) {
+            let path = join(prefix, "<name>");
+            out.insert(path.clone());
+            walk(entry, &path, definitions, out);
+        }
+        if let Some(items) = object.get("items") {
+            walk(items, &format!("{prefix}[]"), definitions, out);
+        }
+        for key in ["allOf", "anyOf", "oneOf"] {
+            for sub in object
+                .get(key)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                walk(sub, prefix, definitions, out);
+            }
+        }
+        for key in ["if", "then", "else"] {
+            if let Some(sub) = object.get(key) {
+                walk(sub, prefix, definitions, out);
+            }
+        }
+    }
+
+    /// The schema's property paths, rooted as [`validator_paths`] roots them.
+    /// A step's `kind` is left out: the validator dispatches on it without
+    /// reading it as a field, and `json_schema_enums_are_the_validators` pins it.
+    fn schema_paths() -> BTreeSet<String> {
+        let schema = workflow_json_schema();
+        let definitions = &schema["definitions"];
+        let mut out = BTreeSet::new();
+        let mut root = BTreeSet::new();
+        walk(&schema, "", definitions, &mut root);
+        out.extend(root.into_iter().map(|p| format!("workflow: {p}")));
+        for kind in STEP_KINDS {
+            let mut paths = BTreeSet::new();
+            walk(
+                &definitions[kind_definition(kind)],
+                "",
+                definitions,
+                &mut paths,
+            );
+            paths.remove("kind");
+            out.extend(paths.into_iter().map(|p| format!("{kind}: {p}")));
+        }
+        out
+    }
+
+    /// The schema declares exactly the keys the validator reads, per step kind,
+    /// at every depth: inputs, MCP servers, context packs and the rest.
+    #[test]
+    fn json_schema_declares_exactly_the_keys_the_validator_reads() {
+        let read = validator_paths();
+        let declared = schema_paths();
+        let undeclared: Vec<&String> = read.difference(&declared).collect();
+        let unread: Vec<&String> = declared.difference(&read).collect();
+        assert!(
+            undeclared.is_empty() && unread.is_empty(),
+            "the validator reads keys the schema lacks: {undeclared:?}\n\
+             the schema declares keys no draft makes the validator read \
+             (drop them, or extend MAXIMAL_DRAFTS): {unread:?}"
+        );
+    }
+
+    #[test]
+    fn the_key_recorder_is_off_by_default_and_changes_no_issue() {
+        let raw = parse_yaml("name: ''\ninputs: { 'a b': {} }\nsteps: [{ kind: x }, { id: 1 }]\n")
+            .unwrap();
+        let mut plain = Ctx::new();
+        let _ = shape::workflow(&mut plain, Some(&raw));
+        assert!(plain.seen.is_none());
+        let mut recording = Ctx::recording();
+        let _ = shape::workflow(&mut recording, Some(&raw));
+        assert!(!plain.issues.is_empty());
+        assert_eq!(plain.issues, recording.issues);
     }
 }

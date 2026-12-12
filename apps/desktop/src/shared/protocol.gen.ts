@@ -448,14 +448,6 @@ export type JobScrollback = { pty: PtyScrollback | null, logs: LogScrollback, ev
 
 export type GetJobScrollbackResult = JobScrollback | null;
 
-export type RemoteAccessState = { enabled: boolean, port: number, 
-/**
- * Only in the get and rotate results, never in a notification.
- */
-token?: string, listening: boolean, error: string | null, clientCount: number, addresses: Array<string>, webRootPresent: boolean, };
-
-export type RemoteAccessSetParams = { enabled?: boolean, port?: number, };
-
 export type WhiphandEventParams = { jobId: string, workdir?: string, identityKey?: string, runId?: string, event: WhiphandEvent, ts: string, seq?: number, };
 
 export type RunStateChangedParams = { jobId: string, workdir?: string, identityKey?: string, runId?: string, status: JobStatus, };
@@ -479,8 +471,6 @@ export type StepLogParams = { jobId: string, stream: Stream, line: string, seq?:
 export type ManualRequestParams = { jobId: string, runId?: string, request: ManualRequest, };
 
 export type ManualResolvedParams = { jobId: string, stepId: string, choice?: ManualChoice, };
-
-export type RemoteAccessChangedParams = { enabled: boolean, port: number, listening: boolean, error: string | null, clientCount: number, addresses: Array<string>, webRootPresent: boolean, };
 
 export type HelloParams = Empty;
 export type ListWorkflowsParams = WorkdirParams;
@@ -527,11 +517,6 @@ export type SetRunTabsResult = OkTrue;
 export type ListJobsParams = Empty;
 export type ListJobsResult = JobSummary[];
 export type GetJobScrollbackParams = JobParams;
-export type RemoteAccessGetParams = Empty;
-export type RemoteAccessGetResult = RemoteAccessState;
-export type RemoteAccessSetResult = RemoteAccessState;
-export type RemoteAccessRotateTokenParams = Empty;
-export type RemoteAccessRotateTokenResult = RemoteAccessState;
 export type AppStateChangedParams = AppState;
 
 /** Every method's params and result. */
@@ -589,9 +574,6 @@ export interface MethodMap {
   listRecentRuns: { params: ListRecentRunsParams; result: ListRecentRunsResult };
   listJobs: { params: ListJobsParams; result: ListJobsResult };
   getJobScrollback: { params: GetJobScrollbackParams; result: GetJobScrollbackResult };
-  remoteAccessGet: { params: RemoteAccessGetParams; result: RemoteAccessGetResult };
-  remoteAccessSet: { params: RemoteAccessSetParams; result: RemoteAccessSetResult };
-  remoteAccessRotateToken: { params: RemoteAccessRotateTokenParams; result: RemoteAccessRotateTokenResult };
 }
 
 export type MethodName = keyof MethodMap;
@@ -608,7 +590,6 @@ export interface NotificationMap {
   stepLog: StepLogParams;
   manualRequest: ManualRequestParams;
   manualResolved: ManualResolvedParams;
-  remoteAccessChanged: RemoteAccessChangedParams;
   appStateChanged: AppStateChangedParams;
 }
 

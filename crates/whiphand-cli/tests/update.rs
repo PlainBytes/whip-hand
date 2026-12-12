@@ -371,6 +371,49 @@ fn a_desktop_sidecar_gets_the_desktop_hint_and_no_network() {
     assert_eq!(server.accepts(), 0);
 }
 
+/// The update notice's background lookup is gated on stdout and stderr
+/// being terminals: a standalone copy with every other gate open, its output
+/// piped, connects nowhere and writes no state.
+#[test]
+fn piped_output_makes_no_update_check() {
+    let dir = temp_dir();
+    let exe = copy_binary(dir.path(), "bin");
+    let home = dir.path().join("home");
+    let config = dir.path().join("config");
+    std::fs::create_dir_all(&home).unwrap();
+    let server = Server::start(vec![latest(NEWER)]);
+    for args in [&["workflow-reference"][..], &["--version"]] {
+        let mut cmd = Command::new(&exe);
+        cmd.args(args)
+            .env("WHIPHAND_RELEASES_URL", server.base())
+            .env("WHIPHAND_CONFIG_HOME", &config)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .stdin(Stdio::null());
+        for var in [
+            "CI",
+            "DO_NOT_TRACK",
+            "WHIPHAND_NO_UPDATE_CHECK",
+            "CARGO_TARGET_DIR",
+            "APPDIR",
+            "ALL_PROXY",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "all_proxy",
+            "https_proxy",
+            "http_proxy",
+        ] {
+            cmd.env_remove(var);
+        }
+        let out = cmd.output().unwrap();
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        assert!(!text(&out.stderr).contains(NEWER), "{}", text(&out.stderr));
+    }
+    assert_eq!(server.accepts(), 0);
+    assert!(!config.join("update-check.json").exists());
+    assert!(!home.join(".whiphand").join("update-check.json").exists());
+}
+
 #[test]
 fn a_source_build_gets_the_rebuild_hint_and_no_network() {
     let dir = temp_dir();

@@ -217,7 +217,14 @@ pub fn main_with(args: Vec<OsString>) -> i32 {
     std::thread::Builder::new()
         .name("whiphand".into())
         .stack_size(STACK)
-        .spawn(move || run_cli(args))
+        .spawn(move || {
+            // The update notice prints after the command, for the TUI after
+            // its terminal is restored; it never waits on the network.
+            let check = update::check::start(update::check::Context::host(), &args);
+            let code = run_cli(args);
+            update::check::finish(check);
+            code
+        })
         .map(|h| h.join().unwrap_or(1))
         .unwrap_or_else(|e| {
             err_line(&format!("Error: {e}"));

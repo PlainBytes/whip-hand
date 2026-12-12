@@ -12,6 +12,7 @@ use self::install_kind::{DPKG_INFO_DIR, InstallKind, classify};
 use self::release::{current_asset, latest_version, releases_base};
 use self::replace::install;
 
+pub(crate) mod check;
 pub(crate) mod http;
 pub(crate) mod install_kind;
 pub(crate) mod release;

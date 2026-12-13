@@ -1,6 +1,7 @@
 node_modules/
 .whiphand/runs/
 apps/*/dist/
+apps/*/dist-shots/
 apps/*/src-tauri/target/
 apps/*/src-tauri/gen/
 dist/

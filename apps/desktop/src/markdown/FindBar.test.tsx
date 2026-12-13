@@ -405,9 +405,9 @@ describe('find in document', () => {
     // The find box is an <input>, so the window-level shortcut stands down
     // for it by design — the pane keeps a handler of its own for exactly
     // this case, and without it a second Ctrl-F from the box does nothing.
-    renderDoc('PKCE');
+    const { container } = renderDoc('PKCE');
     await screen.findByText('PKCE');
-    fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true });
+    await openFind(container, document.body);
     const box = await screen.findByRole('searchbox');
     fireEvent.change(box, { target: { value: 'PKCE' } });
     (box as HTMLInputElement).setSelectionRange(4, 4);

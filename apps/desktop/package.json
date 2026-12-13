@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -noEmit -p tsconfig.json && vite build",
+    "build:shots": "tsc -noEmit -p tsconfig.json && vite build --config vite.shots.config.ts",
     "test": "vitest run",
     "pretauri": "node ../../scripts/package/sidecar.mjs",
     "tauri": "tauri"

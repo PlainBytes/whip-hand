@@ -41,13 +41,18 @@ const NESTED_WORKFLOW: Workflow = {
   ],
 };
 
+// Most mount requests here are never answered and the clients are not disposed.
+// At the default 30 s, a loaded run of this file outlives their timers, and the
+// console.error from each one fails whichever test is running by then.
+const NEVER_TIMES_OUT_MS = 60 * 60_000;
+
 function renderEditor(
   workflow: Workflow,
   overrides: Partial<{ name: string; source: 'project' | 'global'; validator: Validator }> = {},
 ) {
   const transport = new MockTransport();
   answerValidation(transport, overrides.validator);
-  const client = new AgentClient(transport);
+  const client = new AgentClient(transport, { requestTimeoutMs: NEVER_TIMES_OUT_MS });
   const onSaved = vi.fn();
   const onCancel = vi.fn();
   const onDeleted = vi.fn();
@@ -1231,7 +1236,7 @@ describe('WorkflowEditor: Edit with AI', () => {
   function renderWithAI(workflow: Workflow) {
     const transport = new MockTransport();
     answerValidation(transport);
-    const client = new AgentClient(transport);
+    const client = new AgentClient(transport, { requestTimeoutMs: NEVER_TIMES_OUT_MS });
     const onEditWithAI = vi.fn();
     const props = {
       name: 'simple', source: 'project' as const, workdir: '/ws', uncovers: null,

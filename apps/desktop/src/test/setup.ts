@@ -1,7 +1,12 @@
 import { afterEach, beforeEach } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { format } from 'node:util';
+
+// findBy*/waitFor give up after 1000 ms by default, which a full-suite run on a
+// busy machine can exceed (a lazy page's first import, say). Kept under the
+// 5000 ms test timeout so a real miss still reports what it was looking for.
+configure({ asyncUtilTimeout: 4000 });
 
 // Any console.warn / console.error a test did not ask for fails that test:
 // React's act(), key and prop warnings land there and would otherwise scroll

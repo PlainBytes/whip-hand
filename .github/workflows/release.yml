@@ -250,6 +250,16 @@ jobs:
       - name: Check latest.json
         run: node scripts/package/updater-json.mjs assets/latest.json --tag "$TAG" --repo "$GH_REPO" --assets "$RUNNER_TEMP/assets.json"
 
+      # The schema editors load for workflow files, as of this release. The
+      # checkout above is at GITHUB_SHA, the commit prepare pointed the draft
+      # at, so the checked-out file is the release's own. Copied into assets/
+      # so SHA256SUMS below covers it.
+      - name: Attach the workflow schema
+        shell: bash
+        run: |
+          cp schema/workflow.schema.json assets/workflow.schema.json
+          gh release upload "$TAG" assets/workflow.schema.json --clobber
+
       # Every asset on the draft, so the .deb, AppImage, setup .exe, .dmg and
       # the updater archives are all covered.
       - name: Attach SHA256SUMS

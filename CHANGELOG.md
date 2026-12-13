@@ -54,6 +54,7 @@
   new workflow in the desktop app write a `# yaml-language-server: $schema=...` line at the top.
   `new-workflow --from` keeps your text, and saving over an existing file never adds the line. An
   unedited starter copy from an earlier release shows as modified.
+- Each release attaches `workflow.schema.json`, the schema for that release's workflow format.
 - See [Editor support](docs/guides/writing-workflows.md#editor-support).
 
 ### Remote access is removed

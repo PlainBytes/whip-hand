@@ -171,3 +171,21 @@ for (const [what, mutate, path, keyword, params] of invalid) {
     assert.ok(hit, `${what} should fail with ${keyword} at ${path || '/'}, got:\n${errorsText(validate.errors)}`);
   });
 }
+
+// Each release carries the schema for its own format: publish attaches it to
+// the draft before SHA256SUMS is built, so the checksums cover it, and before
+// the draft is published, after which nothing can be uploaded.
+test('the release attaches the workflow schema before SHA256SUMS and publishing', () => {
+  const steps = parse(read('.github/workflows/release.yml')).jobs.publish.steps;
+  const at = (find) => steps.findIndex(find);
+  const attach = at((s) => s.name === 'Attach the workflow schema');
+  const sums = at((s) => /sha256sum/.test(s.run ?? ''));
+  const publish = at((s) => /draft=false/.test(s.run ?? ''));
+  assert.ok(attach >= 0, 'publish has no "Attach the workflow schema" step');
+  assert.ok(sums >= 0 && publish >= 0, 'publish has no SHA256SUMS or publish step');
+  const { run } = steps[attach];
+  assert.match(run, /schema\/workflow\.schema\.json/);
+  assert.match(run, /gh release upload "\$TAG" assets\/workflow\.schema\.json/);
+  assert.ok(attach < sums, 'the schema is attached after SHA256SUMS is built');
+  assert.ok(attach < publish, 'the schema is attached after the draft is published');
+});

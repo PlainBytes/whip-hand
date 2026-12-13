@@ -300,6 +300,21 @@ describe('Sidebar', () => {
       expect(section.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
+    it('right-aligns the running spinner with the nav count', () => {
+      useAppStore.setState({
+        workspacePath: '/ws',
+        jobs: { j1: job('j1', { runName: 'OAuth support' }) },
+      });
+      renderSidebar();
+      const row = within(screen.getByLabelText('Ongoing runs'))
+        .getByRole('button', { name: 'OAuth support — running · whip-hand' });
+      const slot = row.querySelector('[data-status="running"]')!.parentElement!;
+
+      expect(slot.matches('span[aria-hidden]')).toBe(true);
+      expect(slot.style.justifyContent).toBe('flex-end');
+      expect(slot.style.marginLeft).toBe('auto');
+    });
+
     it('says which stage a run inside a stages step is on', () => {
       useAppStore.setState({
         workspacePath: '/ws',

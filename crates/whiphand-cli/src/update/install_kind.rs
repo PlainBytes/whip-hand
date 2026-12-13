@@ -369,6 +369,9 @@ mod tests {
         }
     }
 
+    // dpkg exists only on Linux, and its `<package>:<arch>.list` names hold a
+    // colon, which NTFS reads as an alternate data stream.
+    #[cfg(unix)]
     #[test]
     fn dpkg_lists_decide_usr_bin() {
         let dpkg = empty_dpkg();

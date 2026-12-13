@@ -145,9 +145,18 @@ async function checkUpdate(installed, current, scratch) {
     files[`/download/v${next}/${asset}`] = body;
     files[`/download/v${next}/SHA256SUMS`] = `${digest}  ${asset}\n`;
   };
+  // The inode and the bytes, read through one open file.
+  const snapshot = () => {
+    const fd = fs.openSync(installed, 'r');
+    try {
+      return { ino: fs.fstatSync(fd).ino, bytes: fs.readFileSync(fd) };
+    } finally {
+      fs.closeSync(fd);
+    }
+  };
   const untouched = (before, run, why) => {
-    const after = fs.statSync(installed);
-    expect(after.ino === before.ino && fs.readFileSync(installed).equals(binary), `${why}, yet ${installed} changed`, run);
+    const after = snapshot();
+    expect(after.ino === before.ino && after.bytes.equals(binary), `${why}, yet ${installed} changed`, run);
     alone(run, why);
   };
 
@@ -157,7 +166,7 @@ async function checkUpdate(installed, current, scratch) {
     `whiphand update --check did not report ${next}`, check);
   process.stdout.write(`  ✔ update --check: ${check.stdout}\n`);
 
-  let before = fs.statSync(installed);
+  let before = snapshot();
   release(binary, sha256('not the binary'));
   const mismatch = await capture([installed, 'update'], env);
   expect(mismatch.status === 1 && mismatch.stderr.includes(`checksum mismatch for ${asset}`),
@@ -177,12 +186,12 @@ async function checkUpdate(installed, current, scratch) {
   // A stand-in that answers v<next>: update swaps it in.
   const standIn = Buffer.from(`#!/bin/sh\necho ${next}\n`);
   release(standIn);
-  before = fs.statSync(installed);
+  before = snapshot();
   const updated = await capture([installed, 'update'], env);
   expect(updated.status === 0 && updated.stdout.includes(`updated whiphand ${current} -> ${next}`),
     'whiphand update did not install the newer release', updated);
-  const after = fs.statSync(installed);
-  expect(after.ino !== before.ino && fs.readFileSync(installed).equals(standIn),
+  const after = snapshot();
+  expect(after.ino !== before.ino && after.bytes.equals(standIn),
     `whiphand update said it updated, but ${installed} is not the new release in a new file`, updated);
   alone(updated, 'whiphand update replaced the binary');
   const got = runSync([installed, '--version'], { stdio: ['ignore', 'pipe', 'inherit'], check: true }).stdout.trim();

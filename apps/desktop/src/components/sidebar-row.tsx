@@ -16,9 +16,9 @@ export const SIDEBAR_ROW_STYLE: CSSProperties = {
   // keep its label on the shared label column instead of centred within it.
   textAlign: 'left',
   minHeight: 32,
-  // The vertical padding is trimmed below Fluent's own 5px so a 24px status
-  // marker (the trailing badge or spinner) fits without growing the row:
-  // 24 + 3·2 + 1·2 = 32px. Horizontal stays 12px, matching Fluent's Button.
+  // The vertical padding is trimmed below Fluent's own 5px to leave room for
+  // the 24px trailing slot without growing the row: 24 + 3·2 + 1·2 = 32px.
+  // Horizontal stays 12px, matching Fluent's Button.
   padding: '3px 12px',
   border: '1px solid transparent',
   borderRadius: 'var(--radius-m)',
@@ -69,15 +69,16 @@ export function RowGlyph({ children }: { children?: ReactNode }) {
 }
 
 /**
- * The row's trailing 24×24 slot — sized for the large status marker it holds
- * (a 24px badge or spinner) — flush to the content's right edge.
+ * The row's trailing 24×24 slot, flush to the content's right edge. It
+ * right-aligns its child, so a trailing marker of any size ends on that edge,
+ * the same one `NavCount` uses.
  */
 export function RowTrailing({ children }: { children: ReactNode }) {
   return (
     <span
       aria-hidden
       style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
         width: 24, height: 24, flexShrink: 0, marginLeft: 'auto',
       }}
     >

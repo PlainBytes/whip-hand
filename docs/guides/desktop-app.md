@@ -92,8 +92,8 @@ window.
 **Settings** holds the workspace's config (the default runner, what happens on findings, run
 retention and automatic run names) and the workspace's **Secrets**, which only ever shows names
 (see [MCP servers and plugins](mcp-and-plugins.md)). **Preferences** holds the app's own options
-and the global ones, such as the theme, the editor, keyboard shortcuts, the ongoing runs list, how
-many runs to keep.
+and the global ones, in two tabs: **Settings** holds the theme, the editor, the ongoing runs list
+and how many runs to keep, and **Shortcuts** holds the keyboard shortcuts.
 
 ## From another computer
 

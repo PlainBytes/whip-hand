@@ -107,8 +107,7 @@ export function KeyboardShortcutsSection() {
 
   return (
     <section aria-label="Keyboard shortcuts" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <Text weight="semibold" size={400}>Keyboard shortcuts</Text>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
         <Button
           size="small"
           onClick={() => {

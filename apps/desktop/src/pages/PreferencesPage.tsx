@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Checkbox, Dropdown, Field, Input, Option, SpinButton, Text,
+  Checkbox, Dropdown, Field, Input, Option, SpinButton, Tab, TabList, Text,
 } from '@fluentui/react-components';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { Page } from '../components/Page.tsx';
@@ -43,6 +43,7 @@ export function PreferencesPage() {
   const patchAppState = useAppStore(state => state.patchAppState);
   const workspacePath = useAppStore(state => state.workspacePath);
 
+  const [activeTab, setActiveTab] = useState<'settings' | 'shortcuts'>('settings');
   const [globalConfig, setGlobalConfig] = useState<ConfigGetResult | null>(null);
   // Picking "Custom command…" reveals the input before any command is saved.
   const [customChosen, setCustomChosen] = useState(false);
@@ -119,99 +120,116 @@ export function PreferencesPage() {
 
   return (
     <Page header={<Text weight="semibold" size={500}>Preferences</Text>}>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: narrow ? undefined : 640 }}>
-      <Checkbox
-        label="Show ongoing runs in the sidebar"
-        checked={showOngoingRuns}
-        onChange={(_e, data) => {
-          const next = Boolean(data.checked);
-          patchAppState({ showOngoingRuns: next });
-          void client.request('setUiState', { showOngoingRuns: next }).catch(() => {});
-        }}
-      />
-
-      <Field label="Theme">
-        <Dropdown
-          aria-label="Theme"
-          value={THEME_OPTIONS.find(o => o.value === themePref)?.label ?? 'System'}
-          selectedOptions={[themePref]}
-          onOptionSelect={(_e, data) => {
-            const theme = data.optionValue as 'system' | 'light' | 'dark' | undefined;
-            if (!theme) return;
-            patchAppState({ theme });
-            void client.request('setUiState', { theme }).catch(() => {});
-          }}
-        >
-          {THEME_OPTIONS.map(o => (
-            <Option key={o.value} value={o.value} text={o.label}>
-              {o.label}
-            </Option>
-          ))}
-        </Dropdown>
-      </Field>
-
-      <Field label="Editor">
-        <Dropdown
-          aria-label="Editor"
-          value={EDITOR_OPTIONS.find(o => o.value === editorValue)?.label ?? 'Visual Studio Code'}
-          selectedOptions={[editorValue]}
-          onOptionSelect={(_e, data) => {
-            const kind = data.optionValue;
-            if (!kind) return;
-            if (kind === CUSTOM_EDITOR) {
-              setCustomChosen(true);
-              return;
-            }
-            setCustomChosen(false);
-            saveEditor({ kind } as EditorPreference);
-          }}
-        >
-          {EDITOR_OPTIONS.map(o => (
-            <Option key={o.value} value={o.value} text={o.label}>
-              {o.label}
-            </Option>
-          ))}
-        </Dropdown>
-      </Field>
-      {showCustom && (
-        <Field label="Editor command" hint="One executable name or path, no arguments. The folder, or the file, is passed as its only argument.">
-          <Input className="wh-mono"
-            value={commandDraft}
-            onChange={(_e, data) => setCommandDraft(data.value)}
-            onBlur={commitCommand}
-            onKeyDown={e => {
-              if (e.key === 'Enter') commitCommand();
-            }}
-          />
-        </Field>
-      )}
-
-      <Field
-        label="Maximum runs kept"
-        hint="Global default, shared by every workspace on this machine. Applies to any workspace that doesn't set its own override."
+      <TabList
+        selectedValue={activeTab}
+        onTabSelect={(_e, data) => setActiveTab(data.value as 'settings' | 'shortcuts')}
       >
-        <Checkbox
-          label="Limit runs kept"
-          checked={maxRetained !== null}
-          disabled={!globalConfig}
-          onChange={(_e, data) => void setMaxRetained(data.checked ? DEFAULT_OVERRIDE_MAX_RETAINED : null)}
-        />
-        {maxRetained !== null && (
-          <SpinButton
-            aria-label="Maximum runs kept per workspace"
-            min={1}
-            value={maxRetained}
+        <Tab value="settings">Settings</Tab>
+        <Tab value="shortcuts">Shortcuts</Tab>
+      </TabList>
+
+      {activeTab === 'settings' && (
+        <div
+          role="tabpanel"
+          aria-label="Settings"
+          style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 16, maxWidth: narrow ? undefined : 640 }}
+        >
+          <Checkbox
+            label="Show ongoing runs in the sidebar"
+            checked={showOngoingRuns}
             onChange={(_e, data) => {
-              const next = spinInteger(data, { min: 1 });
-              if (next !== undefined) void setMaxRetained(next);
+              const next = Boolean(data.checked);
+              patchAppState({ showOngoingRuns: next });
+              void client.request('setUiState', { showOngoingRuns: next }).catch(() => {});
             }}
           />
-        )}
-      </Field>
-      {retentionError && <PbMessageBar intent="error">{retentionError}</PbMessageBar>}
 
-      <KeyboardShortcutsSection />
-    </div>
+          <Field label="Theme">
+            <Dropdown
+              aria-label="Theme"
+              value={THEME_OPTIONS.find(o => o.value === themePref)?.label ?? 'System'}
+              selectedOptions={[themePref]}
+              onOptionSelect={(_e, data) => {
+                const theme = data.optionValue as 'system' | 'light' | 'dark' | undefined;
+                if (!theme) return;
+                patchAppState({ theme });
+                void client.request('setUiState', { theme }).catch(() => {});
+              }}
+            >
+              {THEME_OPTIONS.map(o => (
+                <Option key={o.value} value={o.value} text={o.label}>
+                  {o.label}
+                </Option>
+              ))}
+            </Dropdown>
+          </Field>
+
+          <Field label="Editor">
+            <Dropdown
+              aria-label="Editor"
+              value={EDITOR_OPTIONS.find(o => o.value === editorValue)?.label ?? 'Visual Studio Code'}
+              selectedOptions={[editorValue]}
+              onOptionSelect={(_e, data) => {
+                const kind = data.optionValue;
+                if (!kind) return;
+                if (kind === CUSTOM_EDITOR) {
+                  setCustomChosen(true);
+                  return;
+                }
+                setCustomChosen(false);
+                saveEditor({ kind } as EditorPreference);
+              }}
+            >
+              {EDITOR_OPTIONS.map(o => (
+                <Option key={o.value} value={o.value} text={o.label}>
+                  {o.label}
+                </Option>
+              ))}
+            </Dropdown>
+          </Field>
+          {showCustom && (
+            <Field label="Editor command" hint="One executable name or path, no arguments. The folder, or the file, is passed as its only argument.">
+              <Input className="wh-mono"
+                value={commandDraft}
+                onChange={(_e, data) => setCommandDraft(data.value)}
+                onBlur={commitCommand}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') commitCommand();
+                }}
+              />
+            </Field>
+          )}
+
+          <Field
+            label="Maximum runs kept"
+            hint="Global default, shared by every workspace on this machine. Applies to any workspace that doesn't set its own override."
+          >
+            <Checkbox
+              label="Limit runs kept"
+              checked={maxRetained !== null}
+              disabled={!globalConfig}
+              onChange={(_e, data) => void setMaxRetained(data.checked ? DEFAULT_OVERRIDE_MAX_RETAINED : null)}
+            />
+            {maxRetained !== null && (
+              <SpinButton
+                aria-label="Maximum runs kept per workspace"
+                min={1}
+                value={maxRetained}
+                onChange={(_e, data) => {
+                  const next = spinInteger(data, { min: 1 });
+                  if (next !== undefined) void setMaxRetained(next);
+                }}
+              />
+            )}
+          </Field>
+          {retentionError && <PbMessageBar intent="error">{retentionError}</PbMessageBar>}
+        </div>
+      )}
+      {activeTab === 'shortcuts' && (
+        <div role="tabpanel" aria-label="Shortcuts" style={{ marginTop: 16, maxWidth: narrow ? undefined : 960 }}>
+          <KeyboardShortcutsSection />
+        </div>
+      )}
     </Page>
   );
 }

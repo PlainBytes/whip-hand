@@ -22,7 +22,7 @@ use saphyr_parser::{Event, Parser};
 use crate::engine::workflow_js::workflow_to_js;
 use crate::jsval::{JsObject, JsValue};
 use crate::raw::{Raw, parse_yaml};
-use crate::schema::validate_workflow_draft;
+use crate::schema::{WORKFLOW_SCHEMA_URL, validate_workflow_draft};
 use crate::yaml_emit::stringify_yaml;
 
 // ---------------------------------------------------------------- the model
@@ -689,10 +689,53 @@ pub fn merge_workflow(existing: &str, workflow: &JsValue) -> String {
     let kept = keep_file_version(existing, workflow);
     let workflow = kept.as_ref().unwrap_or(workflow);
     let full = || stringify_yaml(workflow);
-    match try_merge(existing, workflow) {
+    let out = match try_merge(existing, workflow) {
         Some(text) if round_trips(&text, workflow) => text,
         _ => full(),
+    };
+    // A full re-emit drops every comment; the file's modeline comes back.
+    match header_modeline(existing) {
+        Some(line) if header_modeline(&out).is_none() => prepend_line(line.trim_start(), &out),
+        _ => out,
     }
+}
+
+/// The comment that points yaml-language-server (VS Code's YAML extension
+/// and other editors) at the published workflow schema, for completion and
+/// errors while editing. The first line of every shipped template.
+pub fn schema_modeline() -> String {
+    format!("# yaml-language-server: $schema={WORKFLOW_SCHEMA_URL}")
+}
+
+fn is_modeline(line: &str) -> bool {
+    line.trim_start()
+        .strip_prefix('#')
+        .is_some_and(|rest| rest.trim_start().starts_with("yaml-language-server:"))
+}
+
+/// The modeline among the comments and blank lines that open the file
+/// (after a byte order mark), where editors look for it.
+fn header_modeline(text: &str) -> Option<&str> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    text.split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .take_while(|line| line.trim().is_empty() || line.trim_start().starts_with('#'))
+        .find(|line| is_modeline(line))
+}
+
+fn prepend_line(line: &str, text: &str) -> String {
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    format!("{line}{eol}{text}")
+}
+
+/// `text` with the schema modeline as its first line, unless it already
+/// opens with a yaml-language-server modeline among its leading comments
+/// (which is kept as it is).
+pub fn with_schema_modeline(text: &str) -> String {
+    if header_modeline(text).is_some() {
+        return text.to_string();
+    }
+    prepend_line(&schema_modeline(), text)
 }
 
 /// `workflow` with the file's numeric top-level `version` put first, when
@@ -849,6 +892,54 @@ mod tests {
     }
 
     #[test]
+    fn the_modeline_is_added_once_and_a_files_own_is_kept() {
+        let modeline = schema_modeline();
+        assert!(modeline.ends_with(WORKFLOW_SCHEMA_URL));
+        let text = "name: w\nsteps: []\n";
+        let once = with_schema_modeline(text);
+        assert_eq!(once, format!("{modeline}\n{text}"));
+        assert_eq!(with_schema_modeline(&once), once);
+        let theirs = "#yaml-language-server: $schema=./mine.json\r\nname: w\r\n";
+        assert_eq!(with_schema_modeline(theirs), theirs);
+        assert_eq!(
+            with_schema_modeline("name: w\r\n"),
+            format!("{modeline}\r\nname: w\r\n")
+        );
+    }
+
+    #[test]
+    fn a_full_re_emit_keeps_the_files_modeline() {
+        // An anchor is outside the line model: the merge falls back to a full re-emit.
+        let text = "# yaml-language-server: $schema=./mine.json\n# header\nname: w\nsteps:\n  - &a\n    id: a\n    kind: command\n    run: echo a\n";
+        let mut wf = js(text);
+        wf.as_obj_mut()
+            .unwrap()
+            .insert("description".into(), "d".into());
+        let out = merge_workflow(text, &wf);
+        assert!(!out.contains("# header"), "not a full re-emit: {out}");
+        assert!(
+            out.starts_with("# yaml-language-server: $schema=./mine.json\nname: w\n"),
+            "{out}"
+        );
+        assert_eq!(out.matches("yaml-language-server").count(), 1);
+        // No modeline in the file: none is added.
+        let bare = text.split_once('\n').unwrap().1;
+        assert!(!merge_workflow(bare, &wf).contains("yaml-language-server"));
+        // A modeline under a header comment, or indented, comes back too.
+        for header in [
+            "# My workflow\n# yaml-language-server: $schema=./mine.json\n",
+            "  # yaml-language-server: $schema=./mine.json\n",
+        ] {
+            let text = format!("{header}{bare}");
+            let out = merge_workflow(&text, &wf);
+            assert!(
+                out.starts_with("# yaml-language-server: $schema=./mine.json\nname: w\n"),
+                "{out}"
+            );
+        }
+    }
+
+    #[test]
     fn the_file_version_is_kept_only_when_the_save_has_none() {
         let text = "# header\nversion: 1 # format\nname: w\nsteps:\n  - id: a\n    kind: command\n    run: echo a\n";
         let mut wf = js(text);
@@ -971,5 +1062,19 @@ mod tests {
         for existing in ["", "- a\n", "{name: w, steps: []}\n"] {
             assert_eq!(merge_workflow(existing, &wf), stringify_yaml(&wf));
         }
+    }
+
+    #[test]
+    fn a_modeline_after_a_bom_an_indent_or_a_header_comment_is_not_doubled() {
+        for text in [
+            "\u{feff}# yaml-language-server: $schema=mine.json\nname: x\n",
+            "  # yaml-language-server: $schema=mine.json\nname: x\n",
+            "# My workflow\n\n# yaml-language-server: $schema=mine.json\nname: x\n",
+        ] {
+            assert_eq!(with_schema_modeline(text), text);
+        }
+        // A modeline-looking line after the YAML starts is not one editors read.
+        let late = "name: x\n# yaml-language-server: $schema=mine.json\n";
+        assert!(with_schema_modeline(late).starts_with("# yaml-language-server:"));
     }
 }

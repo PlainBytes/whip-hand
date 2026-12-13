@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/PlainBytes/whip-hand/main/schema/workflow.schema.json
 # research — settle the question with you, investigate and check the findings
 # in a cycle until the check passes, then a human read that can send the report
 # back for another round. Reference: docs/design.md

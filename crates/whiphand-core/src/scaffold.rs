@@ -2,7 +2,9 @@
 //! and `whiphand new-workflow` write, and the desktop's update, delete and
 //! clone of a workflow file.
 //! The templates are `templates/*.yaml`, compiled in: a single
-//! binary has no files beside it to read.
+//! binary has no files beside it to read. Each starts with the
+//! yaml-language-server modeline, so `init`, `new-workflow` and restore
+//! write it as they write the template.
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -17,7 +19,7 @@ use crate::schema::{
 use crate::storage::{MARKER_NAME, Storage, resolve_layout, write_user_marker};
 use crate::types::{Scope, Workflow};
 use crate::workflow_name::assert_valid_workflow_name;
-use crate::workflow_write::merge_workflow;
+use crate::workflow_write::{merge_workflow, with_schema_modeline};
 use crate::yaml_emit::stringify_yaml;
 
 /// Every shipped template, in the order `init_workspace` writes them.
@@ -165,7 +167,8 @@ pub fn create_workflow(
 /// `new-workflow --from`: saves `text`, a whole workflow file, under `name`
 /// in `scope`'s workflows dir. The text is validated first and refused with
 /// its problems, writing nothing, when it has any. Its `name:` becomes
-/// `name`, merged onto the text so its comments and layout survive. An
+/// `name`, merged onto the text so its comments and layout survive; no
+/// schema modeline is added, the author's text is theirs. An
 /// existing workflow of that name is refused unless `replace` is set, when
 /// it is overwritten with the new text (not merged onto the old file).
 pub fn create_workflow_from_text(
@@ -197,7 +200,8 @@ pub fn create_workflow_from_text(
 
 /// `updateWorkflow`: writes `workflow` under `name` (the name always wins
 /// over the workflow's own `name:`), merged onto the existing file so its
-/// comments and layout survive, or freshly emitted when there is none.
+/// comments and layout survive, or freshly emitted when there is none (with
+/// the schema modeline on top).
 pub fn update_workflow(
     workdir: &str,
     name: &str,
@@ -222,7 +226,7 @@ pub fn update_workflow(
     let js = workflow_to_js(&locked);
     let content = match std::fs::read(&path) {
         Ok(bytes) => merge_workflow(&String::from_utf8_lossy(&bytes), &js),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => stringify_yaml(&js),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => with_schema_modeline(&stringify_yaml(&js)),
         Err(e) => return Err(ScaffoldError::Other(e.to_string())),
     };
     std::fs::write(&path, content).map_err(|e| ScaffoldError::Other(e.to_string()))?;
@@ -252,7 +256,8 @@ pub fn delete_workflow(
 
 /// `cloneWorkflow`: copies `from` onto `to` in the same scope. The source
 /// is reparsed and merged so `to` lands in its `name:` too, keeping the
-/// source's comments; an existing target is refused, never overwritten.
+/// source's comments and putting the schema modeline on top when the source
+/// has none; an existing target is refused, never overwritten.
 pub fn clone_workflow(
     workdir: &str,
     from: &str,
@@ -280,7 +285,7 @@ pub fn clone_workflow(
         name: to.to_string(),
         ..parsed
     };
-    let content = merge_workflow(&raw, &workflow_to_js(&renamed));
+    let content = with_schema_modeline(&merge_workflow(&raw, &workflow_to_js(&renamed)));
     write_workflow_file(workdir, to, &content, scope, config_home)
 }
 
@@ -584,7 +589,7 @@ mod tests {
     fn renames_the_iterate_template() {
         let t = workflow_template("triage");
         assert!(t.contains("\nname: triage\n") || t.starts_with("name: triage\n"));
-        assert!(t.starts_with("# triage — "));
+        assert!(t.lines().nth(1).unwrap().starts_with("# triage — "), "{t}");
         assert!(!t.contains("\nname: iterate\n"));
     }
 
@@ -696,6 +701,60 @@ mod tests {
             let problems = validate_workflow_semantics(&wf);
             assert!(problems.is_empty(), "{name}: {problems:?}");
         }
+    }
+
+    #[test]
+    fn every_shipped_template_starts_with_the_schema_modeline() {
+        use crate::workflow_write::schema_modeline;
+        for (name, text) in SHIPPED_TEMPLATES {
+            assert_eq!(
+                text.lines().next(),
+                Some(schema_modeline().as_str()),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_writer_puts_the_modeline_on_top_once() {
+        use crate::workflow_write::schema_modeline;
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().to_string_lossy().into_owned();
+        let home = dir.path().join("home");
+        let modeline = format!("{}\n", schema_modeline());
+        let once = |path: &str| {
+            let text = std::fs::read_to_string(path).unwrap();
+            assert!(text.starts_with(&modeline), "{path}: {text}");
+            assert_eq!(text.matches("yaml-language-server").count(), 1, "{path}");
+        };
+        let wf_dir = format!("{ws}/.whiphand/workflows");
+        init_workspace(&ws, &home, InitOptions::default()).unwrap();
+        for (name, _) in SHIPPED_TEMPLATES {
+            once(&format!("{wf_dir}/{name}.yaml"));
+        }
+        once(&create_workflow(&ws, "triage", Scope::Project, &home).unwrap());
+        std::fs::remove_file(format!("{wf_dir}/research.yaml")).unwrap();
+        restore_workflows(&ws, &home, Scope::Project, None, &["develop".into()]).unwrap();
+        once(&format!("{wf_dir}/research.yaml"));
+        once(&format!("{wf_dir}/develop.yaml"));
+        // Clone keeps the source's modeline, and adds one to a source without.
+        once(&clone_workflow(&ws, "iterate", "copy", Scope::Project, &home).unwrap());
+        create_workflow_from_text(&ws, "bare", AUTHORED, Scope::Project, &home, false).unwrap();
+        once(&clone_workflow(&ws, "bare", "bare-copy", Scope::Project, &home).unwrap());
+        // A fresh save emits the workflow and puts the modeline on top.
+        let wf = parse_workflow(AUTHORED).unwrap();
+        once(&update_workflow(&ws, "saved", &wf, Scope::Project, &home).unwrap());
+        // `--from` keeps the author's text: no modeline when it had none,
+        // theirs as it is when it had one.
+        let bare = std::fs::read_to_string(format!("{wf_dir}/bare.yaml")).unwrap();
+        assert!(!bare.contains("yaml-language-server"), "{bare}");
+        let theirs = format!("# yaml-language-server: $schema=./mine.json\n{AUTHORED}");
+        let path = create_workflow_from_text(&ws, "theirs", &theirs, Scope::Project, &home, false)
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            theirs.replace("name: draft", "name: theirs")
+        );
     }
 
     #[test]

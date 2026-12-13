@@ -123,9 +123,13 @@ test('a short-only option must appear somewhere on the CLI page', () => {
   });
 });
 
-const shapeWith = fields => `fn x() {\n${fields}\n    let steps = field!(cx, m, "steps", f);\n    let prompt = field!(cx, m, "prompt", f);\n    let model = field!(cx, m, "model", f);\n    let kind = m.get("kind");\n}\n`;
+const SCHEMA = 'schema/workflow.schema.json';
+const schemaWith = extra => JSON.stringify({
+  properties: { steps: {}, ...extra },
+  definitions: { agent_step: { properties: { kind: {}, prompt: {}, model: {} } } },
+});
 
-test('schemaKeys finds the root keys and keys from every scrape pattern', () => {
+test('schemaKeys finds the root keys and keys from every step kind', () => {
   const keys = schemaKeys(repoRoot);
   for (const k of ['name', 'description', 'inputs', 'on_findings', 'worktree', 'mcp', 'plugins', 'context', 'budget', 'steps', 'runner', 'run']) {
     assert.ok(keys.includes(k), `missing ${k}`);
@@ -138,7 +142,7 @@ test('codeSpans keeps inline code and fenced lines, and drops prose', () => {
 
 test('a workflow key missing from the reference and the guides is reported', () => {
   withRepo({
-    'crates/whiphand-core/src/schema/shape.rs': shapeWith('    let v = field!(cx, m, "version", f);'),
+    [SCHEMA]: schemaWith({ version: {} }),
     'crates/whiphand-core/reference/workflow-authoring.md': '`steps` `kind` `prompt` `model`\n',
     'docs/guides/a.md': '# A\n\n`steps` `kind` `prompt` `model`\n',
   }, root => {
@@ -151,7 +155,7 @@ test('a workflow key missing from the reference and the guides is reported', () 
 
 test('a workflow key named only in prose is reported', () => {
   withRepo({
-    'crates/whiphand-core/src/schema/shape.rs': shapeWith('    let v = field!(cx, m, "version", f);'),
+    [SCHEMA]: schemaWith({ version: {} }),
     'crates/whiphand-core/reference/workflow-authoring.md': '`steps` `kind` `prompt` `model` `version`\n',
     'docs/guides/a.md': '# A\n\n`steps` `kind` `prompt` `model`\n\nThe version key is prose here.\n',
   }, root => {
@@ -159,21 +163,18 @@ test('a workflow key named only in prose is reported', () => {
   });
 });
 
-test('a field! form the scrape no longer matches is reported, not passed', () => {
-  // The other patterns still find steps and kind; most keys would be lost.
-  const shape = 'fn x() {\n    let steps = fld!(cx, m, "steps", f);\n    let prompt = fld!(cx, m, "prompt", f);\n'
-    + '    let kind = m.get("kind");\n    only_keys(cx, m, &["steps", "kind"]);\n}\n';
-  withRepo({ 'crates/whiphand-core/src/schema/shape.rs': shape }, root => {
+test('a schema missing the step keys is reported, not passed', () => {
+  withRepo({ [SCHEMA]: JSON.stringify({ properties: { steps: {}, kind: {} } }) }, root => {
     assert.deepEqual(checkKeyDocs(root), [
-      'crates/whiphand-core/src/schema/shape.rs: found no workflow keys; update schemaKeys in scripts/check-docs.mjs',
+      `${SCHEMA}: found no workflow keys; update schemaKeys in scripts/check-docs.mjs`,
     ]);
   });
 });
 
-test('a scrape that finds no keys says to update schemaKeys', () => {
-  withRepo({ 'crates/whiphand-core/src/schema/shape.rs': 'fn x() {}\n' }, root => {
+test('an unparseable schema is reported, not passed', () => {
+  withRepo({ [SCHEMA]: '{ not json' }, root => {
     assert.deepEqual(checkKeyDocs(root), [
-      'crates/whiphand-core/src/schema/shape.rs: found no workflow keys; update schemaKeys in scripts/check-docs.mjs',
+      `${SCHEMA}: found no workflow keys; update schemaKeys in scripts/check-docs.mjs`,
     ]);
   });
 });

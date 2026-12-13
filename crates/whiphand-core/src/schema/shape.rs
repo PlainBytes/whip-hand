@@ -15,11 +15,65 @@ use super::WORKFLOW_FORMAT_VERSION;
 /// The step kinds, in the order the discriminated union lists them.
 pub const STEP_KINDS: [&str; 6] = ["agent", "command", "manual", "approval", "loop", "stages"];
 
-const ON_FINDINGS: [(&str, OnFindings); 3] = [
+pub(crate) const ON_FINDINGS: [(&str, OnFindings); 3] = [
     ("report", OnFindings::Report),
     ("loop", OnFindings::Loop),
     ("interactive", OnFindings::Interactive),
 ];
+
+/// An agent step's `mode:`.
+pub(crate) const STEP_MODES: [(&str, StepMode); 2] = [
+    ("interactive", StepMode::Interactive),
+    ("headless", StepMode::Headless),
+];
+
+/// An agent step's `effort:`.
+pub(crate) const EFFORT_LEVELS: [(&str, EffortLevel); 5] = [
+    ("low", EffortLevel::Low),
+    ("medium", EffortLevel::Medium),
+    ("high", EffortLevel::High),
+    ("xhigh", EffortLevel::Xhigh),
+    ("max", EffortLevel::Max),
+];
+
+/// A gate's `capture:`.
+pub(crate) const CAPTURES: [(&str, Capture); 2] =
+    [("note", Capture::Note), ("review", Capture::Review)];
+
+/// A gate's `default:`.
+pub(crate) const MANUAL_DEFAULTS: [(&str, ManualDefault); 3] = [
+    ("continue", ManualDefault::Continue),
+    ("abort", ManualDefault::Abort),
+    ("ask", ManualDefault::Ask),
+];
+
+/// `context.inputs:`.
+pub(crate) const CONTEXT_INPUTS: [(&str, ContextInputs); 2] = [
+    ("inline", ContextInputs::Inline),
+    ("paths", ContextInputs::Paths),
+];
+
+/// `context.tests:`.
+pub(crate) const CONTEXT_TESTS: [(&str, ContextTests); 3] = [
+    ("tail", ContextTests::Tail),
+    ("full", ContextTests::Full),
+    ("none", ContextTests::None),
+];
+
+/// A remote MCP server's `type:`.
+pub(crate) const MCP_REMOTE_KINDS: [(&str, McpRemoteKind); 2] =
+    [("http", McpRemoteKind::Http), ("sse", McpRemoteKind::Sse)];
+
+/// The keys each closed map allows, in the order its "unknown key" message lists them.
+pub(crate) const WORKTREE_KEYS: [&str; 3] = ["base", "branch", "sync"];
+pub(crate) const PLUGIN_KEYS: [&str; 2] = ["allow", "deny"];
+pub(crate) const MCP_WORKFLOW_KEYS: [&str; 3] = ["servers", "allow", "deny"];
+pub(crate) const MCP_STEP_KEYS: [&str; 2] = ["allow", "deny"];
+pub(crate) const MCP_REMOTE_KEYS: [&str; 3] = ["type", "url", "headers"];
+pub(crate) const MCP_STDIO_KEYS: [&str; 3] = ["command", "args", "env"];
+pub(crate) const CONTEXT_KEYS: [&str; 3] = ["inputs", "diff", "tests"];
+pub(crate) const CONTEXT_DIFF_KEYS: [&str; 1] = ["max_kb"];
+pub(crate) const BUDGET_KEYS: [&str; 1] = ["usd"];
 
 /// A required field that is present but blank is "is required", like a missing one.
 fn required_text(cx: &mut Ctx, v: Option<&Raw>) -> Option<String> {
@@ -66,6 +120,11 @@ fn base(cx: &mut Ctx, m: &Record<Raw>) -> Base {
 }
 
 /// Runs one field validator under its key.
+///
+/// Read every workflow field through `field!` or `Ctx::key`: the JSON Schema
+/// drift test (`json_schema_declares_exactly_the_keys_the_validator_reads`)
+/// sees only those reads, so a field read with `m.get` or `cx.at` alone could
+/// be accepted here and missing from schema/workflow.schema.json.
 macro_rules! field {
     ($cx:expr, $m:expr, $key:literal, $f:expr) => {
         $cx.key($key, |cx| $f(cx, $m.get($key)))
@@ -77,31 +136,14 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
     let runner = field!(cx, m, "runner", required_text);
     let model = field!(cx, m, "model", optional_text);
     let fallback_model = field!(cx, m, "fallback_model", optional_text);
-    let mode = field!(cx, m, "mode", |cx, v| zod::enumeration(
-        cx,
-        v,
-        &[
-            ("interactive", StepMode::Interactive),
-            ("headless", StepMode::Headless)
-        ]
-    ));
+    let mode = field!(cx, m, "mode", |cx, v| zod::enumeration(cx, v, &STEP_MODES));
     let writes = field!(cx, m, "writes", zod::boolean);
     let prompt = field!(cx, m, "prompt", required_text);
     let output = field!(cx, m, "output", required_text);
     let allow_paths = field!(cx, m, "allow_paths", text_list);
     let allow_commits = field!(cx, m, "allow_commits", opt_bool);
     let effort = field!(cx, m, "effort", |cx, v| zod::optional(cx, v, |cx, v| {
-        zod::enumeration(
-            cx,
-            v,
-            &[
-                ("low", EffortLevel::Low),
-                ("medium", EffortLevel::Medium),
-                ("high", EffortLevel::High),
-                ("xhigh", EffortLevel::Xhigh),
-                ("max", EffortLevel::Max),
-            ],
-        )
+        zod::enumeration(cx, v, &EFFORT_LEVELS)
     }));
     let harvest_timeout_ms = field!(cx, m, "harvest_timeout_ms", |cx, v| zod::optional(
         cx,
@@ -239,23 +281,11 @@ fn manual(cx: &mut Ctx, m: &Record<Raw>) -> Option<ManualStep> {
     let title = field!(cx, m, "title", required_text);
     let instructions = field!(cx, m, "instructions", required_text);
     let capture = field!(cx, m, "capture", |cx, v| zod::optional(cx, v, |cx, v| {
-        zod::enumeration(
-            cx,
-            v,
-            &[("note", Capture::Note), ("review", Capture::Review)],
-        )
+        zod::enumeration(cx, v, &CAPTURES)
     }));
     let show_diff = field!(cx, m, "show_diff", opt_bool);
     let default = field!(cx, m, "default", |cx, v| zod::optional(cx, v, |cx, v| {
-        zod::enumeration(
-            cx,
-            v,
-            &[
-                ("continue", ManualDefault::Continue),
-                ("abort", ManualDefault::Abort),
-                ("ask", ManualDefault::Ask),
-            ],
-        )
+        zod::enumeration(cx, v, &MANUAL_DEFAULTS)
     }));
     let attest = field!(cx, m, "attest", text_list);
     let output = field!(cx, m, "output", optional_text);
@@ -358,8 +388,10 @@ pub fn step(cx: &mut Ctx, v: Option<&Raw>) -> Option<Step> {
     }
 }
 
-/// The only form a `{{ inputs.x }}` placeholder can reference.
-static INPUT_NAME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]+$").unwrap());
+/// The only form a `{{ inputs.x }}` placeholder can reference; MCP server names follow it too.
+pub(crate) const NAME_PATTERN: &str = r"^[A-Za-z0-9_-]+$";
+
+static INPUT_NAME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(NAME_PATTERN).unwrap());
 
 fn input_name_problem(name: &str) -> Option<String> {
     if zod::blank(name) {
@@ -401,10 +433,13 @@ fn worktree_setting(cx: &mut Ctx, v: Option<&Raw>) -> Option<WorktreeSetting> {
         Some(Raw::Map(m)) => {
             let mut ok = true;
             for key in m.keys() {
-                if key != "base" && key != "branch" && key != "sync" {
+                if !WORKTREE_KEYS.contains(&key) {
                     cx.push(
                         Code::Custom,
-                        format!("unknown key '{key}' (allowed: base, branch, sync)"),
+                        format!(
+                            "unknown key '{key}' (allowed: {})",
+                            WORKTREE_KEYS.join(", ")
+                        ),
                         true,
                     );
                     ok = false;
@@ -482,7 +517,7 @@ fn restriction(cx: &mut Ctx, m: &Record<Raw>) -> Option<Option<Restriction>> {
 /// `plugins:` — only `allow` or `deny`.
 fn plugin_settings(cx: &mut Ctx, v: Option<&Raw>) -> Option<PluginSettings> {
     let m = zod::object(cx, v)?;
-    let keys_ok = only_keys(cx, m, &["allow", "deny"]);
+    let keys_ok = only_keys(cx, m, &PLUGIN_KEYS);
     let restriction = restriction(cx, m);
     if !keys_ok {
         return None;
@@ -497,14 +532,19 @@ fn mcp_settings(cx: &mut Ctx, v: Option<&Raw>, workflow_level: bool) -> Option<M
     let m = zod::object(cx, v)?;
     let mut keys_ok = true;
     if workflow_level {
-        keys_ok = only_keys(cx, m, &["servers", "allow", "deny"]);
+        keys_ok = only_keys(cx, m, &MCP_WORKFLOW_KEYS);
     } else {
         for key in m.keys() {
+            if MCP_STEP_KEYS.contains(&key) {
+                continue;
+            }
             let message = match key {
-                "allow" | "deny" => continue,
                 "servers" => "can't define servers; define them at workflow level and name them in allow or deny"
                     .to_string(),
-                _ => format!("has unknown key '{key}' (allowed: allow, deny)"),
+                _ => format!(
+                    "has unknown key '{key}' (allowed: {})",
+                    MCP_STEP_KEYS.join(", ")
+                ),
             };
             if key == "servers" {
                 cx.key(key, |cx| cx.push(Code::Custom, message, true));
@@ -562,11 +602,11 @@ fn reference_map(cx: &mut Ctx, v: Option<&Raw>) -> Option<Record<String>> {
 fn mcp_server_def(cx: &mut Ctx, v: Option<&Raw>) -> Option<McpServerDef> {
     let m = zod::object(cx, v)?;
     if m.get("type").is_some() || m.get("url").is_some() {
-        let keys_ok = only_keys(cx, m, &["type", "url", "headers"]);
+        let keys_ok = only_keys(cx, m, &MCP_REMOTE_KEYS);
         let kind = field!(cx, m, "type", |cx, v| zod::enumeration(
             cx,
             v,
-            &[("http", McpRemoteKind::Http), ("sse", McpRemoteKind::Sse)]
+            &MCP_REMOTE_KINDS
         ));
         let url = field!(cx, m, "url", |cx: &mut Ctx, v| {
             let url = required_text(cx, v)?;
@@ -592,7 +632,7 @@ fn mcp_server_def(cx: &mut Ctx, v: Option<&Raw>) -> Option<McpServerDef> {
             headers: headers?,
         })
     } else {
-        let keys_ok = only_keys(cx, m, &["command", "args", "env"]);
+        let keys_ok = only_keys(cx, m, &MCP_STDIO_KEYS);
         let command = field!(cx, m, "command", required_text);
         let args = field!(cx, m, "args", |cx, v| zod::optional(cx, v, |cx, v| {
             zod::array(cx, v, false, reference_text)
@@ -614,28 +654,13 @@ fn context_setting(cx: &mut Ctx, v: Option<&Raw>) -> Option<ContextSetting> {
     match v {
         Some(Raw::Str(s)) if s == "none" => Some(ContextSetting::None),
         Some(Raw::Map(m)) => {
-            let keys_ok = only_keys(cx, m, &["inputs", "diff", "tests"]);
+            let keys_ok = only_keys(cx, m, &CONTEXT_KEYS);
             let inputs = field!(cx, m, "inputs", |cx, v| zod::optional(cx, v, |cx, v| {
-                zod::enumeration(
-                    cx,
-                    v,
-                    &[
-                        ("inline", ContextInputs::Inline),
-                        ("paths", ContextInputs::Paths),
-                    ],
-                )
+                zod::enumeration(cx, v, &CONTEXT_INPUTS)
             }));
             let diff = field!(cx, m, "diff", |cx, v| zod::optional(cx, v, context_diff));
             let tests = field!(cx, m, "tests", |cx, v| zod::optional(cx, v, |cx, v| {
-                zod::enumeration(
-                    cx,
-                    v,
-                    &[
-                        ("tail", ContextTests::Tail),
-                        ("full", ContextTests::Full),
-                        ("none", ContextTests::None),
-                    ],
-                )
+                zod::enumeration(cx, v, &CONTEXT_TESTS)
             }));
             if !keys_ok {
                 return None;
@@ -664,7 +689,7 @@ fn context_diff(cx: &mut Ctx, v: Option<&Raw>) -> Option<ContextDiff> {
         Some(Raw::Bool(true)) => Some(ContextDiff::On { max_kb: None }),
         Some(Raw::Bool(false)) => Some(ContextDiff::Off),
         Some(Raw::Map(m)) => {
-            let keys_ok = only_keys(cx, m, &["max_kb"]);
+            let keys_ok = only_keys(cx, m, &CONTEXT_DIFF_KEYS);
             let max_kb = field!(cx, m, "max_kb", |cx, v| zod::uint(cx, v, Bound::Positive));
             if !keys_ok {
                 return None;
@@ -757,7 +782,7 @@ fn format_version(cx: &mut Ctx, v: Option<&Raw>) -> Option<u32> {
 /// `budget:` — `{ usd: <positive number> }`.
 fn run_budget(cx: &mut Ctx, v: Option<&Raw>) -> Option<RunBudget> {
     let m = zod::object(cx, v)?;
-    let keys_ok = only_keys(cx, m, &["usd"]);
+    let keys_ok = only_keys(cx, m, &BUDGET_KEYS);
     let usd = field!(cx, m, "usd", |cx, v| zod::number(cx, v, Bound::Positive));
     if !keys_ok {
         return None;

@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/PlainBytes/whip-hand/main/schema/workflow.schema.json
 # iterate — on the branch you are on, plan, implement, gate on checks passing,
 # and review in a cycle, then commit on sign-off. Run it again for the next
 # small step on the same branch. Reference: docs/design.md

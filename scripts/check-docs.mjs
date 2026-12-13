@@ -202,32 +202,40 @@ export function checkCliDocs(root) {
   return problems;
 }
 
-const SCHEMA_DIR = 'crates/whiphand-core/src/schema';
-const SHAPE_FILE = `${SCHEMA_DIR}/shape.rs`;
+const SCHEMA_FILE = 'schema/workflow.schema.json';
 
 /**
- * Every workflow key the schema reads, scraped from shape.rs (`field!` calls,
- * `cx.key("k"`, `.get("k")`, `only_keys` lists) and `ROOT_KEYS` in mod.rs.
- * Returns [] when shape.rs is absent, and also when the `field!` scrape on its
- * own misses `steps`, `prompt` or `model`: the other patterns and ROOT_KEYS
- * still find a few keys, so without that a changed `field!` form would drop
- * most keys and pass.
+ * Every workflow key the format reads: the name of each property declared
+ * anywhere in schema/workflow.schema.json (root, every step kind, and the
+ * nested objects). The schema is generated from the validator's own tables and
+ * tested against them. Returns [] when the file is absent, unparseable, or
+ * lacks `steps`, `prompt` or `model`, so a broken source is reported by
+ * checkKeyDocs rather than passed.
  */
 export function schemaKeys(root) {
-  const shape = readMarkdown(path.join(root, SHAPE_FILE));
-  if (shape === null) return [];
-  const fields = new Set();
-  for (const m of shape.matchAll(/field!\(\s*cx\s*,\s*\w+\s*,\s*"([^"]+)"/g)) fields.add(m[1]);
-  if (!['steps', 'prompt', 'model'].every(k => fields.has(k))) return [];
-  const keys = new Set(fields);
-  for (const m of shape.matchAll(/\bcx\.key\(\s*"([^"]+)"/g)) keys.add(m[1]);
-  for (const m of shape.matchAll(/\.get\(\s*"([^"]+)"\s*\)/g)) keys.add(m[1]);
-  for (const m of shape.matchAll(/only_keys\([^;]*?&\[([^\]]*)\]/g)) {
-    for (const k of m[1].matchAll(/"([^"]+)"/g)) keys.add(k[1]);
+  const text = readMarkdown(path.join(root, SCHEMA_FILE));
+  if (text === null) return [];
+  let schema;
+  try {
+    schema = JSON.parse(text);
+  } catch {
+    return [];
   }
-  const mod = readMarkdown(path.join(root, SCHEMA_DIR, 'mod.rs'));
-  const root_keys = mod === null ? null : /const ROOT_KEYS[^=]*=\s*\[([^\]]*)\]/.exec(mod);
-  if (root_keys) for (const k of root_keys[1].matchAll(/"([^"]+)"/g)) keys.add(k[1]);
+  const keys = new Set();
+  const walk = node => {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+    } else if (node !== null && typeof node === 'object') {
+      for (const [k, v] of Object.entries(node)) {
+        if (k === 'properties' && v !== null && typeof v === 'object' && !Array.isArray(v)) {
+          for (const name of Object.keys(v)) keys.add(name);
+        }
+        walk(v);
+      }
+    }
+  };
+  walk(schema);
+  if (!['steps', 'prompt', 'model'].every(k => keys.has(k))) return [];
   return [...keys];
 }
 
@@ -253,9 +261,9 @@ const REFERENCE_PAGE = 'crates/whiphand-core/reference/workflow-authoring.md';
 /** Problems with workflow keys the format reference or the guides never name in code. */
 export function checkKeyDocs(root) {
   const keys = schemaKeys(root);
-  if (!existsSync(path.join(root, SHAPE_FILE))) return [];
+  if (!existsSync(path.join(root, SCHEMA_FILE))) return [];
   if (keys.length === 0 || !keys.includes('kind')) {
-    return [`${SHAPE_FILE}: found no workflow keys; update schemaKeys in scripts/check-docs.mjs`];
+    return [`${SCHEMA_FILE}: found no workflow keys; update schemaKeys in scripts/check-docs.mjs`];
   }
   const named = (code, key) => new RegExp(`(?<![\\w-])${key}(?![\\w-])`).test(code);
   const reference = readMarkdown(path.join(root, REFERENCE_PAGE));

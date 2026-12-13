@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/PlainBytes/whip-hand/main/schema/workflow.schema.json
 # develop — branch off trunk in a worktree, plan, cut the plan into stages,
 # approve the commands that will verify them, then build, check, review,
 # accept and commit one stage at a time, and push. Reference: docs/design.md

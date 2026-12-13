@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/PlainBytes/whip-hand/main/schema/workflow.schema.json
 # factory — develop, automated end to end on GitHub: plan with a human and
 # approve the Verify commands, open one GitHub issue for the run, then build,
 # check, review and commit each stage (`whiphand run factory --yes` accepts

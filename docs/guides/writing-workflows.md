@@ -256,6 +256,31 @@ upper-cased, other characters turned to `_`), holding that artifact's path.
 references to it are dropped. Disabling a loop disables its whole body. A loop's `until` step
 can't be disabled.
 
+## Editor support
+
+Every starter begins with a modeline, a comment that points editors at the workflow schema:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/PlainBytes/whip-hand/main/schema/workflow.schema.json
+```
+
+Editors that use yaml-language-server read it and give you completion for keys and values, hover
+text for each key, and errors as you type for unknown keys and wrong shapes. In VS Code that
+means the Red Hat YAML extension. Other clients of yaml-language-server, such as Neovim with
+`yamlls`, read the same line.
+
+`whiphand init`, `new-workflow` and `restore-workflows` write the line into the files they create,
+and so do cloning a workflow and saving a new one in the desktop app. `new-workflow --from` keeps your text as it
+is, and saving over an existing file never adds the line. To add it to a file of your own, paste
+the line above as the first line.
+
+The schema checks shape only. `whiphand validate` stays the full check: it also follows
+references between steps, unique step ids, loop and stage rules, and the inputs and placeholders
+a step uses. Neither checks that runners are installed on this machine. `whiphand doctor` does.
+
+The URL points at `main`, so the schema follows the latest format. If the editor flags a form
+an older Whiphand accepted, `whiphand migrate <file>` rewrites it into the current one.
+
 ## Format version
 
 A workflow can carry `version:`, the format version it is written in:

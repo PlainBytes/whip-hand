@@ -44,6 +44,19 @@
   the run keeps a copy of the workflow as it was.
 - The deprecation policy is in [Writing workflows](docs/guides/writing-workflows.md#format-version).
 
+### Editor support for workflow files
+
+- `schema/workflow.schema.json` is a JSON Schema for workflow files, generated from the
+  validator's own tables. Editors that use yaml-language-server, such as VS Code with the Red Hat
+  YAML extension, give completion, hover text and errors as you type. It checks shape only:
+  `whiphand validate` stays the full check.
+- The starters, `whiphand init`, `new-workflow` and `restore-workflows`, and cloning or saving a
+  new workflow in the desktop app write a `# yaml-language-server: $schema=...` line at the top.
+  `new-workflow --from` keeps your text, and saving over an existing file never adds the line. An
+  unedited starter copy from an earlier release shows as modified.
+- Each release attaches `workflow.schema.json`, the schema for that release's workflow format.
+- See [Editor support](docs/guides/writing-workflows.md#editor-support).
+
 ### Remote access is removed
 
 - The desktop app no longer serves its UI to a browser on your network: the Remote access card in

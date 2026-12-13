@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/PlainBytes/whip-hand/main/schema/workflow.schema.json
 # author-workflow — design a workflow with an AI session, check it with
 # `whiphand validate` in a cycle until it passes, get your sign-off, then save it
 # under the name you chose. Reference: `whiphand workflow-reference`

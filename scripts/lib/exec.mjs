@@ -69,9 +69,11 @@ function listDir(dir) {
 /**
  * Wider than the classic MSVCRT trigger (space, tab, `"`, empty), because the
  * quoted form has to survive cmd's parser too: an unquoted `a&b` loses its
- * `&` to command separation long before `CommandLineToArgvW` sees it.
+ * `&` to command separation long before `CommandLineToArgvW` sees it, and an
+ * unquoted `,` `;` or `=` is a cmd delimiter that can split the shim path or
+ * be stripped from the front of the first argument.
  */
-const NEEDS_QUOTING = /[\s"&|<>^()%!]/;
+const NEEDS_QUOTING = /[\s"&|<>^()%!,;=]/;
 
 /** The metacharacters cmd acts on, and so the ones that cannot share an argument with a `"`. */
 const CMD_METACHARS = /[&|<>^()]/;
@@ -111,11 +113,32 @@ function excerpt(arg) {
 }
 
 /**
+ * How cmd.exe reads one already-quoted argument: it has no escapes inside
+ * quotes, so every `"` (the `\"` MSVCRT escapes included) toggles its quote
+ * state, and a metacharacter is live wherever that state is off. Reports the
+ * first live metacharacter, and whether the argument leaves the state open
+ * (an odd `"` count), which would flip quoting for everything after it on the
+ * line: `a"b` then `x&y` puts the second argument's `&` outside quotes.
+ */
+function cmdQuoteState(quoted) {
+  let inQuotes = false;
+  for (const ch of quoted) {
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && CMD_METACHARS.test(ch)) return { liveMetachar: ch, open: false };
+  }
+  return { liveMetachar: null, open: inQuotes };
+}
+
+/**
  * Refuses the argument shapes no quoting can carry through cmd.exe: a raw
- * newline (cmd ends the command line there, before quote processing happens)
- * and a `"` sharing an argument with one of `& | < > ^ ( )` (cmd has no `\"`
- * escape and MSVCRT has no `^`, so no encoding satisfies both parsers). The
- * third shape, a `%NAME%` pair, spans the whole line and is refused by
+ * newline (cmd ends the command line there, before quote processing happens),
+ * a metacharacter that a `"` in the same argument leaves outside cmd's quote
+ * state (cmd has no `\"` escape and MSVCRT has no `^`, so no encoding
+ * satisfies both parsers), and an odd number of `"`, which leaves cmd's quote
+ * state open past the argument. Each quoted argument therefore starts and ends
+ * outside cmd's quotes with nothing live in between, so none can reach into
+ * another's position or past the end of the line. The other uncarryable
+ * shape, a `%NAME%` pair, spans the whole line and is refused by
  * `assertNoPercentPair`.
  * Failing loudly here beats shipping a corrupted prompt to a model.
  */
@@ -127,17 +150,24 @@ function assertCarryable(args) {
         + `the command line before quoting applies (argument: "${excerpt(arg)}")`,
       );
     }
-    if (arg.includes('"') && CMD_METACHARS.test(arg)) {
+    const state = cmdQuoteState(msvcrtQuote(arg));
+    if (state.liveMetachar !== null) {
       throw new Error(
         'cannot pass an argument containing both a quote and one of & | < > ^ ( ) through '
         + `cmd.exe on Windows: no encoding satisfies both parsers (argument: "${excerpt(arg)}")`,
+      );
+    }
+    if (state.open) {
+      throw new Error(
+        'cannot pass an argument with an odd number of quotes through cmd.exe on Windows: '
+        + `it would leave cmd's quote state open for the rest of the line (argument: "${excerpt(arg)}")`,
       );
     }
   }
 }
 
 /**
- * The third uncarryable shape: cmd expands `%NAME%` even inside quotes and has
+ * The last uncarryable shape: cmd expands `%NAME%` even inside quotes and has
  * no escape for it there. A lone `%` is never expanded, but a pair can span
  * arguments (cmd parses the whole line), so two or more `%` anywhere across
  * the file and arguments are refused.
@@ -177,11 +207,22 @@ function assertLength(commandLine) {
  * `/s` is load-bearing — it makes cmd strip exactly the outer quote pair
  * instead of heuristically hunting for where the command starts. `/v:off`
  * closes the `!` failure mode outright rather than leaving it to a registry
- * setting we cannot see from here.
+ * setting we cannot see from here. (A batch file that runs `setlocal
+ * EnableDelayedExpansion` itself would still expand `!` in `%*`; npm, pnpm and
+ * yarn shims do not, and are bypassed below anyway.)
  *
- * Throws for three uncarryable shapes: a raw newline, a quote beside a cmd
- * metacharacter, and two or more `%` across the file and arguments (cmd
- * expands `%NAME%` even inside quotes).
+ * Node refuses a `.bat`/`.cmd` with `shell: false` since CVE-2024-27980
+ * (BatBadBut) because CreateProcess would hand it to cmd.exe with MSVCRT
+ * quoting only. This gets round that by naming cmd.exe itself, so the safety
+ * Node withholds has to come from here: every argument is MSVCRT-quoted
+ * whenever it holds a cmd metacharacter, and `assertCarryable` refuses any
+ * argument whose quoting would leave one live or cmd's quote state open, so
+ * cmd passes each argument's text through as literal and only the target's
+ * `CommandLineToArgvW` splits it.
+ *
+ * Throws for the uncarryable shapes: a raw newline, a quote that leaves a cmd
+ * metacharacter live or cmd's quote state open, and two or more `%` across
+ * the file and arguments (cmd expands `%NAME%` even inside quotes).
  */
 export function cmdInvocation(
   file, args, env = process.env,
@@ -306,6 +347,10 @@ export function verbatim(invocation) {
 export function spawnRunner(argv, options = {}, deps = {}) {
   const spawnFn = deps.spawn ?? nodeSpawn;
   const plan = planLaunch(argv, deps);
+  // CodeQL js/indirect-command-line-injection: a false positive. The env and
+  // argv it traces are the developer's own, running repo scripts, so there is
+  // no untrusted input. `shell: false`; the one cmd.exe hop is quoted and
+  // checked by cmdInvocation.
   return spawnFn(plan.file, plan.args, {
     windowsHide: true,
     ...options,
@@ -323,6 +368,10 @@ export function spawnRunner(argv, options = {}, deps = {}) {
  */
 export function runSync(argv, options = {}, deps = {}) {
   const plan = planLaunch(argv, deps);
+  // CodeQL js/indirect-command-line-injection: a false positive, as in
+  // spawnRunner. The env and argv are the developer's own, running repo
+  // scripts. `shell: false`; the one cmd.exe hop is quoted and checked by
+  // cmdInvocation.
   const result = spawnSync(plan.file, plan.args, {
     windowsHide: true,
     cwd: options.cwd,

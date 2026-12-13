@@ -98,7 +98,7 @@ test('msvcrtQuote leaves an ordinary argument alone and round-trips the rest', (
 test('msvcrtQuote quotes cmd metacharacters that MSVCRT alone would not', () => {
   // Each of these is harmless to CommandLineToArgvW but acts on cmd's parser,
   // so leaving them bare would lose the tail of the command line.
-  for (const arg of ['a&b', 'a|b', 'a>b', 'a<b', 'a^b', 'a(b)', '100%', '!bang!']) {
+  for (const arg of ['a&b', 'a|b', 'a>b', 'a<b', 'a^b', 'a(b)', '100%', '!bang!', '=a', ',x', 'a;b']) {
     assert.equal(msvcrtQuote(arg), `"${arg}"`, arg);
   }
 });
@@ -119,6 +119,13 @@ test('cmdInvocation quotes a COMSPEC containing a space for the verbatim command
   assert.equal(inv.argv0, '"C:\\Program Files\\cmd.exe"');
 });
 
+test('cmdInvocation quotes cmd delimiters in the shim path and a leading argument', () => {
+  // Unquoted, cmd would split `C:\a,b\x.cmd` at the `,` and strip a leading
+  // `=` or `,` from the first argument as a delimiter.
+  const inv = cmdInvocation('C:\\a,b\\x.cmd', ['=a', ',x'], {});
+  assert.equal(inv.args[4], '""C:\\a,b\\x.cmd" "=a" ",x""');
+});
+
 test('cmdInvocation defaults to cmd.exe when COMSPEC is unset', () => {
   assert.equal(cmdInvocation('claude.cmd', [], {}).file, 'cmd.exe');
 });
@@ -137,6 +144,115 @@ test('cmdInvocation refuses a quote sharing an argument with a cmd metacharacter
   // Either one alone is carryable.
   assert.doesNotThrow(() => cmdInvocation('claude.cmd', ['say "hi"'], {}));
   assert.doesNotThrow(() => cmdInvocation('claude.cmd', ['a&b'], {}));
+});
+
+test('cmdInvocation refuses an odd quote that would flip cmd\'s quote state for the next argument', () => {
+  // `a"b` quotes to `"a\"b"`: three `"`, so cmd ends it still inside quotes,
+  // and the next argument's own quotes then leave its `&` live. Each half is
+  // harmless alone; together they would run `calc`.
+  assert.throws(() => cmdInvocation('claude.cmd', ['a"b', 'x&calc'], {}), /odd number of quotes/);
+  assert.throws(() => cmdInvocation('claude.cmd', ['a"b'], {}), /odd number of quotes/);
+  // A balanced quote that keeps the metacharacter inside cmd's quotes is fine.
+  assert.doesNotThrow(() => cmdInvocation('claude.cmd', ['say "x" (a&b)'], {}));
+});
+
+/**
+ * Reference parsers for the property test below, written from the documented
+ * rules rather than from exec.mjs: cmd's phase-2 quote toggling (no escapes
+ * inside quotes; `^` and the redirection/separator characters act only
+ * outside them) and the post-2008 `CommandLineToArgvW` argument splitting.
+ * The cmd half shares the implementation's quote-toggle model; the independent
+ * check is the `CommandLineToArgvW` round-trip.
+ */
+function cmdLiveSpecials(line) {
+  const live = [];
+  let inQuotes = false;
+  for (const ch of line) {
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && '&|<>^()'.includes(ch)) live.push(ch);
+  }
+  return { live, open: inQuotes };
+}
+
+function commandLineToArgv(line) {
+  const argv = [];
+  let i = 0;
+  while (i < line.length) {
+    while (line[i] === ' ' || line[i] === '\t') i += 1;
+    if (i >= line.length) break;
+    let arg = '';
+    let inQuotes = false;
+    for (; i < line.length; i += 1) {
+      const ch = line[i];
+      if (!inQuotes && (ch === ' ' || ch === '\t')) break;
+      if (ch === '\\') {
+        let n = 0;
+        while (line[i] === '\\') { n += 1; i += 1; }
+        if (line[i] === '"') {
+          arg += '\\'.repeat(Math.floor(n / 2));
+          if (n % 2 === 1) { arg += '"'; continue; }
+          i -= 1;
+          continue;
+        }
+        arg += '\\'.repeat(n);
+        i -= 1;
+        continue;
+      }
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') { arg += '"'; i += 1; continue; }
+        inQuotes = !inQuotes;
+        continue;
+      }
+      arg += ch;
+    }
+    argv.push(arg);
+  }
+  return argv;
+}
+
+test('cmdInvocation never lets an argument out of its position', () => {
+  // Deterministic fuzz over every character either parser cares about. Each
+  // argv is either refused, or cmd sees no live metacharacter and no open
+  // quote, at most one `%`, and the target's CRT splits back the exact argv.
+  const alphabet = ['a', ' ', '\t', '"', '\\', '&', '|', '<', '>', '^', '(', ')', '%', '!', ',', ';', '='];
+  // mulberry32: 32-bit integer math throughout, so the sequence does not
+  // degrade the way a double-precision LCG does once the product passes 2^53.
+  let seed = 196;
+  const rand = (n) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % n;
+  };
+  let carried = 0;
+  const distinct = new Set();
+  for (let round = 0; round < 5000; round += 1) {
+    const args = Array.from({ length: 1 + rand(3) }, () =>
+      Array.from({ length: rand(7) }, () => alphabet[rand(alphabet.length)]).join(''));
+    distinct.add(JSON.stringify(args));
+    let inv;
+    try {
+      inv = cmdInvocation('claude.cmd', args, {});
+    } catch {
+      continue;
+    }
+    carried += 1;
+    assert.deepEqual(inv.args.slice(0, 4), ['/v:off', '/d', '/s', '/c']);
+    const blob = inv.args[4];
+    // `/s` strips exactly the outer pair; what is left is the line cmd parses
+    // and then hands to the shim's `%*` verbatim.
+    assert.ok(blob.startsWith('"') && blob.endsWith('"'));
+    const line = blob.slice(1, -1);
+    const label = JSON.stringify(args);
+    assert.deepEqual(cmdLiveSpecials(line), { live: [], open: false }, label);
+    assert.ok((line.match(/%/g) ?? []).length <= 1, label);
+    assert.deepEqual(commandLineToArgv(line), ['claude.cmd', ...args], label);
+  }
+  // Short argvs (empty, one character) repeat by chance, so about 4400 of the
+  // 5000 are distinct; the old double-precision LCG cycled at about 1200.
+  assert.ok(distinct.size > 4000, `only ${distinct.size} distinct argvs of 5000`);
+  // The refusals are the exception, not the rule.
+  assert.ok(carried > 2500, `only ${carried} of 5000 carried`);
 });
 
 const PERCENT_MESSAGE = 'cannot pass more than one % through cmd.exe on Windows: '

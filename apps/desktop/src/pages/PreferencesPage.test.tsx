@@ -340,8 +340,53 @@ describe('PreferencesPage keyboard shortcuts', () => {
   it('lists the shortcut actions with no workspace open', () => {
     useAppStore.setState({ appState: { ...EMPTY_APP_STATE }, workspacePath: null });
     renderPreferences();
+    fireEvent.click(screen.getByRole('tab', { name: 'Shortcuts' }));
     expect(screen.getByRole('region', { name: 'Keyboard shortcuts' })).toBeTruthy();
     expect(screen.getByText('Close tab')).toBeTruthy();
+  });
+});
+
+describe('PreferencesPage tabs', () => {
+  it('selects the Settings tab by default', () => {
+    useAppStore.setState({ workspacePath: null, appState: EMPTY_APP_STATE, restoreDone: true });
+    renderPreferences();
+
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0]).toHaveAccessibleName('Settings');
+    expect(tabs[1]).toHaveAccessibleName('Shortcuts');
+    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Settings' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: /theme/i })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Keyboard shortcuts' })).toBeNull();
+  });
+
+  it('switches between the two panels', () => {
+    useAppStore.setState({ workspacePath: null, appState: EMPTY_APP_STATE, restoreDone: true });
+    renderPreferences();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Shortcuts' }));
+    expect(screen.getByRole('tabpanel', { name: 'Shortcuts' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Keyboard shortcuts' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: /theme/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(screen.getByRole('combobox', { name: /theme/i })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Keyboard shortcuts' })).toBeNull();
+  });
+
+  it('keeps the fetched global config across tab switches', async () => {
+    useAppStore.setState({ workspacePath: null, appState: EMPTY_APP_STATE, restoreDone: true });
+    const { transport } = renderPreferences();
+    await respondToGlobalConfigGet(transport, { ...DEFAULT_CONFIG, runs: { max_retained: 7, auto_name: false, max_attachment_mb: 25 } });
+    await screen.findByRole('spinbutton', { name: /maximum runs kept per workspace/i });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Shortcuts' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+
+    expect(screen.getByRole('spinbutton', { name: /maximum runs kept per workspace/i })).toHaveValue('7');
+    const methods = transport.sent.map(line => (JSON.parse(line) as { method: string }).method);
+    expect(methods.filter(method => method === 'configGet')).toHaveLength(1);
   });
 });
 

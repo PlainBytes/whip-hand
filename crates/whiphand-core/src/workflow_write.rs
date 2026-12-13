@@ -694,8 +694,8 @@ pub fn merge_workflow(existing: &str, workflow: &JsValue) -> String {
         _ => full(),
     };
     // A full re-emit drops every comment; the file's modeline comes back.
-    match leading_modeline(existing) {
-        Some(line) if leading_modeline(&out).is_none() => prepend_line(line, &out),
+    match header_modeline(existing) {
+        Some(line) if header_modeline(&out).is_none() => prepend_line(line.trim_start(), &out),
         _ => out,
     }
 }
@@ -707,28 +707,20 @@ pub fn schema_modeline() -> String {
     format!("# yaml-language-server: $schema={WORKFLOW_SCHEMA_URL}")
 }
 
-/// `text`'s first line when it is a yaml-language-server modeline.
-fn leading_modeline(text: &str) -> Option<&str> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let first = text.split('\n').next()?;
-    let first = first.strip_suffix('\r').unwrap_or(first);
-    is_modeline(first).then_some(first)
-}
-
 fn is_modeline(line: &str) -> bool {
     line.trim_start()
         .strip_prefix('#')
         .is_some_and(|rest| rest.trim_start().starts_with("yaml-language-server:"))
 }
 
-/// True when a modeline sits anywhere in the comments and blank lines that
-/// open the file (after a byte order mark), where editors look for it.
-fn has_header_modeline(text: &str) -> bool {
+/// The modeline among the comments and blank lines that open the file
+/// (after a byte order mark), where editors look for it.
+fn header_modeline(text: &str) -> Option<&str> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     text.split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
         .take_while(|line| line.trim().is_empty() || line.trim_start().starts_with('#'))
-        .any(is_modeline)
+        .find(|line| is_modeline(line))
 }
 
 fn prepend_line(line: &str, text: &str) -> String {
@@ -740,7 +732,7 @@ fn prepend_line(line: &str, text: &str) -> String {
 /// opens with a yaml-language-server modeline among its leading comments
 /// (which is kept as it is).
 pub fn with_schema_modeline(text: &str) -> String {
-    if has_header_modeline(text) {
+    if header_modeline(text).is_some() {
         return text.to_string();
     }
     prepend_line(&schema_modeline(), text)
@@ -933,6 +925,18 @@ mod tests {
         // No modeline in the file: none is added.
         let bare = text.split_once('\n').unwrap().1;
         assert!(!merge_workflow(bare, &wf).contains("yaml-language-server"));
+        // A modeline under a header comment, or indented, comes back too.
+        for header in [
+            "# My workflow\n# yaml-language-server: $schema=./mine.json\n",
+            "  # yaml-language-server: $schema=./mine.json\n",
+        ] {
+            let text = format!("{header}{bare}");
+            let out = merge_workflow(&text, &wf);
+            assert!(
+                out.starts_with("# yaml-language-server: $schema=./mine.json\nname: w\n"),
+                "{out}"
+            );
+        }
     }
 
     #[test]

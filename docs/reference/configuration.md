@@ -10,6 +10,8 @@ set. It holds:
 - `config.yaml`: the global settings.
 - `workflows/`: the global workflows.
 - `doctor.yaml`: your additions to `whiphand doctor`, if you write one (see [Doctor](doctor.md)).
+- `updates.yaml`: the update check's off switch, if you write one, and `update-check.json`, its
+  record of the last check (see [Update check](#update-check)).
 - `<basename>-<hash6>/`: one folder per workspace that needs one. `<basename>` is the
   workspace folder's name, lowercased and made safe (at most 24 characters), and `<hash6>` is
   six hex digits of a hash of its canonical path.
@@ -109,6 +111,88 @@ runs:
 `on_findings` is also the default `on_exhausted` of a loop that runs out of iterations, where
 `report` and `interactive` apply (`loop` is refused there).
 
+## Update check
+
+The CLI and the terminal UI tell you when a newer release is out, at most once a day. The notice
+is two lines on stderr after the command finishes (for the terminal UI, after it closes). It says
+how to update this copy and how to turn the notice off:
+
+```text
+whiphand 0.23.0 is out (this is 0.22.0). Update it with `whiphand update`.
+To stop these notices, set `check: false` in /home/you/.whiphand/updates.yaml or DO_NOT_TRACK=1.
+```
+
+The second sentence of the first line depends on how this copy was installed; see
+[update](cli.md#update) for each kind.
+
+### When it runs
+
+Only when all of these hold:
+
+- stdout and stderr are both terminals. A command whose output is piped or redirected never
+  checks.
+- The command isn't `update`, `doctor`, `check-stage`, `desktop` or `help`, and has no `--help`,
+  `--version`, `--json` or `--csv`. An unknown command doesn't check either.
+- For the terminal UI (`whiphand` with no command, or `whiphand tui`), stdin is a terminal too.
+- None of the off switches below is set.
+- The binary isn't a source build (a cargo build in a `target` folder or `~/.cargo/bin`).
+
+The lookup runs at most once a day, on a background thread that starts with the command. The
+command never waits for it: if the answer hasn't arrived when the command ends, it is dropped and
+the next lookup is a day later. A lookup that fails counts for the day too. The notice is shown
+at most once a day, from the last answer, and only when that release is newer than this one.
+
+### What is sent
+
+One HTTPS GET to `https://github.com/PlainBytes/whip-hand/releases/latest`. GitHub answers with a
+redirect to the latest release's tag, and the version is read from that redirect, which is not
+followed. The only identifying header is `User-Agent: whiphand/<version>`. Nothing else is sent:
+no account, token, cookie, machine id, usage or command line. As with any HTTPS request, GitHub
+sees your IP address.
+
+The request gives up after 3 seconds to connect and 5 seconds in all. It uses Whiphand's own TLS
+and trusted roots, not the system's, and goes through the proxy named by `HTTPS_PROXY`,
+`HTTP_PROXY` or `ALL_PROXY` (either case), except for hosts in `NO_PROXY`.
+
+### What is stored
+
+`update-check.json` in the user folder (`~/.whiphand`, or `WHIPHAND_CONFIG_HOME`):
+
+| Field | Meaning |
+|---|---|
+| `checked_at` | When the last lookup started, in seconds since 1970 (UTC). |
+| `latest` | The latest release the last answered lookup saw, such as `0.23.0`. |
+| `notified_at` | When the notice was last shown, in seconds since 1970 (UTC). |
+
+A missing or broken file is treated as empty. Delete it to check again on the next command.
+Nothing is written when the check is off.
+
+### Turning it off
+
+Any one of these turns it off:
+
+- `updates.yaml` in the user folder with `check: false`:
+
+  ```yaml
+  check: false
+  ```
+
+  The check stays on only with no file, an empty file, or `check: true`. Any other value, or a
+  file that can't be read or parsed, turns it off.
+- `DO_NOT_TRACK` set to anything but empty, `0` or `false`.
+- `WHIPHAND_NO_UPDATE_CHECK` set, to any value.
+- `CI` set, to any value.
+
+`whiphand doctor` shows whether the check is on, and why not (see [Doctor](doctor.md#whiphand)).
+
+### Release mirrors
+
+`WHIPHAND_RELEASES_URL` replaces `https://github.com/PlainBytes/whip-hand/releases` for the
+check and for `whiphand update`, for tests and for networks that can't reach GitHub. A mirror
+must answer `<url>/latest` with a redirect to a URL ending in `/tag/v<version>`, and serve each
+release's files at `<url>/download/v<version>/<file>`. An `https://` URL keeps every request on
+https; only an `http://` URL allows plain http.
+
 ## Environment variables
 
 | Variable | Effect |
@@ -117,6 +201,10 @@ runs:
 | `WHIPHAND_DESKTOP` | The desktop app executable `whiphand desktop` starts. |
 | `WHIPHAND_TUI_NOTIFY` | `off` turns off the terminal UI's bell and title changes; `bell` keeps only the bell. |
 | `NO_COLOR` | Turn off colour in the terminal UI. |
+| `DO_NOT_TRACK` | Anything but empty, `0` or `false` turns off the [update check](#update-check). |
+| `WHIPHAND_NO_UPDATE_CHECK` | Set to any value, turns off the update check. |
+| `CI` | Set to any value, turns off the update check. |
+| `WHIPHAND_RELEASES_URL` | Where the update check and `whiphand update` look for releases (a [mirror](#release-mirrors)). |
 | `WHIPHAND_VERSION` | The release the install scripts download. |
 | `WHIPHAND_INSTALL_DIR` | The folder the install scripts install into. |
 

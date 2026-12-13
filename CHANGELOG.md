@@ -57,6 +57,25 @@
 - Each release attaches `workflow.schema.json`, the schema for that release's workflow format.
 - See [Editor support](docs/guides/writing-workflows.md#editor-support).
 
+### Update notice and `whiphand update`
+
+- The CLI and the terminal UI now say when a newer release is out, at most once a day, as two
+  lines on stderr after the command. The lookup runs in the background and the command never waits
+  for it. It only runs when stdout and stderr are both terminals, and never for `--json`, `--csv`,
+  `update`, `doctor`, `check-stage`, `desktop`, `help` or a source build.
+- The lookup is one HTTPS GET to GitHub's `releases/latest`, with `User-Agent: whiphand/<version>`
+  and nothing else: no ids, no tokens, no usage. Its result is kept in `update-check.json` in the
+  user folder. See [Update check](docs/reference/configuration.md#update-check).
+- To turn it off, put `check: false` in `~/.whiphand/updates.yaml`, or set `DO_NOT_TRACK=1` or
+  `WHIPHAND_NO_UPDATE_CHECK`. It is also off whenever `CI` is set.
+- `whiphand update` replaces a binary from the install scripts with the latest release. It checks
+  the download against the release's `SHA256SUMS` and runs its `--version` before swapping it in;
+  on Windows the old `.exe` is moved aside. `--check` only reports. A copy from the `.deb`, winget,
+  the desktop app or a source build is left alone: `update` prints how to update it and exits 1,
+  with no network call.
+- `whiphand doctor` ends with a Whiphand section: the version, how and where this copy was
+  installed, and the update status from the last check.
+
 ### Remote access is removed
 
 - The desktop app no longer serves its UI to a browser on your network: the Remote access card in

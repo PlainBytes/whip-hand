@@ -40,9 +40,17 @@ that with `xattr -d com.apple.quarantine whiphand`.
 The Windows downloads are not code-signed yet, so Windows SmartScreen shows "Windows protected
 your PC" on first run, and antivirus software may flag them.
 
-The standalone CLI doesn't update itself: update it with winget, apt or the install script. The
-`.AppImage`, the Windows installer and the macOS app update themselves; the desktop `.deb` links
-you to the release page instead.
+To update later, use the same route you installed with. A copy from the install scripts updates
+itself: `whiphand update` downloads the latest release, checks it against the release's
+`SHA256SUMS` and swaps it in (`whiphand update --check` only says whether one is out). For the
+`.deb`, download the new `whiphand-cli_<version>_<arch>.deb` from the latest release and run
+`sudo apt install ./whiphand-cli_<version>_<arch>.deb`. With winget, run
+`winget upgrade PlainBytes.Whiphand`. The `.AppImage`, the Windows installer and the macOS app
+update themselves, along with the `whiphand` they carry; the desktop `.deb` links you to the
+release page instead. A source build is updated by pulling and rebuilding:
+`cargo install --path crates/whiphand-cli`. For any copy it can't replace, `whiphand update` makes
+no change and prints the right command instead. The CLI also mentions a new release at most once a
+day; see [Update check](reference/configuration.md#update-check) to turn that off.
 
 ### The desktop app on macOS
 

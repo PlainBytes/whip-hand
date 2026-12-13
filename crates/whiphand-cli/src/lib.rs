@@ -11,6 +11,7 @@ pub mod render;
 pub mod report;
 pub mod restriction_flags;
 pub mod tty;
+pub(crate) mod update;
 
 use std::ffi::OsString;
 use std::io::IsTerminal;
@@ -188,6 +189,10 @@ pub fn run_cli(args: Vec<OsString>) -> i32 {
     if let Some(("desktop", _)) = matches.subcommand() {
         return desktop::launch();
     }
+    // Blocking HTTP, so it runs outside the async runtime.
+    if let Some(("update", m)) = matches.subcommand() {
+        return update::command(flag(m, "check"));
+    }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -212,7 +217,14 @@ pub fn main_with(args: Vec<OsString>) -> i32 {
     std::thread::Builder::new()
         .name("whiphand".into())
         .stack_size(STACK)
-        .spawn(move || run_cli(args))
+        .spawn(move || {
+            // The update notice prints after the command, for the TUI after
+            // its terminal is restored; it never waits on the network.
+            let check = update::check::start(update::check::Context::host(), &args);
+            let code = run_cli(args);
+            update::check::finish(check);
+            code
+        })
         .map(|h| h.join().unwrap_or(1))
         .unwrap_or_else(|e| {
             err_line(&format!("Error: {e}"));

@@ -206,6 +206,68 @@ whiphand config set defaults.runner copilot --global
 `get --global` reads only the global layer. `set --global` writes it. `null` clears
 `runs.max_retained` to keep every run.
 
+### update
+
+Replaces this `whiphand` with the latest release, when that is newer. It only replaces a copy
+the install scripts put there, or one you placed yourself.
+
+```sh
+whiphand update
+whiphand update --check
+```
+
+| Option | What it does |
+|---|---|
+| `--check` | Only say whether a newer release is out. Downloads nothing and changes nothing. |
+
+It first works out how this copy was installed, following a symlink to the real file:
+
+| Install | Found by | What `update` does |
+|---|---|---|
+| Install scripts, or placed by you | anything not below | Updates it. |
+| `whiphand-cli` .deb | dpkg lists the file | Prints ``Download the new whiphand-cli .deb from https://github.com/PlainBytes/whip-hand/releases/latest and run `sudo apt install ./whiphand-cli_<version>_<arch>.deb`.`` |
+| winget | a path under WinGet's `Packages` or `Links` folder | Prints ``Update it with `winget upgrade PlainBytes.Whiphand`.`` |
+| Desktop app | inside the AppImage, the macOS app or the Windows installer's folder; beside `whiphand-desktop`; from the desktop .deb; or any other copy in `/usr/bin` or `/usr/lib` | Prints `Update it with the desktop app.` |
+| Source build | in `CARGO_TARGET_DIR`, `~/.cargo/bin` or a `target/debug` or `target/release` folder | Prints ``Rebuild it from source: `cargo install --path crates/whiphand-cli`.`` |
+
+For every kind but the first, the hint follows a line saying `update` leaves this copy alone.
+Nothing is sent over the network. `update` prints it on stderr and exits 1; `update --check`
+prints it on stdout and exits 0.
+
+For a standalone copy, `update` asks GitHub for the latest release, the same request as the
+[update check](configuration.md#update-check). When this version is the latest or newer, it
+prints `whiphand <version> is up to date (latest release: <version>)` and exits 0. It never
+installs an older release. Otherwise it:
+
+1. Checks that it can write to the binary's folder. If not, it stops and suggests running it
+   with `sudo` (an elevated terminal on Windows), or reinstalling into a folder you own.
+2. Downloads the release's `SHA256SUMS`.
+3. Downloads this platform's binary into a temporary `.whiphand-update-<pid>-<n>` file in the
+   same folder, and checks its SHA-256 against the line `SHA256SUMS` has for it.
+4. Gives it the old binary's permissions and runs it with `--version`. It must exit 0 within 15
+   seconds and print the expected version.
+5. Moves it over the old binary. On Linux and macOS that is one rename; a running `whiphand`
+   keeps the old file until it exits. On Windows, where a running `.exe` can't be replaced,
+   `whiphand.exe` is first renamed to `whiphand.exe.old`, then the new one is moved in. If that
+   fails, the old one is put back. The `.old` file is removed right away if nothing is running
+   it, and otherwise by a later `update`.
+
+If any step before the move fails, the installed binary is left as it was and the download is
+removed. On success it prints `updated whiphand <old> -> <new>: replaced <path>`, adding
+`(through the link <link>)` when it was run through a symlink; the link itself is left as it
+is.
+
+The downloads come from the same place as the check (or `WHIPHAND_RELEASES_URL`), over https
+only. They follow GitHub's redirects to its download servers, and give up after 10 seconds
+connecting, 30 seconds without data, or 5 minutes in all.
+
+`update --check` prints the up-to-date line, or
+``a newer release <version> is available (this is <version>); run `whiphand update` ``, and exits
+0. When no release build exists for this platform, it says to build from source instead.
+
+Exit codes: 0 when up to date, updated, or for any answer of `--check`; 1 for a copy it doesn't
+update, and for any error, which is one `Error:` line on stderr.
+
 ## Front ends
 
 ### tui

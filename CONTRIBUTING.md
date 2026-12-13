@@ -84,7 +84,9 @@ them at the latest release tag, so a docs change shows there with the next relea
   disagree.
 
 `npm run check:docs` (also run by the script tests) fails on a listed page that is missing or has
-no title, and on a relative link or anchor that points nowhere.
+no title, and on a relative link or anchor that points nowhere. It also fails when a CLI command
+or option has no entry in `docs/reference/cli.md`, or a workflow key is missing from the guides
+and the format reference, so a new command or key needs its docs in the same change.
 
 ## Screenshots
 

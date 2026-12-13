@@ -174,6 +174,13 @@ export const uiActions: Record<string, Record<string, string>> = {
   desktop: {
     _command: 'exempt:starts-this-app',
   },
+  // `whiphand update` replaces a standalone CLI binary with the latest
+  // release. The desktop app's own CLI is updated with the app, so there is
+  // nothing to start from inside it.
+  update: {
+    _command: 'exempt:cli-only-updates-a-standalone-cli-binary',
+    '--check': 'exempt:cli-only',
+  },
   // `whiphand report` sums every run's run.json per workflow and step, for a
   // terminal or a spreadsheet (--csv). CLI-only by design: the app shows each
   // run's own cost and tokens on its run page (docs/design.md, "whiphand report").

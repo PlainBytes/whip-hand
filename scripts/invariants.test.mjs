@@ -221,6 +221,22 @@ function rustFiles(dir, out = []) {
   return out;
 }
 
+// True when `file` is a module its parent declares only under `#[cfg(test)]`,
+// so it is never part of a build anyone runs.
+function testOnlyModule(file) {
+  const dir = path.posix.dirname(file);
+  const stem = path.posix.basename(file, '.rs');
+  if (stem === 'mod' || stem === 'lib' || stem === 'main') return false;
+  const parents = [`${dir}/mod.rs`, `${dir}/lib.rs`, `${dir}/main.rs`, `${dir}.rs`];
+  return parents.some(parent => {
+    if (!fs.existsSync(path.join(root, parent))) return false;
+    const lines = read(parent).split('\n');
+    return lines.some((line, i) =>
+      new RegExp(`^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?mod\\s+${stem}\\s*;`).test(line)
+      && /^\s*#\[cfg\(test\)\]\s*$/.test(lines[i - 1] ?? ''));
+  });
+}
+
 test('nothing in the Rust crates or the Tauri shell listens on a port', () => {
   const crates = fs.readdirSync(path.join(root, 'crates'), { withFileTypes: true })
     .filter(e => e.isDirectory()).map(e => `crates/${e.name}`);
@@ -231,7 +247,7 @@ test('nothing in the Rust crates or the Tauri shell listens on a port', () => {
     ]);
   assert.ok(sources.length > 0);
   const offenders = [];
-  for (const file of sources) {
+  for (const file of sources.filter(f => !testOnlyModule(f))) {
     read(file).split('\n').forEach((line, i) => {
       if (/^\s*(?:\/\/|#)/.test(line)) return;
       if (/\b(?:TcpListener|UdpSocket|axum|hyper|if-addrs|if_addrs)\b/.test(line)) offenders.push(`${file}:${i + 1}`);

@@ -134,7 +134,7 @@ function runDirs(runsDir) {
  */
 export function createDemoWorkspace(dir, { cli, env }) {
   fs.cpSync(path.join(FIXTURES, 'shop'), dir, { recursive: true, filter: src => !src.endsWith('.changed.ts') });
-  fs.writeFileSync(path.join(dir, '.gitignore'), '.whiphand/\n.demo/\n');
+  fs.writeFileSync(path.join(dir, '.gitignore'), '.whiphand/\n.demo/\n', { flag: 'wx', mode: 0o600 });
   git(['init', '-q', '-b', 'main'], dir);
   git(['add', '-A'], dir);
   git(['commit', '-q', '-m', 'Shop: cart and checkout'], dir);

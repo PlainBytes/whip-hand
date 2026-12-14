@@ -24,6 +24,20 @@ pub enum Ctx {
 }
 
 impl Ctx {
+    /// Every context, in the order the reference page lists them.
+    pub const ALL: [Ctx; 10] = [
+        Ctx::Global,
+        Ctx::Goto,
+        Ctx::Workspaces,
+        Ctx::Runs,
+        Ctx::Detail,
+        Ctx::Manual,
+        Ctx::NewRun,
+        Ctx::Workflows,
+        Ctx::Settings,
+        Ctx::Doctor,
+    ];
+
     pub fn of(route: &Route) -> Ctx {
         match route {
             Route::Workspaces => Ctx::Workspaces,
@@ -494,6 +508,39 @@ pub fn action(screen: &Route, goto: bool, key: &KeyEvent) -> Option<Action> {
     find(Ctx::of(screen)).or_else(|| find(Ctx::Global))
 }
 
+/// The key tables of docs/reference/terminal-ui-keys.md: one per context,
+/// in the `?` overlay's wording, except `?` itself, whose "this help"
+/// only reads right inside the overlay.
+pub fn markdown() -> String {
+    let mut out = String::new();
+    for ctx in Ctx::ALL {
+        out.push_str(&format!(
+            "### {}\n\n| Key | What it does |\n|---|---|\n",
+            ctx.title()
+        ));
+        for b in BINDINGS.iter().filter(|b| b.ctx == ctx) {
+            // A `g` chord is one key; elsewhere the label lists alternatives.
+            let keys = if ctx == Ctx::Goto {
+                format!("`{}`", b.label)
+            } else {
+                b.label
+                    .split(' ')
+                    .map(|k| format!("`{k}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let help = match b.action {
+                A::Help => "list the keys of the screen you are on",
+                _ => b.help,
+            };
+            out.push_str(&format!("| {keys} | {} |\n", help.replace('|', "\\|")));
+        }
+        out.push('\n');
+    }
+    out.pop();
+    out
+}
+
 /// The footer's hints for a screen: its own bindings, briefly.
 /// The footer's hints in `width` columns: the screen's own keys in table
 /// order, leaving out any that do not fit, then `? help` and `q back`,
@@ -613,6 +660,15 @@ mod tests {
         );
         assert!(narrow.ends_with("…  ·  ? help  ·  q back"), "{narrow}");
         assert_eq!(hints(&Route::RunDetail, 10), "…  ·  ? help  ·  q back");
+    }
+
+    #[test]
+    fn the_reference_page_lists_every_binding_once() {
+        let md = markdown();
+        let rows = md.lines().filter(|l| l.starts_with("| `")).count();
+        assert_eq!(rows, BINDINGS.len());
+        assert!(md.contains("| `q`, `Esc` | back; quit from the first screen |"));
+        assert!(md.contains("| `g w` | workspaces |"));
     }
 
     #[test]

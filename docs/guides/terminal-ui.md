@@ -20,7 +20,8 @@ It opens `-C`, else the current folder if it has a `.whiphand/`, else a list of 
 where `a` opens another folder by its path and `p` pins one. Plain `whiphand` opens it only when
 both its input and output are a terminal; from a script or a pipe it prints the usage.
 
-Press `?` on any screen to list its keys.
+Press `?` on any screen to list its keys. [Terminal UI keys](../reference/terminal-ui-keys.md) lists
+every screen's keys on one page.
 
 ## Runs
 
@@ -107,4 +108,5 @@ The file browser and an embedded terminal pane are only in the
 ## Next
 
 - [Desktop app](desktop-app.md): the same runs in a window.
+- [Terminal UI keys](../reference/terminal-ui-keys.md): every key, screen by screen.
 - [CLI reference](../reference/cli.md): the commands behind it.

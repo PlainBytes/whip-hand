@@ -134,3 +134,38 @@ takes precedence. `g` waits for a second key that names the screen to go to.
 | `r` | check again |
 
 <!-- END GENERATED -->
+
+## Typing text
+
+While you type into a field, such as a new run's inputs or a manual step's note or comment, keys
+type text instead of the ones above:
+
+| Key | What it does |
+|---|---|
+| `Enter` | in a one-line field: done, and on to the next field of a form; in a multi-line field: a new line |
+| `Esc` | done |
+| `Ctrl-e` | edit the text in `$EDITOR` (a new run's inputs, a manual step's note and comments) |
+| `←`, `→`, `↑`, `↓` | move the cursor |
+| `Home`, `Ctrl-a` | start of the line |
+| `End` | end of the line |
+| `Ctrl-u` | delete to the start of the line |
+| `Backspace`, `Delete` | delete a character |
+
+The runs filter (`/`) takes typing and `Backspace` only; `Enter` keeps the filter and `Esc` clears
+it. When the terminal UI asks for a name or a value, such as for `R` or a setting, `Enter` confirms
+and `Esc` cancels. A question that ends in (y/n) takes `y`, and any other key is no; the others,
+such as resuming a run, list their own keys.
+
+## Attached to a session
+
+While the terminal is attached to an interactive step's session, by `t`, Enter on the step or
+automatically, every key goes to the session except the detach key, `Ctrl-]` unless Settings picks `Ctrl-\`, `Ctrl-^` or `Ctrl-_`
+instead:
+
+| Key | What it does |
+|---|---|
+| `Ctrl-]`, then any other key | come back to the terminal UI; the session keeps going |
+| `Ctrl-]`, then `e` | ask the session to end |
+| `Ctrl-]`, then `Ctrl-]` | send a literal `Ctrl-]` to the session |
+
+Once the session has ended, any key comes back, and after a second it comes back by itself.

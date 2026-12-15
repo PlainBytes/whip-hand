@@ -95,6 +95,7 @@ jobs:
               - 'examples/**'
               - 'parity/fixtures/**'
               - 'apps/desktop/src/shared/protocol.gen.ts'
+              - 'docs/reference/terminal-ui-keys.md'
               - '.github/workflows/**'
               - '.gitattributes'
             cli:

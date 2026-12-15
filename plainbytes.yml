@@ -25,6 +25,7 @@ docs:
   - docs/guides/terminal-ui.md
   - docs/guides/windows.md
   - docs/reference/cli.md
+  - docs/reference/terminal-ui-keys.md
   - path: crates/whiphand-core/reference/workflow-authoring.md
     title: Workflow format
   - docs/reference/configuration.md

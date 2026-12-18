@@ -141,6 +141,19 @@ test('the release uploads every CLI asset and both .debs', () => {
   assert.match(run, /--clobber/);
 });
 
+test('the CLI upload retries its artifact download', () => {
+  const { job } = cliUpload();
+  // actions/download-artifact gives up on the first network error.
+  assert.ok(!job.steps.some(step => step.uses?.startsWith('actions/download-artifact@')));
+  const download = job.steps.findIndex(step => /gh run download/.test(step.run ?? ''));
+  const upload = job.steps.findIndex(step => /gh release upload/.test(step.run ?? ''));
+  assert.ok(download >= 0 && download < upload);
+  assert.match(job.steps[download].run, /for attempt in 1 2 3; do/);
+  assert.match(job.steps[download].run, /exit 1/);
+  // gh lists the run's artifacts through the API, which needs actions: read.
+  assert.deepEqual(job.permissions, { actions: 'read', contents: 'write' });
+});
+
 test('the desktop build no longer uploads the CLI itself', () => {
   const run = release.jobs.build.steps.map(step => step.run ?? '').join('\n');
   assert.doesNotMatch(run, /gh release upload/);

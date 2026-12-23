@@ -19,6 +19,12 @@ updates:
         update-types:
           - minor
           - patch
+    # jsdom 31.3 breaks Blob support in vitest up to 5.1.2 (vitest-dev/vitest#12288).
+    # Remove this once we are on a vitest release with the fix.
+    ignore:
+      - dependency-name: jsdom
+        versions:
+          - ">=31.3.0"
 
   # cargo: root Cargo.lock (the crates/* workspace)
   - package-ecosystem: cargo

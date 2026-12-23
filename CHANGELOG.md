@@ -774,3 +774,8 @@
   is wrong with *that folder*, only when something is: git refusing its repository (dubious ownership, with the
   `git config --global --add safe.directory` remediation) and, on Windows, too little headroom under the
   260-character path limit.
+
+### New icon
+
+- The desktop app has a new icon: a masked gear that drives two smaller ones. It follows the same
+  recipe as the other PlainBytes marks and stays readable at small sizes.

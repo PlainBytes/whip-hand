@@ -104,17 +104,31 @@ jobs:
     needs: [prepare, cli]
     runs-on: ubuntu-latest
     permissions:
+      actions: read # gh run download
       contents: write
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: whiphand-*
-          path: assets
-          merge-multiple: true
+      # gh in a loop, not actions/download-artifact: the action gives up on the
+      # first network error, so one failed DNS lookup would stop the release.
+      # gh puts each artifact in a directory of its own; assets/ is flat.
+      - name: Download the CLI artifacts
+        run: |
+          for attempt in 1 2 3; do
+            rm -rf artifacts
+            if gh run download "$GITHUB_RUN_ID" --pattern 'whiphand-*' --dir artifacts; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo "::error::Could not download the CLI artifacts after 3 attempts"
+              exit 1
+            fi
+            sleep $((attempt * 15))
+          done
+          mkdir assets
+          mv artifacts/*/* assets/
       # Each file named, so a missing one fails the upload instead of
       # shipping a release without it.
       - name: Upload the CLI binaries and .debs

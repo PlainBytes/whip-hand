@@ -1,0 +1,14 @@
+{
+  "name": "whiphand",
+  "layers": [
+    {
+      "gradient": { "center": [0, 0], "length": 400 },
+      "shapes": [
+        { "id": "main", "shape": "gear", "at": [0, 0], "teeth": 12, "scale": 1.05, "hole": 111.3 },
+        { "shape": "rect", "at": [0, 0], "size": [231, 84] },
+        { "shape": "rect", "at": [50.4, 0], "size": [56.7, 42], "radius": 10.5, "mirror": true, "cut": true },
+        { "shape": "gear", "mesh": { "with": "main", "angle": 30, "gap": 14.7 }, "teeth": 7, "hole": 33.6, "mirror": true }
+      ]
+    }
+  ]
+}

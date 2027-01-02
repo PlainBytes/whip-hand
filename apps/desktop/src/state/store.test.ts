@@ -741,6 +741,17 @@ describe('applyWhiphandEvent: headless step progress', () => {
     expect(job.activityTail).toEqual([{ stepId: 'impl', text: 'Edit runner.ts' }]);
   });
 
+  it('keeps a long tool call whole in the feed and short as the last action', () => {
+    const { applyWhiphandEvent } = useAppStore.getState();
+    const target = 'x'.repeat(500);
+    applyWhiphandEvent(start('impl'));
+    applyWhiphandEvent(progress('impl', { kind: 'tool', tool: 'Bash', target }));
+
+    const job = useAppStore.getState().jobs['j1'];
+    expect(job.activityTail).toEqual([{ stepId: 'impl', text: `Bash ${target}` }]);
+    expect(job.steps['impl'].progress?.lastAction).toBe(`Bash ${'x'.repeat(119)}…`);
+  });
+
   it('shows prose in the feed but never as the last action', () => {
     const { applyWhiphandEvent } = useAppStore.getState();
     applyWhiphandEvent(start('impl'));
@@ -1608,3 +1619,101 @@ describe('agentWindowsPty', () => {
     expect(useAppStore.getState().agentWindowsPty).toBeUndefined();
   });
 });
+
+describe('command step feed', () => {
+  beforeEach(() => useAppStore.setState({ jobs: {} }));
+
+  const envelope = (event: object, ts: string, seq: number) => (
+    { jobId: 'j1', runId: 'r1', ts, seq, event: event as never }
+  );
+  const start = (stepId: string, kind: 'agent' | 'command', ts = 't1', seq = 1) => envelope(
+    kind === 'agent' ? { type: 'step:start', stepId, kind, runner: 'claude', mode: 'headless' }
+      : { type: 'step:start', stepId, kind }, ts, seq);
+  const spawn = (stepId: string, command: string, seq = 2) => envelope({
+    type: 'step:spawn', stepId, phase: 'main',
+    spec: { argv: ['/bin/sh', '-c', command], cwd: '/ws', env: {}, interactive: false },
+  }, `t${seq}`, seq);
+  const log = (stepId: string, line: string, stream: 'stdout' | 'stderr' = 'stdout', seq = 3) => (
+    envelope({ type: 'step:log', stepId, stream, line }, `t${seq}`, seq)
+  );
+  const job = () => useAppStore.getState().jobs['j1'];
+  const texts = () => job().activityTail.map(entry => entry.text);
+  const apply = (...events: ReturnType<typeof envelope>[]) => {
+    for (const event of events) useAppStore.getState().applyWhiphandEvent(event);
+  };
+  const batch = (...events: ReturnType<typeof envelope>[]) => {
+    useAppStore.getState().applyHighRateBatch(events.map(params => ({ method: 'whiphandEvent' as const, params })));
+  };
+
+  const run = [
+    start('tests', 'command'), spawn('tests', 'npm test'),
+    log('tests', '  indented', 'stdout', 3), log('tests', 'boom', 'stderr', 4),
+  ];
+
+  it('feeds the command and its output, the same through the reducer and the batch', () => {
+    apply(...run);
+    const reduced = job().activityTail;
+    useAppStore.setState({ jobs: {} });
+    batch(...run);
+
+    expect(reduced).toEqual([
+      { stepId: 'tests', text: '$ npm test', command: true },
+      { stepId: 'tests', text: '  indented', stream: 'stdout', command: true },
+      { stepId: 'tests', text: 'boom', stream: 'stderr', command: true },
+    ]);
+    expect(job().activityTail).toEqual(reduced);
+    expect(job().hasNarrated).toBe(true);
+  });
+
+  it('leaves an agent step\'s output out of the feed', () => {
+    apply(start('impl', 'agent'), log('impl', 'from the reducer'));
+    batch(log('impl', 'from the batch'));
+
+    expect(job().activityTail).toEqual([]);
+    expect(job().logRows).toHaveLength(2);
+  });
+
+  it('keeps the output after step:done and clears it at the next step:start', () => {
+    apply(...run, envelope({ type: 'step:done', stepId: 'tests', exitCode: 0 }, 't5', 5));
+    expect(texts()).toEqual(['$ npm test', '  indented', 'boom']);
+
+    apply(start('next', 'command', 't6', 6));
+    expect(texts()).toEqual([]);
+  });
+
+  it('never holds more than 2000 lines', () => {
+    apply(start('tests', 'command'), spawn('tests', 'yes'));
+    batch(...Array.from({ length: 2100 }, (_, i) => log('tests', `line ${i}`, 'stdout', i + 3)));
+
+    expect(job().activityTail).toHaveLength(2000);
+    expect(texts().at(-1)).toBe('line 2099');
+  });
+
+  it('keeps the output through a replay of the same step, without duplicates', () => {
+    apply(...run);
+    // A replay holds no step:log.
+    useAppStore.getState().applyEventReplay('j1', [start('tests', 'command'), spawn('tests', 'npm test')]);
+    useAppStore.getState().applyEventReplay('j1', [start('tests', 'command'), spawn('tests', 'npm test')]);
+
+    expect(texts()).toEqual(['$ npm test', '  indented', 'boom']);
+  });
+
+  it('takes the command line from the replay when this client missed the spawn', () => {
+    apply(start('tests', 'command'));
+    useAppStore.getState().applyEventReplay('j1', [start('tests', 'command'), spawn('tests', 'npm test')]);
+
+    expect(texts()).toEqual(['$ npm test']);
+  });
+
+  it('drops the old output when the replay has moved on to a later step', () => {
+    apply(...run);
+    useAppStore.getState().applyEventReplay('j1', [
+      start('tests', 'command'), spawn('tests', 'npm test'),
+      envelope({ type: 'step:done', stepId: 'tests', exitCode: 0 }, 't5', 5),
+      start('lint', 'command', 't6', 6), spawn('lint', 'npm run lint', 7),
+    ]);
+
+    expect(texts()).toEqual(['$ npm run lint']);
+  });
+});
+

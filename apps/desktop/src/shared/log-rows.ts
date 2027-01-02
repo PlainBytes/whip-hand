@@ -96,11 +96,27 @@ export function totalTokens(usage: UsageCounters): number | undefined {
 /**
  * A tool call as one line of activity: `Read foo.ts`, or just `Bash` when the
  * runner named no target — never a trailing space. The same text is a
- * run.log row, a CLI activity line, the desktop feed entry and the manifest's
- * `lastAction`, so a reader comparing any two sees the identical string.
+ * run.log row, a CLI activity line and the desktop feed entry, so a reader
+ * comparing any two sees the identical string. A step's `lastAction` is the
+ * short form, `lastActionText`.
  */
 export function progressActionText(progress: Extract<StepProgress, { kind: 'tool' }>): string {
   return progress.target === undefined ? progress.tool : `${progress.tool} ${progress.target}`;
+}
+
+/** A tool target's budget in a step's last action, in UTF-16 units. */
+const LAST_ACTION_TARGET_MAX = 120;
+
+/**
+ * `progressActionText` with its target cut short: what a step keeps as its
+ * one-line last action. Mirrors core's `last_action_text`, down to a surrogate
+ * pair split by the cut becoming U+FFFD.
+ */
+export function lastActionText(progress: Extract<StepProgress, { kind: 'tool' }>): string {
+  const { target } = progress;
+  if (target === undefined || target.length <= LAST_ACTION_TARGET_MAX) return progressActionText(progress);
+  const head = target.slice(0, LAST_ACTION_TARGET_MAX - 1).replace(/[\uD800-\uDBFF]$/, '\uFFFD');
+  return `${progress.tool} ${head}…`;
 }
 
 /**

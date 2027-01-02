@@ -22,8 +22,8 @@ use crate::active_time::{add_waited, close_wait, open_wait};
 use crate::execution_key::same_loop_refs;
 use crate::jsval::{self, JsObject, JsValue, ObjExt};
 use crate::log_rows::{
-    SpawnUsage, format_log_line, format_note_line, merge_usage, progress_action_text,
-    summarize_event, without_usage,
+    SpawnUsage, format_log_line, format_note_line, last_action_text, merge_usage, summarize_event,
+    without_usage,
 };
 use crate::obj;
 use crate::path_form::{to_fwd_abs, to_native, to_run_rel};
@@ -406,7 +406,7 @@ impl Inner {
             .unwrap_or_default();
         let mut replaced = None;
         let next = if p.str_prop("kind") == Some("tool") {
-            existing.spread(&obj! { "lastAction" => progress_action_text(p) })
+            existing.spread(&obj! { "lastAction" => last_action_text(p) })
         } else {
             let spawns = self.spawn_usage.entry(step_id.to_string()).or_default();
             // A reused row (a findings retry, a resumed step) still holds the
@@ -1304,6 +1304,21 @@ mod tests {
             progress_of(&r),
             r#"{"turns":1,"costUsd":0.01,"inputTokens":3,"cacheReadTokens":100,"cacheWriteTokens":10,"outputTokens":5,"modelUsage":{"m":{"outputTokens":5,"costUsd":0.01}}}"#
         );
+    }
+
+    #[test]
+    fn the_last_action_keeps_a_long_target_short() {
+        let r = rig();
+        for (target, stored) in [
+            ("x".repeat(120), "x".repeat(120)),
+            ("x".repeat(121), format!("{}…", "x".repeat(119))),
+        ] {
+            r.event(obj! { "type" => "step:progress", "stepId" => "s", "progress" => obj! { "kind" => "tool", "tool" => "Bash", "target" => target } });
+            assert_eq!(
+                progress_of(&r),
+                format!(r#"{{"lastAction":"Bash {stored}"}}"#)
+            );
+        }
     }
 
     #[test]

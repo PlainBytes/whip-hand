@@ -812,8 +812,12 @@ pub fn config_set(key: &str, value: &str, global: bool, dir: &str) -> CmdResult 
             return Ok(USAGE_ERROR);
         }
     };
-    let layer = diff_config_layer(&desired, &base, &[]);
-    write_layer(&layer_path(global, dir), &layer)?;
+    let path = layer_path(global, dir);
+    let mut layer = diff_config_layer(&desired, &base, &[]);
+    // This write isn't editing actors: the file keeps its own, even one that
+    // equals what it would inherit.
+    layer.actors = load_config_layer(Path::new(&path))?.actors;
+    write_layer(&path, &layer)?;
     out_line(&format!(
         "set {key} = {} ({})",
         read_leaf(&desired, key),

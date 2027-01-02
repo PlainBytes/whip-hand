@@ -742,6 +742,32 @@ fn config_set_actor_field_writes_the_whole_actor_to_the_workspace() {
 }
 
 #[test]
+fn config_set_of_another_key_keeps_an_actor_equal_to_the_inherited_one() {
+    let e = Env::new();
+    e.ok(&["config", "set", "actors.planner.model", "opus"]);
+    e.ok(&["config", "set", "defaults.runner", "codex"]);
+    e.ok(&[
+        "config",
+        "set",
+        "actors.planner.model",
+        "sonnet",
+        "--global",
+    ]);
+    assert_eq!(e.ok(&["config", "get", "actors.planner.model"]), "opus\n");
+}
+
+#[test]
+fn config_set_global_of_another_key_keeps_an_actor_equal_to_the_built_in() {
+    let e = Env::new();
+    e.ok(&["config", "set", "actors.planner.model", "opus", "--global"]);
+    e.ok(&["config", "set", "defaults.runner", "codex", "--global"]);
+    assert_eq!(
+        e.global_config().unwrap(),
+        "defaults:\n  runner: codex\nactors:\n  planner:\n    runner: claude\n    model: opus\n"
+    );
+}
+
+#[test]
 fn config_set_actor_creates_custom_actors_and_null_clears() {
     let e = Env::new();
     e.ok(&["config", "set", "actors.mine.runner", "opencode"]);

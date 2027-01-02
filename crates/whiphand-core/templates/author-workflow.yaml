@@ -39,8 +39,7 @@ steps:
         max_iterations: 3
         steps:
           - id: design        # live terminal chat; artifact harvested afterwards
-            runner: claude
-            model: opus
+            actor: planner
             mode: interactive
             writes: false
             # 'check' and 'sign-off' are later steps of the enclosing loops, so

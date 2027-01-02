@@ -38,12 +38,12 @@ steps:
 
   - id: plan
     kind: agent
-    runner: claude
-    model: opus
+    actor: planner
     mode: interactive
     writes: false
     # The human is there: keep their plugins and MCP servers ({ deny: [] }
-    # restricts nothing), their built-in tools and their effort.
+    # restricts nothing), their built-in tools and, unless the planner actor sets one,
+    # their effort.
     plugins: { deny: [] }
     mcp: { deny: [] }
     inputs: [attachments]
@@ -81,9 +81,7 @@ steps:
                 # first pass of each, when there is nothing yet to read.
                 inputs: [plan, checks, review, sign-off]
                 kind: agent
-                runner: claude
-                model: sonnet
-                effort: medium
+                actor: executor
                 mode: headless
                 writes: true
                 tools: [read, search, edit, shell]
@@ -163,9 +161,7 @@ steps:
             inputs: [plan, execute, checks, sign-off, baseline]
             verdict: true
             kind: agent
-            runner: claude
-            model: opus
-            effort: high
+            actor: reviewer
             mode: headless
             writes: false
             tools: [read, search, shell]
@@ -212,9 +208,7 @@ steps:
   - id: commit-message
     inputs: [plan, review, sign-off]
     kind: agent
-    runner: claude
-    model: haiku        # summarising a diff is not what the workflow's model is for
-    effort: low
+    actor: summarizer    # summarising a diff is not what the workflow's model is for
     mode: headless
     writes: false       # Write/Edit denied, except the step's own artifact
     tools: [read, search, shell]  # shell for a file the diff below leaves out past its cap

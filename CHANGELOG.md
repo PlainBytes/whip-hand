@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Actors
+
+- An actor is a named choice of harness, model and effort, set under `actors` in `config.yaml`.
+  `planner`, `executor`, `reviewer` and `summarizer` are built in, and you can change them or add
+  your own, globally or per workspace. See
+  [Actors](docs/reference/configuration.md#actors).
+- An agent step can name one with the new `actor:` key. The step's own `runner`, `model` and
+  `effort` win over the actor's. Releases before this one don't accept a workflow that has
+  `actor:`.
+- `whiphand config get` and `set` take `actors.<name>` keys, and the new `whiphand config unset`
+  removes a setting or a custom actor from one layer.
+- The desktop app has an **Actors** section in **Preferences**, for the global actors, and on a
+  workspace's **Settings** page, to override them there. The workflow editor can pick a step's
+  actor.
+- An agent step with neither `actor` nor `runner` now runs on `defaults.runner`, as the
+  configuration reference says.
+- The starter workflows name actors instead of Claude models, so changing an actor changes all of
+  them. With the built-in actors, `factory`'s `issue-body` and `pr-summary` move from `sonnet` to
+  `haiku` (still low effort), and `research`'s `check` gains high effort.
+- Existing copies of the starter workflows don't change by themselves. See
+  [Bring existing copies along](docs/guides/starter-workflows.md#bring-existing-copies-along).
+
 ### The desktop app on macOS
 
 - The desktop app now ships for macOS on Apple silicon as `Whiphand_<version>_aarch64.dmg`. It is

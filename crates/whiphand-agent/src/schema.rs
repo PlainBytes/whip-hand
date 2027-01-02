@@ -7,7 +7,7 @@
 //! defaults applied and the workflow normalized, which is what the handler
 //! then deserializes.
 
-use whiphand_core::config::CONFIG_KEYS;
+use whiphand_core::config::{CONFIG_KEYS, is_valid_actor_name, validate_actors};
 use whiphand_core::engine::workflow_js::workflow_to_js;
 use whiphand_core::js::Record;
 use whiphand_core::jsval;
@@ -29,6 +29,10 @@ pub enum S {
     Bool,
     Num(Num),
     Enum(&'static [&'static str]),
+    /// One of [`CONFIG_KEYS`], or `actors.<name>`.
+    ConfigKey,
+    /// core's `actors` map, as a config file is checked.
+    Actors,
     /// `z.literal(n)` for a number.
     LiteralNum(f64),
     Obj(&'static [(&'static str, S)], Strictness),
@@ -148,6 +152,17 @@ pub fn parse(cx: &mut Ctx, s: &S, v: Option<&Raw>) -> Option<Raw> {
         S::Enum(options) => {
             let table: Vec<(&str, &str)> = options.iter().map(|o| (*o, *o)).collect();
             zod::enumeration(cx, v, &table).map(|o| Raw::Str(o.to_string()))
+        }
+        S::ConfigKey => match v {
+            Some(Raw::Str(s)) if s.strip_prefix("actors.").is_some_and(is_valid_actor_name) => {
+                Some(Raw::Str(s.clone()))
+            }
+            _ => parse(cx, &S::Enum(&CONFIG_KEYS), v),
+        },
+        S::Actors => {
+            let actors = validate_actors(cx, v)?;
+            let json = serde_json::to_value(&actors).expect("actors serialize");
+            Some(Raw::from_json(&json))
         }
         S::LiteralNum(n) => match v {
             Some(Raw::Num(x)) if x == n => Some(Raw::Num(*n)),
@@ -315,6 +330,7 @@ fn workspace_config() -> S {
             "auto_name" => Bool,
             "max_attachment_mb" => Num(Num::POSITIVE),
         },
+        "actors" => o(Actors),
     }
 }
 
@@ -525,7 +541,7 @@ pub fn params(method: &str) -> Option<S> {
             "workdir" => o(StrMin1),
             "config" => workspace_config(),
             "scope" => o(SCOPE),
-            "explicitKeys" => o(Arr(b(Enum(&CONFIG_KEYS)))),
+            "explicitKeys" => o(Arr(b(ConfigKey))),
         },
         "startRun" => object! {
             "workdir" => StrMin1,

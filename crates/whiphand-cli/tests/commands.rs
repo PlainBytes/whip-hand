@@ -505,7 +505,11 @@ fn config_get_prints_the_resolved_config_or_one_key() {
     assert_eq!(out.code(), 0);
     assert_eq!(
         out.stdout(),
-        "defaults:\n  runner: claude\non_findings: report\nloop:\n  max_iterations: 3\nartifacts_dir: .whiphand/runs\nruns:\n  max_retained: null\n  auto_name: false\n  max_attachment_mb: 25\n"
+        "defaults:\n  runner: claude\non_findings: report\nloop:\n  max_iterations: 3\nartifacts_dir: .whiphand/runs\nruns:\n  max_retained: null\n  auto_name: false\n  max_attachment_mb: 25\n\
+        actors:\n  planner:\n    runner: claude\n    model: opus\n  \
+        executor:\n    runner: claude\n    model: sonnet\n    effort: medium\n  \
+        reviewer:\n    runner: claude\n    model: opus\n    effort: high\n  \
+        summarizer:\n    runner: claude\n    model: haiku\n    effort: low\n"
     );
     let out = e.run(&["config", "get", "loop.max_iterations"]);
     assert_eq!(out.stdout(), "3\n");

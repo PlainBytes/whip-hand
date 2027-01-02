@@ -559,7 +559,12 @@ pub fn init_workspace(
     };
     std::fs::create_dir_all(&data_dir).map_err(io_err)?;
     let config_path = data_dir.join("config.yaml").to_string_lossy().into_owned();
-    let config_text = stringify_yaml(&config_to_js(&default_config()));
+    // Writing the built-in actors would pin them over every later global change.
+    let mut config = config_to_js(&default_config());
+    if let Some(keys) = config.as_obj_mut() {
+        keys.remove("actors");
+    }
+    let config_text = stringify_yaml(&config);
     if write_exclusive(&config_path, &config_text).map_err(io_err)? {
         created.push(report_path(workdir, &config_path));
     }
@@ -606,6 +611,24 @@ mod tests {
         assert!(again.created.is_empty());
         let err = create_workflow(&ws, "iterate", Scope::Project, &home).unwrap_err();
         assert!(matches!(err, ScaffoldError::Exists(_)), "{err}");
+    }
+
+    #[test]
+    fn init_leaves_actors_out_so_global_changes_stay_visible() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().to_string_lossy().into_owned();
+        let home = dir.path().join("home");
+        init_workspace(&ws, &home, InitOptions::default()).unwrap();
+        let written = std::fs::read_to_string(dir.path().join(".whiphand/config.yaml")).unwrap();
+        assert!(!written.contains("actors"), "{written}");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            home.join("config.yaml"),
+            "actors:\n  reviewer:\n    runner: copilot\n",
+        )
+        .unwrap();
+        let config = crate::config::load_workspace_config(dir.path(), &home).unwrap();
+        assert_eq!(config.actors.get("reviewer").unwrap().runner, "copilot");
     }
 
     const AUTHORED: &str = "# drafted by an agent\nname: draft\n\nsteps:\n  # first\n  - id: a\n    kind: command\n    run: echo a\n";

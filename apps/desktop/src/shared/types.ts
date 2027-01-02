@@ -611,6 +611,13 @@ export interface RunnerAdapter {
   listModels?(): Promise<ModelList>;
 }
 
+/** A named choice of harness, model and effort. */
+export interface Actor {
+  runner: string;
+  model?: string;
+  effort?: EffortLevel;
+}
+
 export interface WorkspaceConfig {
   defaults: { runner: string };
   on_findings: OnFindings;
@@ -628,6 +635,8 @@ export interface WorkspaceConfig {
     /** Per-file cap, in megabytes, on what `whiphand run --attach` may copy into a run. */
     max_attachment_mb: number;
   };
+  /** By name. A layer's actor replaces the whole one beneath it. */
+  actors?: Record<string, Actor>;
 }
 
 /**

@@ -87,6 +87,11 @@ runs:
   max_retained: null       # keep every run; a number prunes the oldest
   auto_name: false         # ask the default runner to name unnamed runs
   max_attachment_mb: 25    # per-file cap on --attach and the New Run dialog's attachments
+actors:                    # see Actors below
+  reviewer:
+    runner: claude
+    model: opus
+    effort: high
 ```
 
 | Key | Default | Meaning |
@@ -110,6 +115,46 @@ runs:
 
 `on_findings` is also the default `on_exhausted` of a loop that runs out of iterations, where
 `report` and `interactive` apply (`loop` is refused there).
+
+## Actors
+
+An actor is a named choice of harness, model and effort. Nothing in a run uses actors yet. Four
+are built in:
+
+```yaml
+actors:
+  planner:
+    runner: claude
+    model: opus
+  executor:
+    runner: claude
+    model: sonnet
+    effort: medium
+  reviewer:
+    runner: claude
+    model: opus
+    effort: high
+  summarizer:
+    runner: claude
+    model: haiku
+    effort: low
+```
+
+You can change any of them and add your own under `actors`:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `runner` | yes | The harness. |
+| `model` | no | The model. |
+| `effort` | no | `low`, `medium`, `high`, `xhigh` or `max`. |
+
+A name is made of letters, digits, `_` and `-`.
+
+An override replaces the whole actor: fields are never merged with the actor of the same name in
+an earlier layer, so a model can't carry over to another harness. With `reviewer: { runner:
+copilot }` in a workspace, that workspace's reviewer has no model and no effort, whatever the
+global file says. Actors a layer doesn't name are inherited. `whiphand init` leaves `actors` out
+of the file it creates, so a workspace follows your global actors until you override one.
 
 ## Update check
 

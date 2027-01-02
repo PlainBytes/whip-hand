@@ -104,11 +104,36 @@ steps:
 
 | Kind | What it is |
 |---|---|
-| `agent` (the default) | An LLM CLI: `runner`, `model`, `mode` (`interactive` or `headless`), `writes`, `prompt`, `output`. |
+| `agent` (the default) | An LLM CLI: `actor` or `runner`, `model`, `mode` (`interactive` or `headless`), `writes`, `prompt`, `output`. |
 | `command` | A shell line (`run`), with no runner and no tokens. |
 | `manual`, `approval` | Stop and ask a person. See [Human steps](human-steps.md). |
 | `loop` | Repeat its own `steps` until its `until` step passes, at most `max_iterations` times. |
 | `stages` | Run its own `steps` once per file in a folder. See [Stages](stages.md). |
+
+**Actors.** Instead of naming a harness and model, a step can name a configured
+[actor](../reference/configuration.md#actors):
+
+```yaml
+- id: review
+  actor: reviewer      # runner, model and effort come from your config
+  mode: headless
+  writes: false
+  output: findings.md
+  prompt: Review the diff.
+```
+
+Change the actor in the config and every workflow that uses it follows. Which value a step gets:
+
+- Its own `runner`, `model` and `effort` win over the actor's.
+- If its own `runner` differs from the actor's, the actor's `model` and `effort` are ignored,
+  since they belong to another harness.
+- With neither `actor` nor `runner`, the runner is `defaults.runner`, with the step's own `model`
+  and `effort` only.
+
+Actors are resolved when a run starts. An enabled step that names an actor your config doesn't
+define stops the run before it begins; a disabled step doesn't. `whiphand validate` doesn't read
+your config, so it accepts any well-formed name. The run records the resolved `runner`, `model`
+and `effort`, so resuming it uses what it started with, even if you have changed the actor since.
 
 **Interactive or headless.** An interactive agent step opens a live terminal session with you;
 when you end it, Whiphand asks the same session to write the step's `output`. A headless step

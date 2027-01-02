@@ -80,8 +80,8 @@ pub fn workflow(entry: &WorkflowListEntry) -> Option<Workflow> {
     parse_workflow(&entry.workflow.as_ref()?.to_string()).ok()
 }
 
-/// The workflow's steps as the preview lists them: id, kind, and the runner
-/// and model an agent step names; nested steps indented.
+/// The workflow's steps as the preview lists them: id, kind, and the actor,
+/// runner and model an agent step names; nested steps indented.
 pub fn step_lines(steps: &[Step]) -> Vec<String> {
     let mut out = Vec::new();
     collect(steps, 0, &mut out);
@@ -93,9 +93,13 @@ fn collect(steps: &[Step], depth: usize, out: &mut Vec<String>) {
         let mut line = format!("{}{}  {}", "  ".repeat(depth), step.id(), step.kind());
         let (enabled, inner) = match step {
             Step::Agent(s) => {
-                line.push_str(&format!("  {}", s.runner));
-                if let Some(model) = &s.model {
-                    line.push_str(&format!("  {model}"));
+                // The config isn't read here: an actor shows by name, then only what
+                // the step sets itself.
+                if s.actor.is_none() && s.runner.is_none() {
+                    line.push_str("  default runner");
+                }
+                for part in [&s.actor, &s.runner, &s.model].into_iter().flatten() {
+                    line.push_str(&format!("  {part}"));
                 }
                 (s.enabled, None)
             }
@@ -175,6 +179,29 @@ steps:
                 "fix  loop",
                 "  check  command",
                 "  review  agent  codex  (disabled)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_step_with_an_actor_or_neither_key_says_so() {
+        let wf = parse_workflow(
+            "name: t
+steps:
+  - { id: plan, actor: planner, mode: headless, writes: false, output: p.md, prompt: p }
+  - { id: build, actor: executor, runner: copilot, model: gpt, mode: headless, writes: true, output: b.md, prompt: p }
+  - { id: review, mode: headless, writes: false, output: r.md, prompt: p }
+  - { id: sum, model: haiku, mode: headless, writes: false, output: s.md, prompt: p }
+",
+        )
+        .expect("a valid workflow");
+        assert_eq!(
+            step_lines(&wf.steps),
+            [
+                "plan  agent  planner",
+                "build  agent  executor  copilot  gpt",
+                "review  agent  default runner",
+                "sum  agent  default runner  haiku",
             ]
         );
     }

@@ -52,7 +52,8 @@ fn agent(s: &AgentStep) -> JsObject {
     let mut o = JsObject::new();
     base(&mut o, &s.id, &s.inputs, s.verdict, s.enabled);
     o.set("kind", "agent");
-    o.set("runner", s.runner.as_str());
+    opt(&mut o, "actor", s.actor.clone());
+    opt(&mut o, "runner", s.runner.clone());
     opt(&mut o, "model", s.model.clone());
     opt(&mut o, "fallback_model", s.fallback_model.clone());
     o.set("mode", s.mode.as_str());

@@ -132,6 +132,7 @@ mod tests {
             "enabled",
             "output",
             // agent
+            "actor",
             "runner",
             "model",
             "mode",

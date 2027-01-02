@@ -6,7 +6,6 @@
 //! One run is one task: the engine awaits each spawn in turn, and lines a
 //! spawn prints are turned into events on the way, through the same `emit`.
 
-use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -22,6 +21,7 @@ use crate::adapters::{
     Adapter, validate_workflow_frontend, validate_workflow_runners, validate_workflow_shell,
 };
 use crate::config::WorkspaceConfig;
+use crate::engine::actors::resolve_actors;
 use crate::engine::artifacts::{
     artifact_path, assert_artifact, create_run_dir, ensure_artifact_dir,
 };
@@ -405,12 +405,14 @@ pub async fn run_workflow<F: Frontend>(
         .restriction_overrides
         .as_ref()
         .filter(|o| !o.is_empty());
-    let mut workflow = Cow::Borrowed(&opts.workflow);
+    let config = &opts.config;
+    // Before anything reads a step's runner: the run, its snapshot and its journal see
+    // only resolved steps.
+    let mut workflow = resolve_actors(&opts.workflow, config).map_err(RunError::Workflow)?;
     if let Some(overrides) = overrides {
         apply_restriction_overrides(workflow.to_mut(), overrides).map_err(RunError::Workflow)?;
     }
     let workflow: &Workflow = &workflow;
-    let config = &opts.config;
     let disabled = disabled_ids(&workflow.steps);
     let effective = prune_disabled(workflow);
     let locations = locate_steps(&effective.steps);
@@ -646,7 +648,7 @@ pub async fn run_workflow<F: Frontend>(
         if a.mode != StepMode::Interactive || ctx.session_ids.contains_key(&a.id) {
             continue;
         }
-        if Adapter::get(&a.runner).is_some_and(|ad| ad.capabilities().session_id_injection) {
+        if Adapter::get(a.runner_id()).is_some_and(|ad| ad.capabilities().session_id_injection) {
             let sid = crate::random::uuid_v4();
             if opts.resume.is_some() {
                 minted.push((a.id.clone(), sid.clone()));
@@ -705,7 +707,7 @@ pub async fn run_workflow<F: Frontend>(
                             kind: f.step.kind().into(),
                             loop_id: f.loop_id.map(str::to_string),
                             stages_id: f.stages_id.map(str::to_string),
-                            runner: agent.map(|a| a.runner.clone()),
+                            runner: agent.and_then(|a| a.runner.clone()),
                             model: agent.and_then(|a| a.model.clone()),
                             mode: agent.map(|a| a.mode.as_str().to_string()),
                             disabled: disabled.contains(f.step.id()),
@@ -991,9 +993,10 @@ impl<F: Frontend> Run<'_, F> {
             let mut ids: Vec<String> = Vec::new();
             for f in flatten_steps(&self.workflow.steps) {
                 if let Step::Agent(a) = f.step
-                    && !ids.contains(&a.runner)
+                    && let Some(runner) = &a.runner
+                    && !ids.contains(runner)
                 {
-                    ids.push(a.runner.clone());
+                    ids.push(runner.clone());
                 }
             }
             ids
@@ -1765,7 +1768,7 @@ impl<F: Frontend> Run<'_, F> {
         step: &AgentStep,
         frame: Option<&Frame>,
     ) -> Result<Outcome, String> {
-        let adapter = Adapter::get(&step.runner).expect("validated at start");
+        let adapter = Adapter::get(step.runner_id()).expect("validated at start");
         if let Err(msg) = self.apply_restrictions(adapter, step).await {
             return Ok(self.fail(&msg, Some(&step.id)));
         }
@@ -1905,7 +1908,7 @@ impl<F: Frontend> Run<'_, F> {
                 return Ok(self.fail(
                     &format!(
                         "could not determine the {} session id for step '{}'; the artifact cannot be harvested",
-                        step.runner, step.id
+                        step.runner_id(), step.id
                     ),
                     Some(&step.id),
                 ));
@@ -2205,7 +2208,7 @@ impl<F: Frontend> Run<'_, F> {
             return SessionMark::default();
         };
         let cwd = spec.str_prop("cwd").unwrap_or_default();
-        session_usage::mark(&step.runner, &sid, cwd, &UsageHomes::live())
+        session_usage::mark(step.runner_id(), &sid, cwd, &UsageHomes::live())
     }
 
     /// An interactive session reports no spend of its own: once it has
@@ -2222,7 +2225,7 @@ impl<F: Frontend> Run<'_, F> {
         let sid = self.st.borrow().ctx.session_ids.get(&step.id).cloned();
         let cwd = spec.str_prop("cwd").unwrap_or_default();
         let read = session_usage::read(
-            &step.runner,
+            step.runner_id(),
             sid.as_deref().unwrap_or_default(),
             cwd,
             &UsageHomes::live(),
@@ -2580,7 +2583,7 @@ impl<F: Frontend> Run<'_, F> {
         let mut start =
             obj! { "type" => "step:start", "stepId" => step.id(), "kind" => step.kind() };
         if let Step::Agent(a) = step {
-            start.set("runner", a.runner.as_str());
+            start.set("runner", a.runner_id());
             start.set("model", a.model.clone());
             start.set("mode", a.mode.as_str());
         }
@@ -3309,7 +3312,7 @@ impl<F: Frontend> Run<'_, F> {
             let path = self.st.borrow().ctx.artifacts.get(&src.id).cloned().unwrap_or_else(|| "undefined".into());
             format!("The review found problems. The findings are in {path}. Read them and work with me to resolve them.")
         });
-        let adapter = Adapter::get(&src.runner).expect("validated at start");
+        let adapter = Adapter::get(src.runner_id()).expect("validated at start");
         if let Err(stopped) = self.run_budget_left(&src.id, None) {
             return Ok(Some(stopped));
         }

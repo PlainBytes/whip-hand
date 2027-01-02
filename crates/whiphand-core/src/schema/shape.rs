@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::config::is_valid_actor_name;
 use crate::js::Record;
 use crate::raw::Raw;
 use crate::types::*;
@@ -133,7 +134,8 @@ macro_rules! field {
 
 fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
     let b = base(cx, m);
-    let runner = field!(cx, m, "runner", required_text);
+    let actor = field!(cx, m, "actor", actor_name);
+    let runner = field!(cx, m, "runner", optional_text);
     let model = field!(cx, m, "model", optional_text);
     let fallback_model = field!(cx, m, "fallback_model", optional_text);
     let mode = field!(cx, m, "mode", |cx, v| zod::enumeration(cx, v, &STEP_MODES));
@@ -207,6 +209,7 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         inputs: b.inputs?,
         verdict: b.verdict?,
         enabled: b.enabled?,
+        actor: actor?,
         runner: runner?,
         model: model?,
         fallback_model: fallback_model?,
@@ -225,6 +228,16 @@ fn agent(cx: &mut Ctx, m: &Record<Raw>) -> Option<Step> {
         context: context?,
         tools: tools?,
     }))
+}
+
+/// `actor:`: a well-formed name; blank means absent. Whether the config defines it is
+/// asked when a run starts.
+fn actor_name(cx: &mut Ctx, v: Option<&Raw>) -> Option<Option<String>> {
+    let name = optional_text(cx, v)?;
+    if name.as_deref().is_some_and(|n| !is_valid_actor_name(n)) {
+        cx.push(Code::Custom, "must use letters, digits, '-' or '_'", true);
+    }
+    Some(name)
 }
 
 /// One `tools:` name.

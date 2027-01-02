@@ -504,7 +504,7 @@ Every step declares a `kind`; a step with no `kind` defaults to `agent`.
 
 | Kind | What it is | Key fields |
 |---|---|---|
-| `agent` (default) | An LLM runner invocation | `runner`, `model`, `mode`, `writes`, `prompt`, `output` |
+| `agent` (default) | An LLM runner invocation | `actor`, `runner`, `model`, `mode`, `writes`, `prompt`, `output` |
 | `command` | A shell command — no runner, no tokens | `run`, `shell`, `cwd`, `env`, `timeout_ms`, `expect_exit` |
 | `manual` | A human checkpoint | `title`, `instructions`, `capture`, `show_diff`, `default` |
 | `approval` | The same machinery under a clearer name | as `manual` |
@@ -594,6 +594,20 @@ steps:
 `inputs: [plan]` on a step resolves to the referenced step's artifact path and injects it
 into that step's prompt context. Artifacts land under `<data dir>/runs/<run-id>/<output>` as
 plain markdown — diffable and committable, not an opaque log.
+
+### Actors (`actor:`)
+
+A workflow that names models has to be edited whenever the user changes their mind about one. An
+agent step can name a role instead (`actor: reviewer`), and the layered config says which harness,
+model and effort fill it. The step's own `runner`, `model` and `effort` win; a step `runner` that
+differs from the actor's drops the actor's model and effort, which belong to the other harness.
+
+Resolution happens once, in `engine::actors`, at the start of `run_workflow`, before anything
+reads a step's runner. Everything after it, including the adapters, the `workflow.yaml` snapshot,
+the journal and the events, sees plain `runner` / `model` / `effort` and no `actor`. That is why a
+resume keeps what the run started with, and why the workflow format stays at version 1.
+Validation does not read the config, so a workflow is valid or not on its own; an actor the config
+lacks is a refusal of the run.
 
 ### Context packs (`context:`)
 

@@ -339,10 +339,24 @@ fn timeout_ms(description: &str) -> Value {
 fn agent_step() -> Value {
     let mut properties = leaf_base(&["agent"]);
     properties.extend([
-        ("runner", required_text("`claude`, `copilot` or `opencode`.")),
+        (
+            "actor",
+            described(
+                json!({ "type": "string", "pattern": NAME_PATTERN }),
+                "A configured actor (`actors.<name>`) that supplies `runner`, `model` and `effort`.",
+            ),
+        ),
+        (
+            "runner",
+            optional_text(
+                "`claude`, `copilot` or `opencode`. Absent: the actor's, else `defaults.runner`.",
+            ),
+        ),
         (
             "model",
-            optional_text("Runner-specific model name. Absent = runner default."),
+            optional_text(
+                "Runner-specific model name. Absent: the actor's, else the runner default.",
+            ),
         ),
         (
             "fallback_model",
@@ -422,7 +436,7 @@ fn agent_step() -> Value {
     ]);
     let object = Value::Object(closed(
         properties,
-        &["id", "runner", "mode", "writes", "prompt", "output"],
+        &["id", "mode", "writes", "prompt", "output"],
     ));
     // An interactive step refuses `timeout_ms` and a context pack's `diff` / `tests`.
     let object = with(
@@ -1026,6 +1040,7 @@ steps:
     inputs: [x]
     verdict: false
     enabled: true
+    actor: reviewer
     runner: claude
     model: m
     fallback_model: f

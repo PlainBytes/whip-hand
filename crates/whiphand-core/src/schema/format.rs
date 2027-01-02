@@ -49,6 +49,7 @@ fn field_label(key: Option<&PathSeg>) -> String {
         "prompt" => "Prompt",
         "instructions" => "Instructions",
         "title" => "Title",
+        "actor" => "Actor",
         "runner" => "Runner",
         "until" => "Repeat until",
         "timeout_ms" => "Timeout (ms)",

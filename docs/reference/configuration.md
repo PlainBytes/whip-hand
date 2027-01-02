@@ -119,8 +119,8 @@ actors:                    # see Actors below
 
 ## Actors
 
-An actor is a named choice of harness, model and effort. Nothing in a run uses actors yet. Four
-are built in:
+An actor is a named choice of harness, model and effort. An agent step uses one with `actor:`
+(see [Writing workflows](../guides/writing-workflows.md#step-kinds)). Four are built in:
 
 ```yaml
 actors:

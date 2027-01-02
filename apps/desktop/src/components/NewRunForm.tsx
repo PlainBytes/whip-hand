@@ -49,6 +49,8 @@ import { StatusMark } from './StatusMark.tsx';
 import { countRestrictionOverrides, pruneOverrides, RestrictionOverridesEditor } from './RestrictionOverridesEditor.tsx';
 import { catalogNames } from '../workflow-editor/RestrictionPicker.tsx';
 import { useHarnessCatalog } from '../workflow-editor/use-harness-catalog.ts';
+import { resolvedRunners } from '../lib/step-actor.ts';
+import { useActorConfig } from '../lib/use-actor-config.ts';
 
 type WorkflowEntry = ListWorkflowsResult[number];
 
@@ -411,8 +413,13 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
   const maxCost = parsePositiveUsd(maxCostRaw);
   const maxCostInvalid = maxCostRaw.trim() !== '' && maxCost === undefined;
 
-  const agentRunners = [...new Set(flattenSteps(selectedWorkflow?.steps ?? [])
-    .flatMap(({ step }) => (step.kind === 'agent' ? [step.runner] : [])))];
+  const actorConfig = useActorConfig(workdir, visible);
+  const { runners: agentRunners, complete: runnersKnown } = resolvedRunners(selectedWorkflow?.steps ?? [], actorConfig);
+  const hasAgentStep = flattenSteps(selectedWorkflow?.steps ?? []).some(({ step }) => step.kind === 'agent');
+  const offer = (rows: Parameters<typeof catalogNames>[0], key: 'servers' | 'plugins') => {
+    const { names, complete } = catalogNames(rows, agentRunners, key);
+    return { names, complete: complete && runnersKnown };
+  };
   const restrictions = selectedWorkflow ? pruneOverrides(draft?.restrictions, selectedWorkflow) : undefined;
 
   // Advanced settings are out of sight, so its tab says how many are set, or
@@ -925,7 +932,7 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
               />
             </Field>
 
-            {agentRunners.length > 0 && (
+            {hasAgentStep && (
               <div
                 style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, ...fit }}
                 data-testid="new-run-restrictions"
@@ -936,8 +943,8 @@ export function NewRunForm({ draftId, visible = true }: NewRunFormProps) {
                   workflow={selectedWorkflow}
                   value={restrictions}
                   onChange={next => updateDraft(draftId, { restrictions: next })}
-                  mcp={catalogNames(mcpCatalog?.runners, agentRunners, 'servers')}
-                  plugins={catalogNames(pluginCatalog?.runners, agentRunners, 'plugins')}
+                  mcp={offer(mcpCatalog?.runners, 'servers')}
+                  plugins={offer(pluginCatalog?.runners, 'plugins')}
                 />
               </div>
             )}

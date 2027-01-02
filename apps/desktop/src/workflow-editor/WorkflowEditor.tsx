@@ -37,6 +37,7 @@ import {
 import { normalizeDraft } from '../lib/draft-normalize.ts';
 import { useWorkflowDraft } from './use-workflow-draft.ts';
 import { useHarnessCatalog } from './use-harness-catalog.ts';
+import { ActorConfigContext, useActorConfig } from '../lib/use-actor-config.ts';
 import { WorkflowSettingsCard } from './WorkflowSettingsCard.tsx';
 import { StepCard, type DragHandleProps } from './StepCard.tsx';
 import { StepSummary } from '../components/StepSummary.tsx';
@@ -195,6 +196,7 @@ export function WorkflowEditor({
   // are normally ready before a card is even expanded; StepRail reads both
   // straight from the store.
   useHarnessCatalog(workdir);
+  const actorConfig = useActorConfig(workdir);
 
   const [saving, setSaving] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -610,181 +612,183 @@ export function WorkflowEditor({
   );
 
   return (
-    <Page header={<>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <Text weight="semibold" size={500}>
-            Edit workflow: {name}
-            {source === 'workspace' && <Tag style={{ marginLeft: 8 }}>workspace</Tag>}
-            {source === 'global' && <Tag style={{ marginLeft: 8 }}>global</Tag>}
-          </Text>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <DangerButton
-              variant="filled"
-              icon={<Delete20Regular />}
-              aria-label={`Delete ${name}`}
-              disabled={saving}
-              onClick={() => setConfirmingDelete(true)}
-            >
-              Delete
-            </DangerButton>
-            {onEditWithAI && (
-              <Tooltip
-                content={dirty ? 'Save first' : 'Change this workflow with an AI session'}
-                relationship="description"
+    <ActorConfigContext.Provider value={actorConfig}>
+      <Page header={<>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <Text weight="semibold" size={500}>
+              Edit workflow: {name}
+              {source === 'workspace' && <Tag style={{ marginLeft: 8 }}>workspace</Tag>}
+              {source === 'global' && <Tag style={{ marginLeft: 8 }}>global</Tag>}
+            </Text>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <DangerButton
+                variant="filled"
+                icon={<Delete20Regular />}
+                aria-label={`Delete ${name}`}
+                disabled={saving}
+                onClick={() => setConfirmingDelete(true)}
               >
-                <Button
-                  appearance="secondary"
-                  icon={<Sparkle20Regular />}
-                  // Focusable while disabled, so the tooltip saying why still shows.
-                  disabledFocusable={dirty || saving}
-                  onClick={onEditWithAI}
+                Delete
+              </DangerButton>
+              {onEditWithAI && (
+                <Tooltip
+                  content={dirty ? 'Save first' : 'Change this workflow with an AI session'}
+                  relationship="description"
                 >
-                  Edit with AI
-                </Button>
-              </Tooltip>
-            )}
-            <Button appearance="secondary" icon={<Dismiss20Regular />} onClick={onCancel}>Cancel</Button>
-            <Button
-              appearance="primary"
-              disabled={saving}
-              icon={saving ? <PbSpinner /> : <Save20Regular />}
-              onClick={() => void save()}
-            >
-              {saving ? 'Saving…' : 'Save'}
-            </Button>
+                  <Button
+                    appearance="secondary"
+                    icon={<Sparkle20Regular />}
+                    // Focusable while disabled, so the tooltip saying why still shows.
+                    disabledFocusable={dirty || saving}
+                    onClick={onEditWithAI}
+                  >
+                    Edit with AI
+                  </Button>
+                </Tooltip>
+              )}
+              <Button appearance="secondary" icon={<Dismiss20Regular />} onClick={onCancel}>Cancel</Button>
+              <Button
+                appearance="primary"
+                disabled={saving}
+                icon={saving ? <PbSpinner /> : <Save20Regular />}
+                onClick={() => void save()}
+              >
+                {saving ? 'Saving…' : 'Save'}
+              </Button>
+            </div>
           </div>
-        </div>
-    </>}>
-      {globalSaveConfirmDialog}
-      {confirmingDelete && (
-        <DeleteWorkflowDialog
-          name={name}
-          source={source}
-          workdir={workdir}
-          uncovers={uncovers}
-          onDeleted={onDeleted}
-          onDismiss={() => setConfirmingDelete(false)}
-        />
-      )}
-      <div ref={bodyRef} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {saveError && (
-          <PbMessageBar intent="error" word="Not saved">
-            {/* A WorkflowError-style server message is several lines, joined with '\n  - '. */}
-            <span style={{ whiteSpace: 'pre-wrap' }}>{saveError}</span>
-          </PbMessageBar>
+      </>}>
+        {globalSaveConfirmDialog}
+        {confirmingDelete && (
+          <DeleteWorkflowDialog
+            name={name}
+            source={source}
+            workdir={workdir}
+            uncovers={uncovers}
+            onDeleted={onDeleted}
+            onDismiss={() => setConfirmingDelete(false)}
+          />
         )}
-        {showProblems && allProblems.length > 0 && (
-          <PbMessageBar intent="error">
-              <div>{allProblems.length} problem{allProblems.length === 1 ? '' : 's'}:</div>
-              <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
-                {allProblems.map((problem, i) => <li key={`${i}:${problem}`}>{problem}</li>)}
-              </ul>
+        <div ref={bodyRef} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {saveError && (
+            <PbMessageBar intent="error" word="Not saved">
+              {/* A WorkflowError-style server message is several lines, joined with '\n  - '. */}
+              <span style={{ whiteSpace: 'pre-wrap' }}>{saveError}</span>
             </PbMessageBar>
-        )}
-        <WorkflowSettingsCard
-          workflow={draft}
-          collapsed={draftApi.settingsCollapsed}
-          onToggleCollapsed={draftApi.toggleSettingsCollapsed}
-          onUpdate={draftApi.updateWorkflowSettings}
-          onProblem={setSettingsProblem}
-        />
+          )}
+          {showProblems && allProblems.length > 0 && (
+            <PbMessageBar intent="error">
+                <div>{allProblems.length} problem{allProblems.length === 1 ? '' : 's'}:</div>
+                <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                  {allProblems.map((problem, i) => <li key={`${i}:${problem}`}>{problem}</li>)}
+                </ul>
+              </PbMessageBar>
+          )}
+          <WorkflowSettingsCard
+            workflow={draft}
+            collapsed={draftApi.settingsCollapsed}
+            onToggleCollapsed={draftApi.toggleSettingsCollapsed}
+            onUpdate={draftApi.updateWorkflowSettings}
+            onProblem={setSettingsProblem}
+          />
 
-        <DndContext
-          sensors={sensors}
-          collisionDetection={pointerFirst}
-          accessibility={{ announcements, screenReaderInstructions: SCREEN_READER_INSTRUCTIONS }}
-          onDragStart={onDragStart}
-          onDragMove={onDragMove}
-          onDragEnd={onDragEnd}
-          onDragCancel={onDragCancel}
-        >
-        {renderedRows.map(row => {
-          const siblings = siblingsCount(rows, row);
-          const guardLoop = untilTargetOf(draft.steps, row.step.id);
-          const outTo = outdentTarget(row.path);
-          const inTo = indentTarget(draft.steps, row.path);
-          return (
-            <DndRow
-              key={row.step.id}
-              id={row.step.id}
-              register={registerCard}
-              style={{
-                marginLeft: row.depth * indent,
-                borderLeft: row.depth > 0 ? '2px solid var(--colorBrandStroke2)' : undefined,
-                paddingLeft: row.depth > 0 ? (narrow ? 6 : 10) : 0,
-                minWidth: 0,
-              }}
-            >
-              {dragHandle => <>
-              {dropLine(row)}
-              <StepCard
-                dragHandle={dragHandle}
-                workflowServers={Object.keys(draft.mcp?.servers ?? {})}
-                step={row.step}
-                ordinal={ordinalByStepId.get(row.step.id)!}
-                earlierStepIds={referenceableIds(draft.steps, row.path)}
-                idsInTree={draftApi.idsInTree}
-                endsLoop={row.endsLoop}
-                dimmed={row.dimmed}
-                nested={row.depth > 0}
-                inStages={row.inStages}
-                collapsed={!draftApi.isExpanded(row.step.id)}
-                onToggleCollapsed={() => draftApi.toggleExpanded(row.step.id)}
-                bodyFolded={isContainerStep(row.step) ? draftApi.isBodyFolded(row.step.id) : undefined}
-                onToggleBodyFolded={isContainerStep(row.step) ? () => draftApi.toggleBodyFolded(row.step.id) : undefined}
-                isFirst={siblings.index === 0}
-                isLast={siblings.index === siblings.total - 1}
-                onMove={dir => draftApi.moveStep(row.path, dir)}
-                onMoveOut={outTo && (() => draftApi.moveStepTo(row.path, outTo))}
-                moveOutBlocker={outTo && (moveBlocker(draft.steps, row.path, outTo.parentPath) ?? undefined)}
-                onMoveIn={inTo && (() => moveIntoContainer(row.path, inTo))}
-                moveInBlocker={inTo && (moveBlocker(draft.steps, row.path, inTo.parentPath) ?? undefined)}
-                onInsertBelow={() => draftApi.insertStepBelow(row.path)}
-                guardedByLoopId={guardLoop?.id}
-                onToggleEnabled={() => draftApi.toggleEnabled(row.path)}
-                onRemove={() => draftApi.removeStepAt(row.path)}
-                onUpdate={next => draftApi.updateStep(row.path, next)}
-                onRename={nextId => draftApi.commitRename(row.path, nextId)}
-                onIdError={error => setIdFieldErrors(prev => (
-                  prev[row.step.id] === error ? prev : { ...prev, [row.step.id]: error }
-                ))}
-                readerNote={noteByStepId.get(row.step.id)}
-                highlight={draftApi.highlightFor(row.step.id)}
-                onReadsClick={() => draftApi.highlightReads(row.step.id)}
-                onWritesClick={() => draftApi.highlightWrites(row.step.id)}
-                problemCount={showProblems ? problemCountByStepId.get(row.step.id) : undefined}
-                fieldErrors={showProblems ? fieldErrorsByStepId.get(row.step.id) : undefined}
-              />
-              </>}
-            </DndRow>
-          );
-        })}
-          {/* No drop animation: after a move the card is already where it landed. */}
-          <DragOverlay dropAnimation={null}>
-            {activeRow && (
-              <div
-                data-testid="drag-overlay"
+          <DndContext
+            sensors={sensors}
+            collisionDetection={pointerFirst}
+            accessibility={{ announcements, screenReaderInstructions: SCREEN_READER_INSTRUCTIONS }}
+            onDragStart={onDragStart}
+            onDragMove={onDragMove}
+            onDragEnd={onDragEnd}
+            onDragCancel={onDragCancel}
+          >
+          {renderedRows.map(row => {
+            const siblings = siblingsCount(rows, row);
+            const guardLoop = untilTargetOf(draft.steps, row.step.id);
+            const outTo = outdentTarget(row.path);
+            const inTo = indentTarget(draft.steps, row.path);
+            return (
+              <DndRow
+                key={row.step.id}
+                id={row.step.id}
+                register={registerCard}
                 style={{
-                  border: '1px solid var(--colorBrandStroke1)', borderRadius: 'var(--radius-m)', padding: '6px 10px',
-                  background: 'var(--surface-raised)', boxShadow: 'var(--shadow-overlay)', cursor: 'grabbing',
+                  marginLeft: row.depth * indent,
+                  borderLeft: row.depth > 0 ? '2px solid var(--colorBrandStroke2)' : undefined,
+                  paddingLeft: row.depth > 0 ? (narrow ? 6 : 10) : 0,
+                  minWidth: 0,
                 }}
               >
-                <StepSummary
-                  step={activeRow.step}
-                  ordinal={ordinalByStepId.get(activeRow.step.id)!}
-                  endsLoop={activeRow.endsLoop}
-                  disabled={activeRow.dimmed}
+                {dragHandle => <>
+                {dropLine(row)}
+                <StepCard
+                  dragHandle={dragHandle}
+                  workflowServers={Object.keys(draft.mcp?.servers ?? {})}
+                  step={row.step}
+                  ordinal={ordinalByStepId.get(row.step.id)!}
+                  earlierStepIds={referenceableIds(draft.steps, row.path)}
+                  idsInTree={draftApi.idsInTree}
+                  endsLoop={row.endsLoop}
+                  dimmed={row.dimmed}
+                  nested={row.depth > 0}
+                  inStages={row.inStages}
+                  collapsed={!draftApi.isExpanded(row.step.id)}
+                  onToggleCollapsed={() => draftApi.toggleExpanded(row.step.id)}
+                  bodyFolded={isContainerStep(row.step) ? draftApi.isBodyFolded(row.step.id) : undefined}
+                  onToggleBodyFolded={isContainerStep(row.step) ? () => draftApi.toggleBodyFolded(row.step.id) : undefined}
+                  isFirst={siblings.index === 0}
+                  isLast={siblings.index === siblings.total - 1}
+                  onMove={dir => draftApi.moveStep(row.path, dir)}
+                  onMoveOut={outTo && (() => draftApi.moveStepTo(row.path, outTo))}
+                  moveOutBlocker={outTo && (moveBlocker(draft.steps, row.path, outTo.parentPath) ?? undefined)}
+                  onMoveIn={inTo && (() => moveIntoContainer(row.path, inTo))}
+                  moveInBlocker={inTo && (moveBlocker(draft.steps, row.path, inTo.parentPath) ?? undefined)}
+                  onInsertBelow={() => draftApi.insertStepBelow(row.path)}
+                  guardedByLoopId={guardLoop?.id}
+                  onToggleEnabled={() => draftApi.toggleEnabled(row.path)}
+                  onRemove={() => draftApi.removeStepAt(row.path)}
+                  onUpdate={next => draftApi.updateStep(row.path, next)}
+                  onRename={nextId => draftApi.commitRename(row.path, nextId)}
+                  onIdError={error => setIdFieldErrors(prev => (
+                    prev[row.step.id] === error ? prev : { ...prev, [row.step.id]: error }
+                  ))}
+                  readerNote={noteByStepId.get(row.step.id)}
+                  highlight={draftApi.highlightFor(row.step.id)}
+                  onReadsClick={() => draftApi.highlightReads(row.step.id)}
+                  onWritesClick={() => draftApi.highlightWrites(row.step.id)}
+                  problemCount={showProblems ? problemCountByStepId.get(row.step.id) : undefined}
+                  fieldErrors={showProblems ? fieldErrorsByStepId.get(row.step.id) : undefined}
                 />
-              </div>
-            )}
-          </DragOverlay>
-        </DndContext>
+                </>}
+              </DndRow>
+            );
+          })}
+            {/* No drop animation: after a move the card is already where it landed. */}
+            <DragOverlay dropAnimation={null}>
+              {activeRow && (
+                <div
+                  data-testid="drag-overlay"
+                  style={{
+                    border: '1px solid var(--colorBrandStroke1)', borderRadius: 'var(--radius-m)', padding: '6px 10px',
+                    background: 'var(--surface-raised)', boxShadow: 'var(--shadow-overlay)', cursor: 'grabbing',
+                  }}
+                >
+                  <StepSummary
+                    step={activeRow.step}
+                    ordinal={ordinalByStepId.get(activeRow.step.id)!}
+                    endsLoop={activeRow.endsLoop}
+                    disabled={activeRow.dimmed}
+                  />
+                </div>
+              )}
+            </DragOverlay>
+          </DndContext>
 
-        <Button appearance="secondary" icon={<Add20Regular />} onClick={draftApi.appendStep}>
-          Add step
-        </Button>
-      </div>
-    </Page>
+          <Button appearance="secondary" icon={<Add20Regular />} onClick={draftApi.appendStep}>
+            Add step
+          </Button>
+        </div>
+      </Page>
+    </ActorConfigContext.Provider>
   );
 }
 

@@ -6,7 +6,7 @@ import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore } from '../state/store.ts';
 import { useNarrowDialogStyles } from '../lib/use-narrow-dialog-styles.ts';
 import { errorMessage } from '../lib/error-message.ts';
-import { flattenSteps, isAgentStep } from '../shared/steps.ts';
+import { resolvedRunners } from '../lib/step-actor.ts';
 import type { Workflow } from '../shared/types.ts';
 import type { RunRestrictionOverrides } from '../shared/protocol.gen.ts';
 import { catalogNames } from '../workflow-editor/RestrictionPicker.tsx';
@@ -45,8 +45,8 @@ export function ResumeRestrictionsDialog({ workdir, runId, onResume, onDismiss }
     return () => { cancelled = true; };
   }, [client, workdir, runId]);
 
-  const runners = [...new Set(flattenSteps(workflow?.steps ?? [])
-    .map(f => f.step).filter(isAgentStep).map(step => step.runner))];
+  // The snapshot is already resolved, so no config is needed to read its runners.
+  const { runners } = resolvedRunners(workflow?.steps ?? [], null);
 
   return (
     <Dialog open onOpenChange={(_event, data) => { if (!data.open) onDismiss(); }}>

@@ -162,7 +162,7 @@ describe('WorkflowEditor: the step rail', () => {
   // field is its own grid cell. A wrapper <div> around a kind's fields would
   // make them one tall cell, and the two columns would come out lopsided.
   it.each([
-    ['agent', 'execute', ['Runner', 'Model', 'Mode', 'Effort', 'Writes', 'Allow commits', 'Allowed paths', 'MCP servers mode', 'Plugins mode']],
+    ['agent', 'execute', ['Actor', 'Runner', 'Model', 'Mode', 'Effort', 'Writes', 'Allow commits', 'Allowed paths', 'MCP servers mode', 'Plugins mode']],
     ['command', 'sync-base', ['Working directory', 'Successful exit codes', 'Timeout (ms)']],
     ['approval', 'sign-off', ['Title', 'Capture', 'Show the diff', 'Default without a human']],
   ])('every field of a %s step is a direct child of the rail', (_kind, id, kindFields) => {
@@ -1280,7 +1280,7 @@ describe('WorkflowEditor: Edit with AI', () => {
     // Saved: the file on disk now holds what the draft holds.
     rerenderWith({
       ...SIMPLE,
-      steps: [...SIMPLE.steps, { kind: 'agent', id: 'step-2', runner: 'claude', mode: 'headless', writes: false, prompt: '' } as Step],
+      steps: [...SIMPLE.steps, { kind: 'agent', id: 'step-2', actor: 'executor', mode: 'headless', writes: false, prompt: '' } as Step],
     });
     expect(screen.getByRole('button', { name: /edit with ai/i })).not.toHaveAttribute('aria-disabled', 'true');
   });
@@ -1572,5 +1572,140 @@ describe('WorkflowEditor: drag and drop', () => {
     await waitFor(() => expect(document.body).toHaveTextContent(
       "'sign-off' was not moved: 'sign-off' ends loop 'human-review' — it cannot leave it",
     ));
+  });
+});
+
+describe('WorkflowEditor: actors', () => {
+  const CONFIG = {
+    defaults: { runner: 'claude' },
+    actors: {
+      executor: { runner: 'claude', model: 'sonnet' },
+      reviewer: { runner: 'copilot', model: 'actor-model', effort: 'high' },
+    },
+  };
+
+  /** Renders the editor and answers its configGet, as the agent would. */
+  async function renderWithActors(workflow: Workflow, fail = false) {
+    const rendered = renderEditor(workflow);
+    const request = await waitFor(() => {
+      const index = sentMethods(rendered.transport).indexOf('configGet');
+      if (index < 0) throw new Error('configGet not sent yet');
+      return rendered.transport.sentRequest(index);
+    });
+    expect(request.params).toEqual({ workdir: '/ws' });
+    await act(async () => {
+      rendered.transport.emitLine(fail
+        ? { id: request.id, error: { code: -32000, message: 'broken config.yaml' } }
+        : { id: request.id, result: { config: CONFIG, global: { config: {}, path: '/g', exists: false } } });
+    });
+    return rendered;
+  }
+
+  const workflowOf = (step: Record<string, unknown>): Workflow => ({
+    name: 'w',
+    steps: [{ kind: 'agent', id: 'a', mode: 'headless', writes: false, prompt: 'p', output: 'a.md', ...step } as unknown as Step],
+  });
+
+  async function pick(label: RegExp, option: string | RegExp) {
+    fireEvent.click(screen.getByRole('combobox', { name: label }));
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  }
+
+  async function savedStep(transport: MockTransport): Promise<Record<string, unknown>> {
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    const request = await lastRequest(transport, 'updateWorkflow');
+    return (request.params as { workflow: { steps: Array<Record<string, unknown>> } }).workflow.steps[0];
+  }
+
+  const expand = () => fireEvent.click(screen.getByTestId('step-collapse-a'));
+
+  it('picking an actor saves actor and no runner, model or effort', async () => {
+    const { transport } = await renderWithActors(workflowOf({ runner: 'claude', model: 'opus', effort: 'low' }));
+    expand();
+    await pick(/^Actor/, 'reviewer');
+
+    expect(screen.getByRole('combobox', { name: /^Runner/ })).toHaveTextContent('copilot (from actor)');
+    expect(screen.getByRole('combobox', { name: /^Model/ })).toHaveAttribute('placeholder', 'actor-model (from actor)');
+    expect(screen.getByRole('combobox', { name: /^Effort/ })).toHaveTextContent('high (from actor)');
+
+    const step = await savedStep(transport);
+    expect(step.actor).toBe('reviewer');
+    for (const key of ['runner', 'model', 'effort']) expect(step).not.toHaveProperty(key);
+  });
+
+  it('keeps an override beside actor', async () => {
+    const { transport } = await renderWithActors(workflowOf({ actor: 'reviewer' }));
+    expand();
+    await pick(/^Effort/, 'low');
+    expect(await savedStep(transport)).toMatchObject({ actor: 'reviewer', effort: 'low' });
+  });
+
+  it('clearing an override returns to the inherited value', async () => {
+    const { transport } = await renderWithActors(workflowOf({ actor: 'reviewer' }));
+    expand();
+    await pick(/^Effort/, 'low');
+    await pick(/^Effort/, 'high (from actor)');
+    fireEvent.change(screen.getByRole('combobox', { name: /^Model/ }), { target: { value: 'own' } });
+    fireEvent.change(screen.getByRole('combobox', { name: /^Model/ }), { target: { value: '' } });
+
+    expect(screen.getByRole('combobox', { name: /^Effort/ })).toHaveTextContent('high (from actor)');
+    expect(screen.getByRole('combobox', { name: /^Model/ })).toHaveAttribute('placeholder', 'actor-model (from actor)');
+    const step = await savedStep(transport);
+    expect(step).not.toHaveProperty('effort');
+    expect(step).not.toHaveProperty('model');
+  });
+
+  it('a runner can be set back to the default one when there is no actor', async () => {
+    const { transport } = await renderWithActors(workflowOf({ runner: 'copilot' }));
+    expand();
+    await pick(/^Runner/, 'Default runner (claude)');
+    expect(await savedStep(transport)).not.toHaveProperty('runner');
+  });
+
+  it('warns about an undefined actor, and saving keeps the name', async () => {
+    const { transport } = await renderWithActors(workflowOf({ actor: 'ghost' }));
+    expand();
+    expect(screen.getByText("'ghost' isn't an actor this workspace's config defines")).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /^Actor/ })).toHaveTextContent('ghost');
+    expect((await savedStep(transport)).actor).toBe('ghost');
+  });
+
+  it('with configGet failing, a step with its own runner looks and saves as before', async () => {
+    const own = { runner: 'claude', model: 'opus', effort: 'low' };
+    const { transport } = await renderWithActors(workflowOf(own), true);
+    expand();
+    expect(screen.getByRole('combobox', { name: /^Runner/ })).toHaveTextContent('claude');
+    expect(screen.getByRole('combobox', { name: /^Model/ })).toHaveValue('opus');
+    expect(screen.getByRole('combobox', { name: /^Effort/ })).toHaveTextContent('low');
+    expect(await savedStep(transport)).toEqual({ ...workflowOf(own).steps[0] });
+  });
+
+  it.each([
+    ['an actor alone', { actor: 'reviewer' }],
+    ['an actor with overrides', { actor: 'reviewer', runner: 'claude', model: 'm', effort: 'max' }],
+    ['neither', {}],
+    ['a runner', { runner: 'claude' }],
+  ])('saving a step naming %s without changes writes the same keys', async (_name, keys) => {
+    const workflow = workflowOf(keys);
+    const { transport } = await renderWithActors(workflow);
+    expand();
+    expect(Object.keys(await savedStep(transport)).sort()).toEqual(Object.keys(workflow.steps[0]).sort());
+  });
+
+  it('a new step, and one converted to an agent step, start with the executor actor', () => {
+    const converted = convertStep({ kind: 'command', id: 'c', run: 'x' }, 'agent');
+    expect(converted).toMatchObject({ actor: 'executor' });
+    expect(converted).not.toHaveProperty('runner');
+  });
+
+  it('adds a step that names the executor actor', async () => {
+    const { transport } = await renderWithActors(workflowOf({ runner: 'claude' }));
+    fireEvent.click(screen.getByRole('button', { name: /add step/i }));
+    expect(screen.getByRole('combobox', { name: /^Actor/ })).toHaveTextContent('executor');
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    const request = await lastRequest(transport, 'updateWorkflow');
+    const added = (request.params as { workflow: { steps: Array<Record<string, unknown>> } }).workflow.steps[1];
+    expect(added).toMatchObject({ actor: 'executor' });
+    expect(added).not.toHaveProperty('runner');
   });
 });

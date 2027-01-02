@@ -18,7 +18,7 @@ pub enum StepMode {
     Headless,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EffortLevel {
     Low,
@@ -114,7 +114,13 @@ pub struct AgentStep {
     pub verdict: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
-    pub runner: String,
+    /// The configured actor that fills in `runner`, `model` and `effort` when a run
+    /// starts. A resolved workflow has none (see `engine::actors`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actor: Option<String>,
+    /// Absent in a workflow file when the actor, or `defaults.runner`, names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runner: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// The model the runner switches to when `model` is overloaded or unavailable (Claude
@@ -156,6 +162,14 @@ pub struct AgentStep {
     /// Absent: the runner's own default set, as without `tools:`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<BuiltinTool>>,
+}
+
+impl AgentStep {
+    /// The step's runner id, once actors are resolved: every agent step of a running
+    /// workflow has one. Empty, which names no runner, before that.
+    pub fn runner_id(&self) -> &str {
+        self.runner.as_deref().unwrap_or_default()
+    }
 }
 
 /// One name of a `tools:` list: a runner-neutral family of built-in tools that each

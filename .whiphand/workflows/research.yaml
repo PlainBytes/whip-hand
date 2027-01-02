@@ -10,8 +10,7 @@ inputs:
     prompt: What do you want to find out?
 steps:
   - id: frame         # live terminal chat; artifact harvested afterwards
-    runner: claude
-    model: opus
+    actor: planner
     mode: interactive
     writes: false
     inputs: [attachments]
@@ -41,8 +40,7 @@ steps:
         max_iterations: 3
         steps:
           - id: research    # headless, read-only; the artifact is the report
-            runner: claude
-            model: opus
+            actor: planner
             mode: headless
             writes: false
             # 'check' is later in THIS loop, so it means the PREVIOUS iteration's
@@ -71,8 +69,7 @@ steps:
               ## Open questions
               What the evidence leaves unsettled, or raises and the brief did not ask.
           - id: check       # headless, read-only, must end with VERDICT: PASS|FAIL
-            runner: claude
-            model: opus
+            actor: reviewer
             mode: headless
             writes: false
             verdict: true

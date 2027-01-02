@@ -26,6 +26,27 @@
               "max_retained": null,
               "auto_name": false,
               "max_attachment_mb": 25
+            },
+            "actors": {
+              "planner": {
+                "runner": "claude",
+                "model": "opus"
+              },
+              "executor": {
+                "runner": "claude",
+                "model": "sonnet",
+                "effort": "medium"
+              },
+              "reviewer": {
+                "runner": "claude",
+                "model": "opus",
+                "effort": "high"
+              },
+              "summarizer": {
+                "runner": "claude",
+                "model": "haiku",
+                "effort": "low"
+              }
             }
           },
           "global": {
@@ -83,6 +104,27 @@
               "max_retained": 5,
               "auto_name": true,
               "max_attachment_mb": 1.5
+            },
+            "actors": {
+              "planner": {
+                "runner": "claude",
+                "model": "opus"
+              },
+              "executor": {
+                "runner": "claude",
+                "model": "sonnet",
+                "effort": "medium"
+              },
+              "reviewer": {
+                "runner": "claude",
+                "model": "opus",
+                "effort": "high"
+              },
+              "summarizer": {
+                "runner": "claude",
+                "model": "haiku",
+                "effort": "low"
+              }
             }
           },
           "global": {

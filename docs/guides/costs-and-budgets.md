@@ -78,7 +78,10 @@ same:
 - **`context:`** packs a reviewer's inputs, the diff and the test log into its prompt, so it
   doesn't spend turns reading them. See
   [Writing workflows](writing-workflows.md#passing-work-between-steps).
-- **`effort:`** and a smaller `model:` for steps that don't need the strongest model.
+- **`effort:`** and a smaller `model:` for steps that don't need the strongest model. Set them on
+  the step, or on an [actor](../reference/configuration.md#actors) that several steps name with
+  `actor:`, so one change in your config applies to all of them. The starter workflows
+  [use actors](starter-workflows.md#actors).
 
 ## The cost report
 

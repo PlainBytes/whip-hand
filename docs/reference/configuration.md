@@ -72,7 +72,8 @@ Settings are layered, later over earlier:
    the project file below).
 4. Project: `<workspace>/.whiphand/config.yaml`.
 
-`whiphand config set` writes the workspace layer, or the global one with `--global`. The desktop
+`whiphand config set` writes the workspace layer, or the global one with `--global`, and
+`whiphand config unset` removes a key from one of them (see [config](cli.md#config)). The desktop
 app and the terminal UI edit the same files. Keep comments and unknown keys out of these files:
 they are rewritten whole when settings are saved.
 
@@ -87,6 +88,11 @@ runs:
   max_retained: null       # keep every run; a number prunes the oldest
   auto_name: false         # ask the default runner to name unnamed runs
   max_attachment_mb: 25    # per-file cap on --attach and the New Run dialog's attachments
+actors:                    # see Actors below
+  reviewer:
+    runner: claude
+    model: opus
+    effort: high
 ```
 
 | Key | Default | Meaning |
@@ -110,6 +116,48 @@ runs:
 
 `on_findings` is also the default `on_exhausted` of a loop that runs out of iterations, where
 `report` and `interactive` apply (`loop` is refused there).
+
+## Actors
+
+An actor is a named choice of harness, model and effort. An agent step uses one with `actor:`
+(see [Writing workflows](../guides/writing-workflows.md#step-kinds)). Four are built in:
+
+```yaml
+actors:
+  planner:
+    runner: claude
+    model: opus
+  executor:
+    runner: claude
+    model: sonnet
+    effort: medium
+  reviewer:
+    runner: claude
+    model: opus
+    effort: high
+  summarizer:
+    runner: claude
+    model: haiku
+    effort: low
+```
+
+You can change any of them and add your own under `actors`:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `runner` | yes | The harness. |
+| `model` | no | The model. |
+| `effort` | no | `low`, `medium`, `high`, `xhigh` or `max`. |
+
+A name is made of letters, digits, `_` and `-`.
+
+An override replaces the whole actor: fields are never merged with the actor of the same name in
+an earlier layer, so a model can't carry over to another harness. With `reviewer: { runner:
+copilot }` in a workspace, that workspace's reviewer has no model and no effort, whatever the
+global file says. Actors a layer doesn't name are inherited. `whiphand init` leaves `actors` out
+of the file it creates, so a workspace follows your global actors until you override one.
+
+`whiphand config` reads and writes actors too, as `actors.<name>` (see [config](cli.md#config)).
 
 ## Update check
 

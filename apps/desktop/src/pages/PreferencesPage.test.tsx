@@ -6,7 +6,7 @@ import { MockTransport } from '../agent/transport.ts';
 import { AgentClientProvider } from '../agent/agent-context.tsx';
 import { useAppStore } from '../state/store.ts';
 import { EMPTY_APP_STATE } from '../test/app-state.ts';
-import type { WorkspaceConfig } from '../shared/types.ts';
+import type { Actor, WorkspaceConfig } from '../shared/types.ts';
 
 const DEFAULT_CONFIG: WorkspaceConfig = {
   defaults: { runner: 'claude' }, on_findings: 'report',
@@ -408,5 +408,197 @@ describe('PreferencesPage on a narrow screen', () => {
       return parsed;
     });
     expect(req.params).toEqual({ theme: 'dark' });
+  });
+});
+
+const ACTORS: Record<string, Actor> = {
+  planner: { runner: 'claude', model: 'opus' },
+  executor: { runner: 'claude', model: 'sonnet', effort: 'medium' },
+  reviewer: { runner: 'claude', model: 'opus', effort: 'high' },
+  summarizer: { runner: 'claude', model: 'haiku', effort: 'low' },
+};
+
+describe('PreferencesPage actors', () => {
+  const sentFor = (transport: MockTransport, method: string) => transport.sent
+    .map((_line, i) => transport.sentRequest(i))
+    .filter(req => req.method === method);
+
+  const answer = (file: Record<string, Actor> = {}, config: Partial<WorkspaceConfig> = {}) => ({
+    config: { ...DEFAULT_CONFIG, ...config, actors: { ...ACTORS, ...file } },
+    global: { config: Object.keys(file).length > 0 ? { actors: file } : {}, path: '/g/config.yaml', exists: true },
+  });
+
+  async function mount(file: Record<string, Actor> = {}) {
+    useAppStore.setState({
+      workspacePath: null, appState: EMPTY_APP_STATE, restoreDone: true, modelCatalog: null,
+      doctorResult: ['claude', 'codex'].map(id => ({
+        id, label: id, group: 'harness' as const, runner: true, optional: false, installed: true, version: '1',
+      })),
+    });
+    const { transport } = renderPreferences();
+    const load = await waitForNth(transport, 'configGet', 0);
+    transport.emitLine({ id: load.id, result: answer(file) });
+    await screen.findByRole('group', { name: 'reviewer' });
+    return transport;
+  }
+
+  /** Answers the n-th configSet and the configGet that follows it. */
+  async function saved(transport: MockTransport, n: number, file: Record<string, Actor>) {
+    const set = await waitForNth(transport, 'configSet', n);
+    const gets = sentFor(transport, 'configGet').length;
+    transport.emitLine({ id: set.id, result: { ok: true } });
+    const get = await waitForNth(transport, 'configGet', gets);
+    transport.emitLine({ id: get.id, result: answer(file) });
+    return set;
+  }
+
+  async function pick(name: string, option: string) {
+    fireEvent.click(screen.getByRole('combobox', { name }));
+    fireEvent.click(await screen.findByRole('option', { name: option }));
+  }
+
+  afterEach(() => useAppStore.setState({ doctorResult: null, modelCatalog: null }));
+
+  it('lists the built-in and custom actors with no workspace open, every control named for its actor', async () => {
+    await mount({ scout: { runner: 'codex' } });
+
+    for (const name of ['planner', 'executor', 'reviewer', 'summarizer', 'scout']) {
+      expect(screen.getByRole('combobox', { name: `Runner for ${name}` })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: `Model for ${name}` })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: `Effort for ${name}` })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Refresh list of models for ${name}` })).toBeInTheDocument();
+    }
+    expect(screen.getByRole('button', { name: 'Remove scout' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reset to default/i })).toBeNull();
+  });
+
+  it('changing the runner clears model and effort in the same global configSet', async () => {
+    const transport = await mount();
+
+    await pick('Runner for reviewer', 'codex');
+
+    const req = await waitForNth(transport, 'configSet', 0);
+    expect(req.params).toMatchObject({ scope: 'global', explicitKeys: [] });
+    expect((req.params as { config: WorkspaceConfig }).config.actors).toEqual({ reviewer: { runner: 'codex' } });
+  });
+
+  it('saves a typed model on Enter or blur, not on each keystroke', async () => {
+    const transport = await mount();
+    const model = screen.getByRole('combobox', { name: 'Model for reviewer' });
+
+    fireEvent.change(model, { target: { value: 'fab' } });
+    fireEvent.change(model, { target: { value: 'fable' } });
+    expect(sentFor(transport, 'configSet')).toHaveLength(0);
+    fireEvent.keyDown(model, { key: 'Enter' });
+    const first = await saved(transport, 0, { reviewer: { runner: 'claude', model: 'fable', effort: 'high' } });
+    expect(first.params).toMatchObject({ config: { actors: { reviewer: { model: 'fable', effort: 'high' } } } });
+    fireEvent.blur(model);
+
+    fireEvent.change(model, { target: { value: '' } });
+    fireEvent.blur(model);
+    const second = await waitForNth(transport, 'configSet', 1);
+    expect((second.params as { config: WorkspaceConfig }).config.actors!.reviewer)
+      .toEqual({ runner: 'claude', effort: 'high' });
+    expect(sentFor(transport, 'configSet')).toHaveLength(2);
+  });
+
+  it('pins every other key the global file sets, so a save changes none of them', async () => {
+    useAppStore.setState({ workspacePath: null, appState: EMPTY_APP_STATE, restoreDone: true });
+    const { transport } = renderPreferences();
+    const load = await waitForNth(transport, 'configGet', 0);
+    const result = answer({ planner: ACTORS.planner! });
+    transport.emitLine({
+      id: load.id,
+      result: { ...result, global: { ...result.global, config: { ...result.global.config, defaults: { runner: 'claude' } } } },
+    });
+    await screen.findByRole('group', { name: 'reviewer' });
+
+    await pick('Effort for reviewer', 'max');
+
+    const req = await waitForNth(transport, 'configSet', 0);
+    expect(req.params).toMatchObject({ explicitKeys: ['defaults.runner', 'actors.planner'] });
+  });
+
+  it('adds a custom actor with the default runner, and removes it', async () => {
+    const transport = await mount();
+    fireEvent.change(screen.getByRole('textbox', { name: 'New actor name' }), { target: { value: 'scout' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add actor' }));
+
+    const added = await saved(transport, 0, { scout: { runner: 'claude' } });
+    expect((added.params as { config: WorkspaceConfig }).config.actors).toEqual({ scout: { runner: 'claude' } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove scout' }));
+    const removed = await waitForNth(transport, 'configSet', 1);
+    expect((removed.params as { config: WorkspaceConfig }).config.actors).toEqual({});
+  });
+
+  it('resets a built-in actor the global file changes by leaving it out', async () => {
+    const transport = await mount({ reviewer: { runner: 'codex' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default: reviewer' }));
+    const req = await saved(transport, 0, {});
+
+    expect((req.params as { config: WorkspaceConfig }).config.actors).toEqual({});
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Runner for reviewer' })).toHaveValue('claude'));
+    expect(screen.queryByRole('button', { name: /reset to default/i })).toBeNull();
+  });
+
+  it.each([
+    ['', 'Enter a name for the actor.'],
+    ['reviewer', "An actor named 'reviewer' already exists."],
+    ['two words', 'Use only letters, numbers, "-" and "_".'],
+  ])('does not add an actor named "%s"', async (name, message) => {
+    const transport = await mount();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'New actor name' }), { target: { value: name } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add actor' }));
+
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(sentFor(transport, 'configSet')).toHaveLength(0);
+  });
+
+  it.each(['actor first', 'retention first'])('keeps two quick changes, %s', async order => {
+    const transport = await mount();
+    const changeActor = () => pick('Effort for reviewer', 'max');
+    const changeRetention = () => fireEvent.click(screen.getByRole('checkbox', { name: /limit runs kept/i }));
+    const changed = { reviewer: { ...ACTORS.reviewer!, effort: 'max' as const } };
+
+    if (order === 'actor first') {
+      await changeActor();
+      changeRetention();
+    } else {
+      changeRetention();
+      await changeActor();
+    }
+    // Both show at once, and only one request is in flight.
+    expect(screen.getByRole('combobox', { name: 'Effort for reviewer' })).toHaveValue('max');
+    expect(screen.getByRole('checkbox', { name: /limit runs kept/i })).toBeChecked();
+    await waitForNth(transport, 'configSet', 0);
+    expect(sentFor(transport, 'configSet')).toHaveLength(1);
+
+    if (order === 'actor first') {
+      await saved(transport, 0, changed);
+      const second = (await waitForNth(transport, 'configSet', 1)).params as { config: WorkspaceConfig };
+      expect(second.config.runs.max_retained).toBe(DEFAULT_OVERRIDE_MAX_RETAINED);
+      // No `actors` at all: the agent keeps the file's.
+      expect(second.config).not.toHaveProperty('actors');
+    } else {
+      const first = await waitForNth(transport, 'configSet', 0);
+      transport.emitLine({ id: first.id, result: { ok: true } });
+      const second = (await waitForNth(transport, 'configSet', 1)).params as { config: WorkspaceConfig };
+      expect(second.config.runs.max_retained).toBe(DEFAULT_OVERRIDE_MAX_RETAINED);
+      expect(second.config.actors).toEqual(changed);
+    }
+  });
+
+  it('shows a failed actor save and drops the change', async () => {
+    const transport = await mount();
+
+    await pick('Effort for reviewer', 'max');
+    const req = await waitForNth(transport, 'configSet', 0);
+    transport.emitLine({ id: req.id, error: { code: -32000, message: 'disk full' } });
+
+    expect(await screen.findByText(/disk full/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Effort for reviewer' })).toHaveValue('high');
   });
 });

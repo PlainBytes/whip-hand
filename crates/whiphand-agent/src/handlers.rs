@@ -707,9 +707,17 @@ fn config_set(p: &Value) -> R {
         std::fs::write(path, stringify_yaml(&partial_config_to_js(layer)))
             .map_err(|e| e.to_string())
     };
+    // A caller that sends no `actors` isn't editing them: the file keeps its own.
+    let keep_actors = p["config"].get("actors").is_none();
+    let write = |path: &Path, mut layer: whiphand_core::config::PartialConfig| {
+        if keep_actors {
+            layer.actors = load_config_layer(path).map_err(|e| e.to_string())?.actors;
+        }
+        write(path, &layer)
+    };
     if p["scope"] == "global" {
         let layer = diff_config_layer(&full, &default_config(), &explicit);
-        write(&global_config_path(&home()), &layer)?;
+        write(&global_config_path(&home()), layer)?;
         return Ok(json!({ "ok": true }));
     }
     let Some(wd) = p["workdir"].as_str() else {
@@ -722,7 +730,7 @@ fn config_set(p: &Value) -> R {
         &merge_config(&default_config(), &[&global]),
         &explicit,
     );
-    write(Path::new(&project_config_path(&resolved)), &layer)?;
+    write(Path::new(&project_config_path(&resolved)), layer)?;
     Ok(json!({ "ok": true }))
 }
 

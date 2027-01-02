@@ -377,6 +377,29 @@
       ]
     },
     {
+      "name": "config unset",
+      "args": [
+        {
+          "name": "key",
+          "required": true
+        }
+      ],
+      "options": [
+        {
+          "flags": "--global",
+          "required": false,
+          "hasDefault": true,
+          "long": "--global"
+        },
+        {
+          "flags": "-C <dir>",
+          "required": true,
+          "hasDefault": true,
+          "short": "-C"
+        }
+      ]
+    },
+    {
       "name": "report",
       "args": [],
       "options": [

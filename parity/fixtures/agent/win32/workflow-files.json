@@ -328,8 +328,7 @@
                             "sign-off"
                           ],
                           "kind": "agent",
-                          "runner": "claude",
-                          "model": "opus",
+                          "actor": "planner",
                           "mode": "interactive",
                           "writes": false,
                           "prompt": "We are designing a Whiphand workflow named '{{ inputs.name }}'. Its goal:\n{{ inputs.goal }}\n\nFirst run `\"{{ run.whiphand }}\" workflow-reference` and read all of it: it is the\ncomplete format, with worked examples. Follow it, not your memory.\nIf a workflow YAML file is attached, it is the workflow being changed: start from\nit and keep what the goal does not ask to change.\nThen work it out with me, one question at a time: the steps and what each does,\nwhich runner and model each agent step uses, which loops and verdicts repeat work,\nwhere a human gate goes, and which inputs the workflow asks for.\n\nKeep the draft in exactly one file: {{ run.dir }}/draft.yaml\nThat file is in the run folder, which is exempt from this step's read-only rule.\nThe file-edit tools are switched off here, so write it with a shell command, for\nexample a quoted heredoc (`cat > \"<path>\" <<'EOF'` … `EOF`). Its `name:` is\n`{{ inputs.name }}`. Write nothing anywhere else.\nBefore you end the session, run\n    \"{{ run.whiphand }}\" validate \"{{ run.dir }}/draft.yaml\"\nand fix every `error:` it prints, re-running it until it prints `ok:`.\nIf a check log is attached, the previous draft failed validation: fix every\nproblem it lists. If sign-off feedback is attached, the human asked for changes:\nmake every one of them.\nThe artifact you write is a short summary of the design as it now stands, the\nsteps and why they are shaped that way, not the YAML and not a transcript.\n",
@@ -461,8 +460,7 @@
                             "approve-verify"
                           ],
                           "kind": "agent",
-                          "runner": "claude",
-                          "model": "opus",
+                          "actor": "planner",
                           "mode": "interactive",
                           "writes": true,
                           "prompt": "We are planning: {{ inputs.feature }}.\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me on a plan, then cut the work into stages. Order them so each builds on\nthe earlier ones, which the workflow will already have committed by the time it is\nbuilt, and keep each small enough to review in one sitting.\nWrite one file per stage into {{ run.dir }}/plans/, named NN-slug.md, and nowhere\nelse. The build turns every .md file in that folder into a stage, so put nothing\nelse there. Each stage file follows this template, and a command reads its\n`## Files` and `## Verify` sections, so keep to their formats exactly:\n# <Stage title>\nThe commit subject: imperative mood, at most 72 characters.\n## Goal\nWhat this stage achieves, and why, in plain sentences. It becomes the commit\nmessage's body.\n## Scope\nWhat to build or change.\n## Out of scope\nWhat this stage must leave alone, including work that belongs to a later stage.\n## Files\nEvery file the stage may add, change or delete: one path or glob per line, relative\nto the repository root, a `- ` bullet allowed, and nothing else on the line (no\nnotes, no prose, no code block). Put a path that holds spaces in backticks. A\nrename needs both the old and the new path. A change outside this list fails the\nstage's checks unless the executor explains it.\n## Acceptance criteria\nCheckable statements a reviewer can walk through one by one.\n## Verify\nExactly one fenced ```sh block and nothing else in the section: the exact commands\nthat exercise this stage, because the workflow's test command may not cover it. One\ncommand per line, run from the repository root (a trailing \\ continues a command\nonto the next line), no heredocs (<<). An empty block means none. The human approves\nthese exact lines, so do not rely on a script this same stage adds (its content\nwould be written after the approval): prefer commands that already exist (the test\nrunner, a linter, `grep`, `test -f <path>`), or a script an earlier stage adds.\nA human approves every stage's Verify commands when planning ends; the workflow\nthen runs them, exactly as approved, after every attempt at the stage.\nChange nothing in the repository. The artifact you write is the agreed plan as it\nnow stands, not a transcript of our conversation.\nIf a note says a human rejected a stage, start from their feedback: it outranks the\ncurrent plan. Rework that stage and the later ones with me, leave the files of the\nstages already committed unchanged, and take into account that the rejected\nattempt's changes are uncommitted in the tree.\nIf a collect-verify log marked VERDICT: FAIL is attached, fix every section it\nnames. If Verify feedback is attached, the human asked for changes: make every one.\nBefore you tell me the plan is done, list {{ run.dir }}/plans/ and confirm that every\nstage file is there and that nothing was written elsewhere, then run\n    \"{{ run.whiphand }}\" check-stage --collect\nand fix every section it names until it prints VERDICT: PASS.\n",
@@ -531,13 +529,11 @@
                                 "review"
                               ],
                               "kind": "agent",
-                              "runner": "claude",
-                              "model": "sonnet",
+                              "actor": "executor",
                               "mode": "headless",
                               "writes": true,
                               "prompt": "Implement stage {{ stage.index }} of {{ stage.total }}: {{ stage.title }}.\nEarlier stages are implemented and already committed by the workflow —\nread the tree or `git log` if you need them. Implement only this stage,\nand leave it uncommitted: committing is the workflow's job, not yours. A\nhuman reads the working tree at the gate below, and the workflow commits\nit once they have accepted. If a checks log marked VERDICT: FAIL is\nincluded, fix every failure it shows before anything else; if review\nfindings are included, address every point.\nImplement everything the stage asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nEvery path outside `.whiphand` that `git -c core.quotePath=false status\n--porcelain --untracked-files=all` shows when you are done, one path per\nline and nothing else on the line (a `- ` prefix is allowed; put a path\nholding spaces in backticks, not quotes). A rename lists both the old and\nthe new path. A check compares this list with the working tree.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, including the stage's `## Verify` commands, not only the\nworkflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the stage, with the reason. Name here, each with\nits reason, every changed path the stage's `## Files` does not cover: a\ncheck fails any such path this section does not name.\n## Findings addressed\nOnly when a checks log or review findings were\nincluded: one line per point, and how you addressed it.\n",
                               "output": "execute-report.md",
-                              "effort": "medium",
                               "context": {
                                 "inputs": "inline",
                                 "tests": "tail"
@@ -573,13 +569,11 @@
                           ],
                           "verdict": true,
                           "kind": "agent",
-                          "runner": "claude",
-                          "model": "opus",
+                          "actor": "reviewer",
                           "mode": "headless",
                           "writes": false,
                           "prompt": "Review the uncommitted change in this prompt against this stage only. The\nchecks log shows the tests, the lint command and the mechanical checks (a\nnon-empty diff, every changed path in the stage's ## Files or explained, the\nreport's ## Changed matching the diff, the approved Verify commands) already\npassed; do not redo them.\nWalk the stage's acceptance criteria one by one and state for each whether it\nis met and the code is correct. If the report says review findings were\naddressed, check that every point it names\nwas actually addressed.\nCheck every claim in the execute report about what the code does against the\ndiff. A false claim is blocking. Also blocking:\n- a path the checks log lists as [explained] whose reason does not hold\n- work that belongs to another stage or the stage's out of scope\n- a review point that was not addressed\nIf neither the checks log nor the report's ## Verified shows the changed code\nexercised, say so; you may run other read-only commands to check a claim.\nAn improvement outside the stage is non-blocking at most.\n",
                           "output": "review.md",
-                          "effort": "high",
                           "context": {
                             "inputs": "inline",
                             "diff": true,
@@ -720,8 +714,7 @@
                             "approve-verify"
                           ],
                           "kind": "agent",
-                          "runner": "claude",
-                          "model": "opus",
+                          "actor": "planner",
                           "mode": "interactive",
                           "writes": true,
                           "prompt": "We are planning: {{ inputs.feature }}.\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me on a plan, then cut the work into stages. Order them so each builds on\nthe earlier ones, which the workflow will already have committed by the time it is\nbuilt, and keep each small enough to review in one sitting.\nOnce you approve the Verify commands at the end of planning, the workflow can run\nunattended: it opens a GitHub issue from the plan, builds and AI-reviews every\nstage, commits it, opens a pull request and fixes CI. A stage may be committed\nwithout a human reading it, so make each stage's acceptance criteria precise\nenough for an AI reviewer to judge.\nWrite one file per stage into {{ run.dir }}/plans/, named NN-slug.md, and nowhere\nelse. The build turns every .md file in that folder into a stage, so put nothing\nelse there. Each stage file follows this template, and a command reads its\n`## Files` and `## Verify` sections, so keep to their formats exactly:\n# <Stage title>\nThe commit subject: imperative mood, at most 72 characters.\n## Goal\nWhat this stage achieves, and why, in plain sentences. It becomes the commit\nmessage's body.\n## Scope\nWhat to build or change.\n## Out of scope\nWhat this stage must leave alone, including work that belongs to a later stage.\n## Files\nEvery file the stage may add, change or delete: one path or glob per line, relative\nto the repository root, a `- ` bullet allowed, and nothing else on the line (no\nnotes, no prose, no code block). Put a path that holds spaces in backticks. A\nrename needs both the old and the new path. A change outside this list fails the\nstage's checks unless the executor explains it.\n## Acceptance criteria\nCheckable statements a reviewer can walk through one by one.\n## Verify\nExactly one fenced ```sh block and nothing else in the section: the exact commands\nthat exercise this stage, because the workflow's test command may not cover it. One\ncommand per line, run from the repository root (a trailing \\ continues a command\nonto the next line), no heredocs (<<). An empty block means none. The human approves\nthese exact lines, so do not rely on a script this same stage adds (its content\nwould be written after the approval): prefer commands that already exist (the test\nrunner, a linter, `grep`, `test -f <path>`), or a script an earlier stage adds.\nA human approves every stage's Verify commands when planning ends; the workflow\nthen runs them, exactly as approved, after every attempt at the stage.\nChange nothing in the repository. The artifact you write is the agreed plan as it\nnow stands, not a transcript of our conversation. Agents write the GitHub issue\nand the pull request description from it, filling in the repository's templates,\nand what it says before its first ## heading is the fallback for both, so make\nthat a short summary of the change. Start plan.md with a `# ` heading line, then\nthat summary. The heading is the title the GitHub issue and the pull request take: name\nthe change as it is now planned rather than repeating the request's wording, in\nat most 72 characters.\nIf a note says a human rejected a stage, start from their feedback: it outranks the\ncurrent plan. Rework that stage and the later ones with me, leave the files of the\nstages already committed unchanged, and take into account that the rejected\nattempt's changes are uncommitted in the tree.\nIf a collect-verify log marked VERDICT: FAIL is attached, fix every section it\nnames. If Verify feedback is attached, the human asked for changes: make every one.\nBefore you tell me the plan is done, list {{ run.dir }}/plans/ and confirm that every\nstage file is there and that nothing was written elsewhere, then run\n    \"{{ run.whiphand }}\" check-stage --collect\nand fix every section it names until it prints VERDICT: PASS.\n",
@@ -775,13 +768,11 @@
                     "plan"
                   ],
                   "kind": "agent",
-                  "runner": "claude",
-                  "model": "sonnet",
+                  "actor": "summarizer",
                   "mode": "headless",
                   "writes": false,
                   "prompt": "Write the body of the GitHub issue for the plan included above.\nFirst look for this repository's issue template, in this order:\n.github/ISSUE_TEMPLATE/ (*.md files, or *.yml / *.yaml issue forms), then\n.github/ISSUE_TEMPLATE.md, .github/issue_template.md, ISSUE_TEMPLATE.md and\ndocs/ISSUE_TEMPLATE.md. When the folder holds several templates, pick the one\nthat fits a feature or change request.\nIf there is a template, fill it in from the plan, briefly: a few sentences per\nsection. Leave out its front matter, its HTML comments and its hint text, and\ndrop a section the plan gives nothing for. For an issue form, write each field's\nlabel as a `### ` heading with its answer under it.\nIf there is no template, write a short summary of a few sentences, plus a\n`## Motivation` section only when the plan states why.\nNever include a `# ` title heading (the issue already has a title), the stages,\nfile lists, acceptance criteria or Verify commands.\nYour report is the issue body and nothing else: write nothing before or after it.\n",
                   "output": "issue-body.md",
-                  "effort": "low",
                   "context": {
                     "inputs": "inline"
                   },
@@ -821,13 +812,11 @@
                                 "review"
                               ],
                               "kind": "agent",
-                              "runner": "claude",
-                              "model": "sonnet",
+                              "actor": "executor",
                               "mode": "headless",
                               "writes": true,
                               "prompt": "Implement stage {{ stage.index }} of {{ stage.total }}: {{ stage.title }}.\nEarlier stages are implemented and already committed by the workflow —\nread the tree or `git log` if you need them. Implement only this stage,\nand leave it uncommitted: committing is the workflow's job, not yours. An\nindependent reviewer reads the working tree, and the workflow commits it\nonce the stage is accepted. If a checks log marked VERDICT: FAIL is\nincluded, fix every failure it shows before anything else; if review\nfindings are included, address every point.\nImplement everything the stage asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nEvery path outside `.whiphand` that `git -c core.quotePath=false status\n--porcelain --untracked-files=all` shows when you are done, one path per\nline and nothing else on the line (a `- ` prefix is allowed; put a path\nholding spaces in backticks, not quotes). A rename lists both the old and\nthe new path. A check compares this list with the working tree.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, including the stage's `## Verify` commands, not only the\nworkflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the stage, with the reason. Name here, each with\nits reason, every changed path the stage's `## Files` does not cover: a\ncheck fails any such path this section does not name.\n## Findings addressed\nOnly when a checks log or review findings were\nincluded: one line per point, and how you addressed it.\n",
                               "output": "execute-report.md",
-                              "effort": "medium",
                               "context": {
                                 "inputs": "inline",
                                 "tests": "tail"
@@ -863,13 +852,11 @@
                           ],
                           "verdict": true,
                           "kind": "agent",
-                          "runner": "claude",
-                          "model": "opus",
+                          "actor": "reviewer",
                           "mode": "headless",
                           "writes": false,
                           "prompt": "Review the uncommitted change in this prompt against this stage only. The\nchecks log shows the tests, the lint command and the mechanical checks (a\nnon-empty diff, every changed path in the stage's ## Files or explained, the\nreport's ## Changed matching the diff, the approved Verify commands) already\npassed; do not redo them.\nWalk the stage's acceptance criteria one by one and state for each whether it\nis met and the code is correct. If the report says review findings were\naddressed, check that every point it names\nwas actually addressed.\nCheck every claim in the execute report about what the code does against the\ndiff. A false claim is blocking. Also blocking:\n- a path the checks log lists as [explained] whose reason does not hold\n- work that belongs to another stage or the stage's out of scope\n- a review point that was not addressed\nIf neither the checks log nor the report's ## Verified shows the changed code\nexercised, say so; you may run other read-only commands to check a claim.\nAn improvement outside the stage is non-blocking at most.\nAn unattended run commits the stage on your PASS without a human reading it.\n",
                           "output": "review.md",
-                          "effort": "high",
                           "context": {
                             "inputs": "inline",
                             "diff": true,
@@ -944,13 +931,11 @@
                     "plan"
                   ],
                   "kind": "agent",
-                  "runner": "claude",
-                  "model": "sonnet",
+                  "actor": "summarizer",
                   "mode": "headless",
                   "writes": false,
                   "prompt": "Write the body of the GitHub pull request for the plan included above.\nFirst look for this repository's pull request template, in this order:\n.github/pull_request_template.md, .github/PULL_REQUEST_TEMPLATE.md,\n.github/PULL_REQUEST_TEMPLATE/*.md (when the folder holds several, pick the one\nthat fits), pull_request_template.md, PULL_REQUEST_TEMPLATE.md and\ndocs/pull_request_template.md.\nIf there is a template, fill it in from the plan, briefly: a few sentences per\nsection. Leave out its HTML comments and its hint text, and drop a section the\nplan gives nothing for. Leave a checklist's boxes unchecked unless the plan shows\nthe item is done.\nIf there is no template, write a short summary of a few sentences, then a short\nbullet list of what changed, at most one line per bullet.\nNever include a `# ` title heading (the pull request already has a title), a list\nof stages or commits, file lists, acceptance criteria, Verify commands or a\n`Closes` or `Fixes` line (the workflow adds the issue link).\nYour report is the pull request body and nothing else: write nothing before or\nafter it.\n",
                   "output": "pr-summary.md",
-                  "effort": "low",
                   "context": {
                     "inputs": "inline"
                   },
@@ -985,13 +970,11 @@
                         "ci"
                       ],
                       "kind": "agent",
-                      "runner": "claude",
-                      "model": "sonnet",
+                      "actor": "executor",
                       "mode": "headless",
                       "writes": true,
                       "prompt": "This is CI round {{ loop.iteration }} of {{ loop.max_iterations }} for this branch's\npull request.\nIf no CI log marked VERDICT: FAIL is included, change nothing and write a report\nwhose first line is \"Nothing to fix\". If the log says no checks were reported,\nor that gh could not read them, change nothing either: write a report whose first\nline is \"Nothing to fix\" and say a human must look (never touch the CI\nconfiguration to make checks pass or disappear).\nOtherwise CI failed. The log's tail shows the checks and the failed jobs' log\ntails; for more, `gh pr checks` and `gh run view <run-id> --log-failed`. CI may run\non other operating systems than this machine, so a failure you cannot reproduce\nlocally is still real: fix the cause, not the test. Fix every failure, run the\nrelevant tests locally, and leave the fix uncommitted; the workflow commits and\npushes it. If a failure is unrelated to this branch (flaky infrastructure, an\noutage), say so and change nothing for it.\nThe first line of your report is the commit subject for your fix: imperative,\nat most 72 characters, no trailing period. Then the failures you found, what\nyou changed for each, and what you verified.\n",
                       "output": "ci-fix.md",
-                      "effort": "medium",
                       "context": {
                         "inputs": "inline",
                         "tests": "tail"
@@ -1089,8 +1072,7 @@
                     "attachments"
                   ],
                   "kind": "agent",
-                  "runner": "claude",
-                  "model": "opus",
+                  "actor": "planner",
                   "mode": "interactive",
                   "writes": false,
                   "prompt": "We are planning: {{ inputs.feature }}.\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me on a plan. Do not modify files.\nThe artifact you write is the agreed plan as it now stands, not a transcript of our\nconversation. End it with a `## Verify` section: the exact command(s) that exercise\nthis change, because the workflow's test command may not cover it.\n",
@@ -1123,13 +1105,11 @@
                                 "sign-off"
                               ],
                               "kind": "agent",
-                              "runner": "claude",
-                              "model": "sonnet",
+                              "actor": "executor",
                               "mode": "headless",
                               "writes": true,
                               "prompt": "Implement the plan. If a checks log marked VERDICT: FAIL is\nincluded, fix every failure it shows before anything else.\nIf review findings or sign-off feedback are included, address\nevery point. Leave your work uncommitted: a human reads the\nworking tree at the gate below, and the workflow commits it\nonce they have approved.\nImplement everything the plan asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nEvery path outside `.whiphand` that `git -c core.quotePath=false status\n--porcelain --untracked-files=all` shows when you are done, one path per\nline and nothing else on the line (a `- ` prefix is allowed; put a path\nholding spaces in backticks, not quotes): your changes, and any that\nwere already uncommitted before this run. A rename lists both the old\nand the new path. A check compares this list with the working tree.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, including the plan's `## Verify` commands, not only the\nworkflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the plan, with the reason.\n## Findings addressed\nOnly when a checks log, review findings or sign-off feedback were\nincluded: one line per point, and how you addressed it.\n",
                               "output": "execute-report.md",
-                              "effort": "medium",
                               "context": {
                                 "inputs": "inline",
                                 "tests": "tail"
@@ -1167,13 +1147,11 @@
                           ],
                           "verdict": true,
                           "kind": "agent",
-                          "runner": "claude",
-                          "model": "opus",
+                          "actor": "reviewer",
                           "mode": "headless",
                           "writes": false,
                           "prompt": "Review the uncommitted change in this prompt against the plan. The checks\nlog shows the tests, the lint command and the mechanical checks (non-empty\ndiff, the report's ## Changed matches it) already passed; do not redo them.\nWalk the plan requirement by requirement and state for each whether it is\nmet and the code is correct. If sign-off feedback is included, FAIL unless\nevery requested change is addressed.\nCheck every claim in the execute report about what the code does against\nthe diff. A false claim is blocking. Also blocking:\n- changes outside the plan's scope\n- a review or sign-off point that was not addressed\nIf neither the checks log nor the report's ## Verified shows the changed\ncode exercised, say so; you may run the plan's `## Verify` commands, or\nother read-only commands, to check a claim.\nAn improvement outside the plan is non-blocking at most.\nThe baseline lists what was already uncommitted before this run started.\nThose changes are not the executor's: they are not out of scope and not a\nfinding. In a file the baseline lists, judge only what the plan asked for.\n",
                           "output": "review.md",
-                          "effort": "high",
                           "context": {
                             "inputs": "inline",
                             "diff": true,
@@ -1220,13 +1198,11 @@
                     "sign-off"
                   ],
                   "kind": "agent",
-                  "runner": "claude",
-                  "model": "haiku",
+                  "actor": "summarizer",
                   "mode": "headless",
                   "writes": false,
                   "prompt": "Write the commit message for the change staged on this branch.\nIts source of truth is the diff in this prompt (everything staged), plus the\nplan, review and feedback for why the change was made. Do not copy or\nparaphrase an existing commit message, such as one from `git log`.\nThe subject is the first line: imperative mood, at most 72 characters, no\ntrailing period. Then one blank line, then a body of one to three lines, each\nwrapped at 72 characters, in plain sentences with no bullets. The body says\nwhat changed and why.\nTrailers such as `Co-Authored-By` are allowed. If you add any, put them after\nthe body, separated from it by one blank line.\nThe file holds the message and nothing else: no preamble, no code fences, no\nreview.\nIf the diff is empty, write a one-line subject saying so instead of asking.\n",
                   "output": "commit-message.md",
-                  "effort": "low",
                   "context": {
                     "inputs": "inline",
                     "diff": true
@@ -1295,8 +1271,7 @@
                     "attachments"
                   ],
                   "kind": "agent",
-                  "runner": "claude",
-                  "model": "opus",
+                  "actor": "planner",
                   "mode": "interactive",
                   "writes": false,
                   "prompt": "We are planning: {{ inputs.feature }}.\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me on a plan. Do not modify files.\nThe artifact you write is the agreed plan as it now stands, not a transcript of our\nconversation. End it with a `## Verify` section: the exact command(s) that exercise\nthis change, because the workflow's test command may not cover it.\n",
@@ -1329,13 +1304,11 @@
                                 "sign-off"
                               ],
                               "kind": "agent",
-                              "runner": "claude",
-                              "model": "sonnet",
+                              "actor": "executor",
                               "mode": "headless",
                               "writes": true,
                               "prompt": "Implement the plan. If a checks log marked VERDICT: FAIL is\nincluded, fix every failure it shows before anything else.\nIf review findings or sign-off feedback are included, address\nevery point. Leave your work uncommitted: a human reads the\nworking tree at the gate below, and the workflow commits it\nonce they have approved.\nImplement everything the plan asks. If something can't or shouldn't be\ndone, don't drop it silently: say so in the report.\nYour report, the artifact, has these sections under exactly these headings:\n## Changed\nEvery path outside `.whiphand` that `git -c core.quotePath=false status\n--porcelain --untracked-files=all` shows when you are done, one path per\nline and nothing else on the line (a `- ` prefix is allowed; put a path\nholding spaces in backticks, not quotes): your changes, and any that\nwere already uncommitted before this run. A rename lists both the old\nand the new path. A check compares this list with the working tree.\n## Verified\nThe exact commands you ran and their result. Run the tests relevant to\nwhat you changed, including the plan's `## Verify` commands, not only the\nworkflow's test command.\n## Not done / not verified\nAnything you did not do or check, with the reason.\n## Deviations from the plan\nWhere you departed from the plan, with the reason.\n## Findings addressed\nOnly when a checks log, review findings or sign-off feedback were\nincluded: one line per point, and how you addressed it.\n",
                               "output": "execute-report.md",
-                              "effort": "medium",
                               "context": {
                                 "inputs": "inline",
                                 "tests": "tail"
@@ -1373,13 +1346,11 @@
                           ],
                           "verdict": true,
                           "kind": "agent",
-                          "runner": "claude",
-                          "model": "opus",
+                          "actor": "reviewer",
                           "mode": "headless",
                           "writes": false,
                           "prompt": "Review the uncommitted change in this prompt against the plan. The checks\nlog shows the tests, the lint command and the mechanical checks (non-empty\ndiff, the report's ## Changed matches it) already passed; do not redo them.\nWalk the plan requirement by requirement and state for each whether it is\nmet and the code is correct. If sign-off feedback is included, FAIL unless\nevery requested change is addressed.\nCheck every claim in the execute report about what the code does against\nthe diff. A false claim is blocking. Also blocking:\n- changes outside the plan's scope\n- a review or sign-off point that was not addressed\nIf neither the checks log nor the report's ## Verified shows the changed\ncode exercised, say so; you may run the plan's `## Verify` commands, or\nother read-only commands, to check a claim.\nAn improvement outside the plan is non-blocking at most.\nThe baseline lists what was already uncommitted before this run started.\nThose changes are not the executor's: they are not out of scope and not a\nfinding. In a file the baseline lists, judge only what the plan asked for.\n",
                           "output": "review.md",
-                          "effort": "high",
                           "context": {
                             "inputs": "inline",
                             "diff": true,
@@ -1426,13 +1397,11 @@
                     "sign-off"
                   ],
                   "kind": "agent",
-                  "runner": "claude",
-                  "model": "haiku",
+                  "actor": "summarizer",
                   "mode": "headless",
                   "writes": false,
                   "prompt": "Write the commit message for the change staged on this branch.\nIts source of truth is the diff in this prompt (everything staged), plus the\nplan, review and feedback for why the change was made. Do not copy or\nparaphrase an existing commit message, such as one from `git log`.\nThe subject is the first line: imperative mood, at most 72 characters, no\ntrailing period. Then one blank line, then a body of one to three lines, each\nwrapped at 72 characters, in plain sentences with no bullets. The body says\nwhat changed and why.\nTrailers such as `Co-Authored-By` are allowed. If you add any, put them after\nthe body, separated from it by one blank line.\nThe file holds the message and nothing else: no preamble, no code fences, no\nreview.\nIf the diff is empty, write a one-line subject saying so instead of asking.\n",
                   "output": "commit-message.md",
-                  "effort": "low",
                   "context": {
                     "inputs": "inline",
                     "diff": true
@@ -1477,8 +1446,7 @@
                     "attachments"
                   ],
                   "kind": "agent",
-                  "runner": "claude",
-                  "model": "opus",
+                  "actor": "planner",
                   "mode": "interactive",
                   "writes": false,
                   "prompt": "We are framing a research question: {{ inputs.question }}\nBefore exploring, ask me whether there are files or docs you should read first.\nWork with me until the brief is settled: the precise question or questions, what is\nin scope and what is out, which sources count (code in this repo, docs, the web),\nand what the answer must contain to be useful to me. One question at a time. Do not\nmodify files, and do not start the research itself.\nThe artifact you write is the agreed brief as it now stands, not a transcript of our\nconversation.\n",
@@ -1500,8 +1468,7 @@
                             "read"
                           ],
                           "kind": "agent",
-                          "runner": "claude",
-                          "model": "opus",
+                          "actor": "planner",
                           "mode": "headless",
                           "writes": false,
                           "prompt": "Investigate the attached brief and answer it. Read the code and docs it names,\nand use web search or fetch tools if you have them and the brief lets the web\ncount as a source. Change nothing in the repository.\nIf check findings or read feedback are attached, address every point: fix what\nwas wrong, source what was unsourced, and say so in the report.\nNo claim without a source. A source is a file and line, or a URL, that you\nopened and that says what you claim. Do not cite from memory, and do not\ncite a source you did not open.\nYour report, the artifact, has these sections under exactly these headings:\n## Answer\nShort and direct: answer each of the brief's questions, in the brief's order.\n## Evidence\nEach claim, with its source: a `file:line` or a URL.\n## Confidence and gaps\nHow sure you are of each part of the answer, and what you could not find or\nverify, with the reason.\n## Open questions\nWhat the evidence leaves unsettled, or raises and the brief did not ask.\n",
@@ -1516,8 +1483,7 @@
                           ],
                           "verdict": true,
                           "kind": "agent",
-                          "runner": "claude",
-                          "model": "opus",
+                          "actor": "reviewer",
                           "mode": "headless",
                           "writes": false,
                           "prompt": "Check the attached report against the attached brief. Change nothing in the\nrepository. Walk the brief question by question and state for each whether the\nreport answers it. If read feedback is attached, FAIL unless every requested\nchange is addressed. FAIL if any of these hold:\n- the report does not answer a question in the brief\n- a claim in the report has no source\n- a source you spot-check does not say what the report claims\n- a required section is missing, or is not under its exact heading\nSpot-check by opening at least three of the report's sources, choosing the ones\nthe answer leans on most, and say which you opened and what you found. If it\ncites fewer than three, open them all. A source you cannot open counts as one\nthat does not say what is claimed.\nList every problem you found, so the next round can fix all of them at once.\nGaps and open questions the report states honestly are not failures.\n",

@@ -5,6 +5,7 @@
  */
 export type { ManualRequest, WhiphandEvent, Workflow, WorkspaceConfig } from './types.ts';
 import type { RunRestrictionOverrides } from './protocol.gen.ts';
+import type { Actor } from './types.ts';
 
 /**
  * A run as listRuns reports it. Deliberately loose: core owns the run shape
@@ -51,7 +52,8 @@ export type ConfigKey =
   | 'artifacts_dir'
   | 'runs.max_retained'
   | 'runs.auto_name'
-  | 'runs.max_attachment_mb';
+  | 'runs.max_attachment_mb'
+  | `actors.${string}`;
 
 /**
  * One config layer as written in a config.yaml: every field, at every depth,
@@ -68,4 +70,5 @@ export interface PartialConfig {
     auto_name?: boolean;
     max_attachment_mb?: number;
   };
+  actors?: Record<string, Actor>;
 }

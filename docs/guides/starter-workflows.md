@@ -20,6 +20,58 @@ checks log already in the prompt. Their interactive planning step keeps your usu
 To pick up a starter workflow added in a later version, or to undo your edits to one, run
 `whiphand restore-workflows` (see the [CLI reference](../reference/cli.md#restore-workflows)).
 
+## Actors
+
+The starter workflows name no model. Each agent step names an
+[actor](../reference/configuration.md#actors), a configured choice of harness, model and effort:
+
+| Workflow | `planner` | `executor` | `reviewer` | `summarizer` |
+|---|---|---|---|---|
+| `iterate` | `plan` | `execute` | `review` | `commit-message` |
+| `develop` | `plan` | `execute` | `review` | |
+| `factory` | `plan` | `execute`, `ci-fix` | `review` | `issue-body`, `pr-summary` |
+| `research` | `frame`, `research` | | `check` | |
+| `author-workflow` | `design` | | | |
+
+Out of the box all four run `claude`: the planner on `opus`, the executor on `sonnet` at medium
+effort, the reviewer on `opus` at high effort and the summarizer on `haiku` at low effort.
+
+### Switch an actor everywhere
+
+Change the actor, not the workflows: every step that names it follows, from the next run. A
+resumed run keeps what it started with.
+
+From the CLI, `--global` changes it for every workspace, and without it only for this one:
+
+```sh
+whiphand config set actors.reviewer.runner copilot --global
+whiphand config set actors.reviewer.model <model> --global
+```
+
+Setting another harness clears the actor's model and effort, so set the runner first.
+`whiphand config unset actors.reviewer --global` takes the change back.
+
+In the desktop app, the **Actors** section of **Preferences** changes the global actors, and the
+same section on a workspace's **Settings** page overrides them for that workspace (press
+**Save** there).
+
+A workspace that overrides an actor keeps its own when you change the global one.
+
+### Bring existing copies along
+
+`init` copies the starter workflows, and a copy from an earlier release still names `claude` and
+its models on each step, so changing an actor does nothing to it. Do one of these:
+
+- `whiphand restore-workflows --replace` resets the starter workflows in the project scope to
+  the current ones. It **overwrites your local edits**. Name workflows to replace only those, and
+  add `--workspace` or `--global` for copies in those scopes. `--list` shows which copies are
+  `modified` first, though a copy from an earlier release shows as `modified` even unedited.
+- To keep your edits, replace `runner:`, `model:` and `effort:` on each agent step with the
+  `actor:` from the table above.
+
+Two steps differ from earlier releases with the built-in actors: `factory`'s `issue-body` and
+`pr-summary` run on `haiku` instead of `sonnet`, and `research`'s `check` now runs at high effort.
+
 ## iterate
 
 ```sh
@@ -29,7 +81,7 @@ whiphand run iterate --input feature="add a health endpoint" --input test_comman
 `iterate` works on the branch you are on, in your own checkout. It never switches or creates a
 branch, so run it again for the next small step on the same branch.
 
-1. **Plan** with you, once, in a live session (`claude`, `opus`). End it with `/exit` when you
+1. **Plan** with you, once, in a live session (the `planner` actor). End it with `/exit` when you
    agree.
 2. **Implement and check** in a loop: a headless executor makes the change, then a `checks`
    command runs `whiphand check-stage` (the diff isn't empty, and the executor's report lists

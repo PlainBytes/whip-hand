@@ -108,9 +108,10 @@ To build from source, see [CONTRIBUTING.md](../CONTRIBUTING.md#building-from-sou
 ## Check your setup
 
 You need at least one of `claude`, `copilot` or `opencode` on your PATH, logged in. The starter
-workflows use `claude`; to run them with `copilot` or `opencode`, copy one and change its
-`runner:` and `model:` lines. Command steps also need a POSIX shell; on Windows that is the one
-that comes with Git for Windows.
+workflows pick their models through [actors](reference/configuration.md#actors), which are
+`claude` out of the box; to run them with `copilot` or `opencode`, change the actors' runner and
+model (see [Switch an actor everywhere](guides/starter-workflows.md#switch-an-actor-everywhere)).
+Command steps also need a POSIX shell; on Windows that is the one that comes with Git for Windows.
 
 ```sh
 whiphand doctor
@@ -167,7 +168,7 @@ whiphand run iterate --input feature="add a health endpoint"
 `iterate` also takes `test_command` (default `npm test`, blank to skip) and `lint_command`, for
 example `--input test_command="cargo test"`.
 
-It opens a live chat with the planning model. Agree a plan, then type `/exit` to end the
+It opens a live chat with the planning model (the `planner` actor's). Agree a plan, then type `/exit` to end the
 session. The headless steps implement, check and review it, and the run stops at a sign-off
 where you approve, or request changes with comments for another round. On approval it commits
 the work on your current branch. `whiphand run --resume <run id>` continues a stopped run.

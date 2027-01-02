@@ -104,7 +104,8 @@ fn agent_step(raw: &Value) -> AgentStep {
         inputs: raw["inputs"].as_array().map(|_| strings(&raw["inputs"])),
         verdict: None,
         enabled: None,
-        runner: s(raw, "runner").unwrap_or_else(|| "claude".into()),
+        actor: None,
+        runner: Some(s(raw, "runner").unwrap_or_else(|| "claude".into())),
         model: s(raw, "model"),
         fallback_model: s(raw, "fallback_model"),
         mode: if raw["mode"] == "interactive" {

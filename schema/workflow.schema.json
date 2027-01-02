@@ -215,7 +215,6 @@
       "type": "object",
       "required": [
         "id",
-        "runner",
         "mode",
         "writes",
         "prompt",
@@ -249,15 +248,18 @@
           "type": "boolean",
           "description": "`false` parks the step: it never runs. Absent = enabled."
         },
+        "actor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "A configured actor (`actors.<name>`) that supplies `runner`, `model` and `effort`."
+        },
         "runner": {
           "type": "string",
-          "minLength": 1,
-          "pattern": "\\S",
-          "description": "`claude`, `copilot` or `opencode`."
+          "description": "`claude`, `copilot` or `opencode`. Absent: the actor's, else `defaults.runner`."
         },
         "model": {
           "type": "string",
-          "description": "Runner-specific model name. Absent = runner default."
+          "description": "Runner-specific model name. Absent: the actor's, else the runner default."
         },
         "fallback_model": {
           "type": "string",

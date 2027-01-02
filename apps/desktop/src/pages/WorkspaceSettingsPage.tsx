@@ -17,7 +17,11 @@ import { DismissibleWarning } from '../components/DismissibleWarning.tsx';
 import { WorkspaceSecretsSection } from '../components/WorkspaceSecretsSection.tsx';
 import { useAppStore } from '../state/store.ts';
 import { spinInteger } from '../lib/spin-value.ts';
-import type { WorkspaceConfig, OnFindings } from '../shared/types.ts';
+import type { Actor, WorkspaceConfig, OnFindings } from '../shared/types.ts';
+import type { ConfigKey } from '../shared/core-types.ts';
+import { ActorsEditor } from '../components/ActorsEditor.tsx';
+import { withoutActor } from '../lib/actors.ts';
+import { useActorChoices } from '../lib/use-actor-choices.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
@@ -52,14 +56,14 @@ const ON_FINDINGS_OPTIONS: { value: OnFindings; label: string; description: stri
 
 /**
  * The open workspace's .whiphand/config.yaml: runner + on_findings defaults, loop
- * cap, artifacts dir. App-level preferences live in PreferencesPage.
+ * cap, artifacts dir, actor overrides. App-level preferences live in PreferencesPage.
  */
 export function WorkspaceSettingsPage() {
   const narrow = useNarrowLayout();
   const client = useAgentClient();
+  useActorChoices();
   const workspacePath = useAppStore(state => state.workspacePath);
   const doctorResult = useAppStore(state => state.doctorResult);
-  const setDoctorResult = useAppStore(state => state.setDoctorResult);
   const config = useAppStore(state => state.config);
   const setConfig = useAppStore(state => state.setConfig);
 
@@ -75,6 +79,10 @@ export function WorkspaceSettingsPage() {
   // being an override. Only reset from what the project's own raw layer
   // says on load/save, never recomputed from `form` on every render.
   const [retentionOverride, setRetentionOverride] = useState(false);
+  // The actors this workspace's own file sets, and the ones it would inherit.
+  // Kept apart from `form`, whose merged actors cannot tell the two apart.
+  const [actorOverrides, setActorOverrides] = useState<Record<string, Actor>>({});
+  const [inheritedActors, setInheritedActors] = useState<Record<string, Actor> | null>(null);
 
   useEffect(() => {
     if (!workspacePath) return;
@@ -86,6 +94,7 @@ export function WorkspaceSettingsPage() {
         setConfig(result);
         setForm(result.config);
         setRetentionOverride(result.project?.config.runs?.max_retained !== undefined);
+        setActorOverrides(result.project?.config.actors ?? {});
         setDirty(false);
       })
       .catch((err: unknown) => {
@@ -96,10 +105,23 @@ export function WorkspaceSettingsPage() {
     };
   }, [client, workspacePath, setConfig]);
 
+  // With no `workdir`: what every workspace starts from.
   useEffect(() => {
-    if (doctorResult !== null || !workspacePath) return;
-    client.request('doctor', {}).then(result => setDoctorResult(result)).catch(() => {});
-  }, [client, doctorResult, workspacePath, setDoctorResult]);
+    if (!workspacePath) return;
+    let cancelled = false;
+    setInheritedActors(null);
+    client
+      .request('configGet', {})
+      .then(result => {
+        if (!cancelled) setInheritedActors(result.config.actors ?? {});
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(errorMessage(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, workspacePath]);
 
   const runnerOptions = useMemo(() => {
     // `.runner` only: doctor also reports support tools, and offering `git`
@@ -157,10 +179,22 @@ export function WorkspaceSettingsPage() {
       // otherwise be dropped from the written layer as a no-op diff, silently
       // unticking the box on the refetch below — and leaving the workspace to
       // follow the next global change it had just opted out of.
+      // Only the overrides are sent, each pinned. Until the inherited actors
+      // are known none can have been edited, and leaving `actors` out keeps
+      // the file's own.
+      const { actors: _merged, ...settings } = form;
+      const actors = inheritedActors === null ? undefined : Object.fromEntries(
+        Object.entries(actorOverrides).map(([name, { model, ...actor }]) => (
+          [name, model?.trim() ? { ...actor, model: model.trim() } : actor]
+        )),
+      );
       await client.request('configSet', {
         workdir: workspacePath,
-        config: form,
-        explicitKeys: retentionOverride ? ['runs.max_retained'] : [],
+        config: actors === undefined ? settings : { ...settings, actors },
+        explicitKeys: [
+          ...(retentionOverride ? ['runs.max_retained' as const] : []),
+          ...Object.keys(actors ?? {}).map((name): ConfigKey => `actors.${name}`),
+        ],
       });
       // Re-fetch rather than reconstruct the raw layers locally: what
       // actually landed on disk (only the fields that differ from the
@@ -170,6 +204,7 @@ export function WorkspaceSettingsPage() {
       setConfig(refreshed);
       setForm(refreshed.config);
       setRetentionOverride(refreshed.project?.config.runs?.max_retained !== undefined);
+      setActorOverrides(refreshed.project?.config.actors ?? {});
       setDirty(false);
       // Only a concrete local override is pruned to here — "inherit" or
       // "keep everything" isn't a lowered limit this save handler set.
@@ -217,6 +252,31 @@ export function WorkspaceSettingsPage() {
       <Link inline onClick={onReset}>
         Reset to inherited
       </Link>
+    );
+  }
+
+  function setActor(name: string, actor: Actor | null): void {
+    setActorOverrides(prev => (actor === null ? withoutActor(prev, name) : { ...prev, [name]: actor }));
+    setDirty(true);
+  }
+
+  function actorAction(name: string) {
+    if (!Object.hasOwn(actorOverrides, name)) {
+      return (
+        <Text size={200} italic style={{ color: 'var(--colorNeutralForeground3)' }}>
+          Inherited from global
+        </Text>
+      );
+    }
+    const inGlobal = inheritedActors !== null && Object.hasOwn(inheritedActors, name);
+    return (
+      <Button
+        size="small"
+        aria-label={inGlobal ? `Reset to inherited: ${name}` : `Remove ${name}`}
+        onClick={() => setActor(name, null)}
+      >
+        {inGlobal ? 'Reset to inherited' : 'Remove'}
+      </Button>
     );
   }
 
@@ -388,6 +448,16 @@ export function WorkspaceSettingsPage() {
           }))}
         />
       </Field>
+
+      {inheritedActors !== null && (
+        <ActorsEditor
+          actors={{ ...inheritedActors, ...actorOverrides }}
+          defaultRunner={form.defaults.runner}
+          modelCommit="typing"
+          onChange={setActor}
+          action={actorAction}
+        />
+      )}
 
       <Button
         appearance="primary"

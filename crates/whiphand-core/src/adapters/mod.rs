@@ -205,10 +205,11 @@ pub fn validate_workflow_runners(workflow: &Workflow) -> Vec<String> {
     let mut problems = Vec::new();
     for step in all_steps(workflow) {
         let Step::Agent(step) = step else { continue };
-        let Some(adapter) = Adapter::get(&step.runner) else {
+        let Some(adapter) = Adapter::get(step.runner_id()) else {
             problems.push(format!(
                 "step '{}': unknown runner '{}'",
-                step.id, step.runner
+                step.id,
+                step.runner_id()
             ));
             continue;
         };
@@ -220,20 +221,23 @@ pub fn validate_workflow_runners(workflow: &Workflow) -> Vec<String> {
                 problems.push(format!(
                     "step '{}': runner '{}' cannot harvest an interactive session \
                      (needs (sessionIdInjection or sessionIdCapture)+sessionResume or shareTranscript)",
-                    step.id, step.runner
+                    step.id,
+                step.runner_id()
                 ));
             }
             if caps.session_id_capture && !adapter.has_capture_session_id() {
                 problems.push(format!(
                     "step '{}': runner '{}' declares sessionIdCapture but has no captureSessionId",
-                    step.id, step.runner
+                    step.id,
+                    step.runner_id()
                 ));
             }
         }
         if !step.writes && !caps.tool_denial {
             problems.push(format!(
                 "step '{}': runner '{}' lacks toolDenial, cannot enforce read-only",
-                step.id, step.runner
+                step.id,
+                step.runner_id()
             ));
         }
     }

@@ -13,6 +13,8 @@ import type { LeafStep } from '../../lib/step-describe.ts';
 import { actorOf, purposeOf, type Actor, type DataFlowEntry } from '../../lib/step-describe.ts';
 import { isAgentStep, isManualStep } from '../../shared/steps.ts';
 import { Tag } from '../Tag.tsx';
+import { resolveStep } from '../../lib/step-actor.ts';
+import { useStepConfig } from '../../lib/use-actor-config.ts';
 
 const ACTOR_ICON: Record<Actor, ReactNode> = {
   chat: <ChatRegular />,
@@ -47,13 +49,18 @@ function readsList(entry: DataFlowEntry | undefined): string {
 
 /** The popover body: everything a click adds on top of what the tile itself already shows. */
 function StepPopoverContent({ step, dataFlowEntry }: { step: LeafStep; dataFlowEntry?: DataFlowEntry }) {
+  const config = useStepConfig();
   const rows: Array<{ label: string; value: string }> = [];
   if (isAgentStep(step)) {
     rows.push({ label: 'Prompt', value: step.prompt });
-    rows.push({ label: 'Runner', value: step.runner });
-    if (step.model) rows.push({ label: 'Model', value: step.model });
+    const resolved = resolveStep(step, config);
+    if (step.actor) {
+      rows.push({ label: 'Actor', value: resolved.unknownActor ? `${step.actor} (not defined)` : step.actor });
+    }
+    rows.push({ label: 'Runner', value: resolved.runner ?? (step.actor ? 'From actor' : 'Default runner') });
+    if (resolved.model) rows.push({ label: 'Model', value: resolved.model });
     rows.push({ label: 'Mode', value: step.mode });
-    if (step.effort) rows.push({ label: 'Effort', value: step.effort });
+    if (resolved.effort) rows.push({ label: 'Effort', value: resolved.effort });
     if (step.allow_paths?.length) rows.push({ label: 'Allowed paths', value: step.allow_paths.join(', ') });
     rows.push({ label: 'Edits files', value: step.writes ? 'yes' : 'no' });
     if (step.allow_commits) rows.push({ label: 'Commits', value: 'allowed' });
@@ -110,7 +117,10 @@ export function StepTile({
   const actor = actorOf(step);
   const color = ACTOR_COLOR[actor];
   const purpose = purposeOf(step);
-  const model = isAgentStep(step) ? step.model : undefined;
+  const config = useStepConfig();
+  // The actor named in the workflow; `actor` above is the tile's Chat/Auto band.
+  const actorName = isAgentStep(step) ? step.actor : undefined;
+  const model = isAgentStep(step) ? resolveStep(step, config).model : undefined;
   const mcpHint = isAgentStep(step) && step.mcp
     ? (step.mcp.allow ? `MCP: ${step.mcp.allow.length}` : step.mcp.deny?.length ? `MCP: -${step.mcp.deny.length}` : undefined)
     : undefined;
@@ -120,6 +130,7 @@ export function StepTile({
 
   const ariaLabel = [
     `step ${ordinal}`, step.id, ACTOR_LABEL[actor],
+    ...(actorName ? [actorName] : []),
     ...(model ? [model] : []),
     purpose,
     ...(step.output ? [`writes ${step.output}`] : []),
@@ -174,6 +185,9 @@ export function StepTile({
             <Text weight="semibold" truncate wrap={false} style={{ display: 'block' }}>{step.id}</Text>
           </span>
           <span style={{ padding: '2px 6px 4px', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {actorName && (
+              <Text size={100} weight="semibold" truncate wrap={false} style={{ display: 'block' }}>{actorName}</Text>
+            )}
             {model && (
               <Text size={100} style={{ color: 'var(--colorNeutralForeground3)' }}>{model}</Text>
             )}

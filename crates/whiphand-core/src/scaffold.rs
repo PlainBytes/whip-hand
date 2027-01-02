@@ -559,7 +559,12 @@ pub fn init_workspace(
     };
     std::fs::create_dir_all(&data_dir).map_err(io_err)?;
     let config_path = data_dir.join("config.yaml").to_string_lossy().into_owned();
-    let config_text = stringify_yaml(&config_to_js(&default_config()));
+    // Writing the built-in actors would pin them over every later global change.
+    let mut config = config_to_js(&default_config());
+    if let Some(keys) = config.as_obj_mut() {
+        keys.remove("actors");
+    }
+    let config_text = stringify_yaml(&config);
     if write_exclusive(&config_path, &config_text).map_err(io_err)? {
         created.push(report_path(workdir, &config_path));
     }
@@ -584,6 +589,8 @@ pub fn init_workspace(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::actors::resolve_actors;
+    use crate::types::{AgentStep, EffortLevel, Step};
 
     #[test]
     fn renames_the_iterate_template() {
@@ -606,6 +613,24 @@ mod tests {
         assert!(again.created.is_empty());
         let err = create_workflow(&ws, "iterate", Scope::Project, &home).unwrap_err();
         assert!(matches!(err, ScaffoldError::Exists(_)), "{err}");
+    }
+
+    #[test]
+    fn init_leaves_actors_out_so_global_changes_stay_visible() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().to_string_lossy().into_owned();
+        let home = dir.path().join("home");
+        init_workspace(&ws, &home, InitOptions::default()).unwrap();
+        let written = std::fs::read_to_string(dir.path().join(".whiphand/config.yaml")).unwrap();
+        assert!(!written.contains("actors"), "{written}");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            home.join("config.yaml"),
+            "actors:\n  reviewer:\n    runner: copilot\n",
+        )
+        .unwrap();
+        let config = crate::config::load_workspace_config(dir.path(), &home).unwrap();
+        assert_eq!(config.actors.get("reviewer").unwrap().runner, "copilot");
     }
 
     const AUTHORED: &str = "# drafted by an agent\nname: draft\n\nsteps:\n  # first\n  - id: a\n    kind: command\n    run: echo a\n";
@@ -700,6 +725,110 @@ mod tests {
             assert_eq!(wf.name, name);
             let problems = validate_workflow_semantics(&wf);
             assert!(problems.is_empty(), "{name}: {problems:?}");
+        }
+    }
+
+    /// Every agent step of `steps`, in document order, through loops and stages.
+    fn agent_steps(steps: &[Step]) -> Vec<&AgentStep> {
+        let mut found = Vec::new();
+        for step in steps {
+            match step {
+                Step::Agent(a) => found.push(a),
+                Step::Loop(l) => found.extend(agent_steps(&l.steps)),
+                Step::Stages(s) => found.extend(agent_steps(&s.steps)),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// `text` as a run with the built-in actors would see it.
+    fn resolved_template(text: &str) -> Workflow {
+        let wf = parse_workflow(text).unwrap();
+        resolve_actors(&wf, &default_config()).unwrap().into_owned()
+    }
+
+    #[test]
+    fn no_shipped_agent_step_sets_a_runner_model_or_effort() {
+        for (name, text) in SHIPPED_TEMPLATES {
+            let wf = parse_workflow(text).unwrap();
+            for step in agent_steps(&wf.steps) {
+                let at = format!("{name}: {}", step.id);
+                assert!(step.actor.is_some(), "{at}");
+                assert_eq!(step.runner, None, "{at}");
+                assert_eq!(step.model, None, "{at}");
+                assert_eq!(step.effort, None, "{at}");
+            }
+        }
+    }
+
+    #[test]
+    fn shipped_templates_resolve_with_the_built_in_actors() {
+        use EffortLevel::{High, Low, Medium};
+        let plan = ("planner", "opus", None);
+        let execute = ("executor", "sonnet", Some(Medium));
+        let review = ("reviewer", "opus", Some(High));
+        let summary = ("summarizer", "haiku", Some(Low));
+        // Each template's agent steps, in document order.
+        let expected = [
+            (
+                "iterate",
+                vec![
+                    ("plan", plan),
+                    ("execute", execute),
+                    ("review", review),
+                    ("commit-message", summary),
+                ],
+            ),
+            (
+                "develop",
+                vec![("plan", plan), ("execute", execute), ("review", review)],
+            ),
+            (
+                "factory",
+                vec![
+                    ("plan", plan),
+                    ("issue-body", summary),
+                    ("execute", execute),
+                    ("review", review),
+                    ("pr-summary", summary),
+                    ("ci-fix", execute),
+                ],
+            ),
+            (
+                "research",
+                vec![("frame", plan), ("research", plan), ("check", review)],
+            ),
+            ("author-workflow", vec![("design", plan)]),
+        ];
+        assert_eq!(expected.len(), SHIPPED_TEMPLATES.len());
+        let config = default_config();
+        for (name, steps) in expected {
+            let wf = parse_workflow(read_template(name)).unwrap();
+            let named: Vec<_> = agent_steps(&wf.steps)
+                .iter()
+                .map(|s| (s.id.as_str(), s.actor.as_deref().unwrap()))
+                .collect();
+            let want: Vec<_> = steps.iter().map(|(id, s)| (*id, s.0)).collect();
+            assert_eq!(named, want, "{name}");
+
+            let resolved = resolve_actors(&wf, &config).unwrap();
+            let got: Vec<_> = agent_steps(&resolved.steps)
+                .iter()
+                .map(|s| {
+                    (
+                        s.id.as_str(),
+                        s.runner.as_deref(),
+                        s.model.as_deref(),
+                        s.effort,
+                    )
+                })
+                .collect();
+            let want: Vec<_> = steps
+                .iter()
+                .map(|(id, (_, model, effort))| (*id, Some("claude"), Some(*model), *effort))
+                .collect();
+            assert_eq!(got, want, "{name}");
         }
     }
 
@@ -853,7 +982,7 @@ mod tests {
             })
         }
         let text = read_template("iterate");
-        let wf = parse_workflow(text).unwrap();
+        let wf = resolved_template(text);
         let none = Some(Restriction::Allow(vec![]));
         let open = Some(Restriction::Deny(vec![]));
         assert_eq!(wf.mcp.as_ref().unwrap().restriction, none);
@@ -940,7 +1069,7 @@ mod tests {
             })
         }
         let text = read_template("develop");
-        let wf = parse_workflow(text).unwrap();
+        let wf = resolved_template(text);
         let none = Some(Restriction::Allow(vec![]));
         let open = Some(Restriction::Deny(vec![]));
         assert_eq!(wf.mcp.as_ref().unwrap().restriction, none);
@@ -1285,7 +1414,7 @@ mod tests {
         fn ids(steps: &[Step]) -> Vec<&str> {
             steps.iter().map(Step::id).collect()
         }
-        let wf = parse_workflow(read_template("factory")).unwrap();
+        let wf = resolved_template(read_template("factory"));
         let none = Some(Restriction::Allow(vec![]));
         let open = Some(Restriction::Deny(vec![]));
         assert_eq!(wf.mcp.as_ref().unwrap().restriction, none);
@@ -1463,7 +1592,7 @@ mod tests {
             assert_eq!(a.mode, StepMode::Headless, "{id}");
             assert_eq!(a.tools.as_deref(), Some(&[T::Read, T::Search][..]), "{id}");
             assert_eq!(a.effort, Some(EffortLevel::Low), "{id}");
-            assert_eq!(a.model.as_deref(), Some("sonnet"), "{id}");
+            assert_eq!(a.model.as_deref(), Some("haiku"), "{id}");
             assert!(!a.writes, "{id}");
             assert_eq!(a.inputs.as_deref(), Some(&["plan".into()][..]), "{id}");
             assert_eq!(
@@ -1476,7 +1605,7 @@ mod tests {
         assert_eq!(issue_body.mode, StepMode::Headless);
         assert_eq!(issue_body.tools.as_deref(), Some(&[T::Read, T::Search][..]));
         assert_eq!(issue_body.effort, Some(EffortLevel::Low));
-        assert_eq!(issue_body.model.as_deref(), Some("sonnet"));
+        assert_eq!(issue_body.model.as_deref(), Some("haiku"));
         assert!(!issue_body.writes);
         assert_eq!(issue_body.inputs.as_deref(), Some(&["plan".into()][..]));
         assert_eq!(

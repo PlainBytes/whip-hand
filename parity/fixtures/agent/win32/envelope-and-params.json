@@ -128,7 +128,7 @@
       "response": {
         "error": {
           "code": -32602,
-          "message": "invalid params: workflow.steps.0.runner: Invalid input: expected string, received undefined; workflow.steps.0.mode: Invalid option: expected one of \"interactive\"|\"headless\"; workflow.steps.0.writes: Invalid input: expected boolean, received undefined; workflow.steps.0.prompt: Invalid input: expected string, received undefined; workflow.steps.0.output: Invalid input: expected string, received undefined"
+          "message": "invalid params: workflow.steps.0.mode: Invalid option: expected one of \"interactive\"|\"headless\"; workflow.steps.0.writes: Invalid input: expected boolean, received undefined; workflow.steps.0.prompt: Invalid input: expected string, received undefined; workflow.steps.0.output: Invalid input: expected string, received undefined"
         }
       }
     },

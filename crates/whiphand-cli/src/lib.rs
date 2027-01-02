@@ -116,6 +116,11 @@ async fn dispatch(matches: ArgMatches) -> CmdResult {
                 "get" => {
                     commands::config_get(string(m, "key").as_deref(), flag(m, "global"), &dir(m))
                 }
+                "unset" => commands::config_unset(
+                    &string(m, "key").unwrap_or_default(),
+                    flag(m, "global"),
+                    &dir(m),
+                ),
                 _ => commands::config_set(
                     &string(m, "key").unwrap_or_default(),
                     &string(m, "value").unwrap_or_default(),

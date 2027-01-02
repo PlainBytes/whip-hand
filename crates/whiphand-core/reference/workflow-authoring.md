@@ -1,8 +1,7 @@
 # Whiphand workflow format: reference for authors
 
 A workflow is one YAML file (`<name>.yaml`) that `whiphand run` executes. This
-reference lists every key the schema accepts. Check a file with `whiphand validate <file>`
-(see the last section) before you call it done.
+reference lists every key the schema accepts. Check a file before you call it done (last section).
 
 Every `yaml` block below is a complete, valid workflow unless its first line is `# fragment`.
 
@@ -22,14 +21,13 @@ Every `yaml` block below is a complete, valid workflow unless its first line is 
 | `budget` | no | `usd` (positive number): a run whose recorded cost (all steps and attempts) reaches it stops before its next agent spawn (failed, resumable). `--max-cost` overrides; `--resume --extra-budget` raises. |
 | `steps` | yes | Non-empty list of steps. |
 
-No other key is allowed at the root: `enabled:` or any step field there fails with
-`workflow: '<key>' belongs on a step, not on the workflow`.
+No other key is allowed at the root, step fields such as `enabled:` included.
 
 ### `inputs:` (workflow level)
 
-Values supplied at run start (`--input key=value`, or the desktop's New Run form).
-Names use only letters, digits, `-` and `_`. Two names that differ only by `-`/`_` (`a-b`,
-`a_b`) are refused, because both map to one environment variable.
+Values supplied at run start (`--input key=value`, or the New Run form).
+Names use letters, digits, `-` and `_`; two differing only by `-`/`_` are refused (one
+environment variable).
 
 | Field | Required | Value |
 |---|---|---|
@@ -43,7 +41,7 @@ Use a value as `{{ inputs.<name> }}`. Declare every input you reference.
 
 ### `worktree:`
 
-Runs the whole workflow in a new git worktree on a new branch, decided before step 1.
+Runs the workflow in a new git worktree and branch, decided before step 1.
 
 ```yaml
 # fragment
@@ -53,7 +51,7 @@ worktree:
   sync: true                       # start from base's fetched upstream; default true
 ```
 
-`worktree: true` = all defaults; `false` = never. Only `base`, `branch`, `sync` are allowed.
+`worktree: true` = all defaults; `false` = never. Only `base`, `branch`, `sync`.
 `base`/`branch` may use only declared `{{ inputs.* }}` and `{{ run.id }}`, `{{ run.slug }}`,
 `{{ run.name }}` (not `run.dir`, `run.workdir`, `run.whiphand`, `loop.*`, `stage.*`).
 
@@ -88,7 +86,8 @@ Runs an LLM CLI.
 
 | Field | Required | Value |
 |---|---|---|
-| `runner` | yes | `claude`, `copilot` or `opencode`. |
+| `actor` | no | Configured actor that fills `runner`, `model` and `effort` (see "Actors"). |
+| `runner` | no | `claude`, `copilot` or `opencode`. |
 | `model` | no | Runner-specific model name (`opus`, `sonnet`, `haiku` for claude). Absent = runner default. |
 | `fallback_model` | no | Claude only: model used while `model` is busy or unavailable; others report `run:degraded`. |
 | `mode` | yes | `interactive`: a live session with the human; when it ends, a headless "harvest" spawn writes the artifact. `headless`: runs alone. |
@@ -107,29 +106,35 @@ Runs an LLM CLI.
 | `tools` | no | Built-in tools the runner offers, e.g. `[read, search, shell]` (see "Built-in tools"). Absent: runner defaults. |
 | `inputs`, `verdict`, `enabled` | no | As above. |
 
+#### Actors
+
+`config.yaml` names actors (built in: `planner`, `executor`, `reviewer`, `summarizer`). The step's
+own `runner`, `model`, `effort` win; another `runner` than the actor's drops its `model` and
+`effort`. With neither `actor` nor `runner`: `defaults.runner`. An undefined actor on an enabled
+step stops the run, not `validate`. A resume keeps the run's values.
+
 Tell an implementing agent to leave its work **uncommitted** when a later step reviews or
 shows the diff: the diff is the working tree against HEAD.
 
 ### `kind: command`
 
-Runs a shell line. No runner, no tokens.
+A shell line: no runner, no tokens.
 
 | Field | Required | Value |
 |---|---|---|
 | `run` | yes | One POSIX `/bin/sh` command line on every OS (Git's `sh.exe` on Windows). |
 | `shell` | no | Another shell, run with `-c`. `cmd`, `powershell`, `pwsh` (and `.exe`) are refused. Usually omit. |
-| `cwd` | no | Working directory (templated); relative to the run's execution tree. Default: the tree root. |
-| `env` | no | Map of extra environment variables; values are templated. |
+| `cwd` | no | Working directory (templated), relative to the execution tree (the default). |
+| `env` | no | Extra environment variables; values are templated. |
 | `timeout_ms` | no | Positive integer; on timeout the step fails the run. Default: none. |
 | `expect_exit` | no | Exit code or list of codes that count as success. Default `[0]`. |
 | `output` | no | File that receives the command's output and exit code. |
 | `inputs`, `verdict`, `enabled` | no | As above. |
 
 **Quoting rule.** In `run:`, `{{ x }}` does not paste the value: it becomes a shell variable
-reference (`{{ inputs.base }}` → `${WHIPHAND_INPUT_BASE}`), so values are never code. Quote it
-like any shell variable: `git checkout "{{ inputs.base }}"`. Inside single quotes it is not
-expanded at all. An input whose whole purpose is to be a command (`test_command`) is run with
-an explicit `eval "{{ inputs.test_command }}"`; never `eval` free text. In `cwd` and `env`
+reference (`{{ inputs.base }}` → `${WHIPHAND_INPUT_BASE}`), so values are never code. Quote it:
+`git checkout "{{ inputs.base }}"`. Single quotes stop expansion. An input that is a command
+(`test_command`) is run with an explicit `eval "{{ inputs.test_command }}"`; never `eval` free text. In `cwd` and `env`
 values, `{{ x }}` is the value itself.
 
 Environment a command step sees:
@@ -146,7 +151,7 @@ Environment a command step sees:
 
 ### `kind: manual` and `kind: approval`
 
-A human checkpoint; the two kinds are identical. The human answers *continue*, *retry* (only
+Identical human checkpoints. The human answers *continue*, *retry* (only
 offered inside a loop) or *abort*.
 
 | Field | Required | Value |
@@ -160,7 +165,7 @@ offered inside a loop) or *abort*.
 | `output` | no | File the answer (and captured text) is written to. Required with `capture`. |
 | `inputs`, `verdict`, `enabled` | no | As above. Named inputs are shown to the human. |
 
-`capture: review` belongs inside a loop, with `show_diff: true` (otherwise `validate` warns).
+`capture: review` belongs in a loop, with `show_diff: true` (else `validate` warns).
 Put the step's id in the loop's `until` and in the implementing step's `inputs` so the next
 attempt reads what was asked for.
 
@@ -176,17 +181,17 @@ Repeats its body until a step passes.
 | `on_exhausted` | no | `report` \| `interactive` (`loop` is refused). Default: the resolved `on_findings`. |
 | `enabled` | no | As above. |
 
-- **`until` exits immediately.** When the `until` step passes, the loop ends at once; body
-  steps after it are skipped. When it fails, the next iteration starts. Put the exit check last
+- **`until` exits immediately.** When it passes, body steps after it are skipped; when it
+  fails, the next iteration starts. Put the exit check last
   to run the whole body each time.
-- Running out of iterations fails the run (resumable), or with `on_exhausted: interactive`
-  opens a live session with the findings. Inside a stages step it instead ends the attempt's
+- Running out of iterations fails the run (resumable); `on_exhausted: interactive` instead
+  opens a session with the findings. Inside a stages step it instead ends the attempt's
   work and goes to the stage's gate.
-- Each iteration's artifacts are kept apart; `inputs:` reads the newest.
+- `inputs:` reads the newest iteration's artifact.
 
 ### `kind: stages`
 
-Runs its body once per file matching a glob, one stage at a time, each gated by a human.
+Runs its body once per matching file, each stage gated by a human.
 
 | Field | Required | Value |
 |---|---|---|
@@ -196,12 +201,12 @@ Runs its body once per file matching a glob, one stage at a time, each gated by 
 | `replan` | no | Earlier sibling `loop` id; a gate rejection goes back to it, not a retry. Needs a body gate; excludes `max_retries`. |
 | `enabled` | no | As above. |
 
-- Files are sorted by path; name them `NN-slug.md`. A stage's id is the file's basename without
+- Files sort by path; name them `NN-slug.md`. A stage's id is the file's basename without
   extension; its title is the file's first `# heading`, else the id.
 - **Gate rule (enforced):** every enabled `verdict: true` step in the body, at any depth, must
   be followed by an enabled `manual`/`approval` step **directly** in the stages body (not in a
   loop). A verdict step after the last gate is refused.
-- At a body-level gate, *continue* accepts the stage; *retry* re-runs the stage from the top
+- At a body-level gate, *continue* accepts the stage; *retry* re-runs it
   with the rejection injected into the last `writes: true` agent step before the gate.
 - **Replan:** with `replan: planning`, a gate rejection sends the run back to loop `planning`
   with the feedback; building continues from the reworked plan files, skipping accepted stages.
@@ -222,9 +227,9 @@ step sees them, a command step gets `$WHIPHAND_ARTIFACT_<ID>`.
 - **Forward reference = previous iteration.** Naming a *later* step that is in the body of a
   loop enclosing this step means "that step's artifact from the loop's previous iteration". It
   is dropped on the loop's first iteration (also when an outer loop restarts it) and when there
-  is none. This is how test logs, review findings and sign-off feedback reach the next attempt.
+  is none. This is how logs, findings and feedback reach the next attempt.
   Any other later step is refused ("references later step").
-- `attachments`: every file the operator attached with `whiphand run --attach <file>`. Exempt
+- `attachments`: files attached with `whiphand run --attach <file>`. Exempt
   from ordering. A run with attachments refuses to start unless an enabled step names it.
 - `stage`: the current stage file, only inside a stages step.
 

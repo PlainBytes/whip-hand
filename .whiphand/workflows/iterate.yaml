@@ -26,8 +26,7 @@ steps:
 
   - id: plan
     kind: agent
-    runner: claude
-    model: opus
+    actor: planner
     mode: interactive
     writes: false
     inputs: [attachments]
@@ -67,8 +66,7 @@ steps:
                 # first pass of each, when there is nothing yet to read.
                 inputs: [plan, tests, review, sign-off]
                 kind: agent
-                runner: claude
-                model: sonnet
+                actor: executor
                 mode: headless
                 writes: true
                 prompt: |
@@ -104,8 +102,7 @@ steps:
             inputs: [plan, execute, tests, sign-off, baseline]
             verdict: true
             kind: agent
-            runner: claude
-            model: opus
+            actor: reviewer
             mode: headless
             writes: false
             prompt: |
@@ -150,8 +147,7 @@ steps:
   - id: commit-message
     inputs: [plan, review, sign-off]
     kind: agent
-    runner: claude
-    model: haiku        # summarising a diff is not what the workflow's model is for
+    actor: summarizer
     mode: headless
     writes: false       # Write/Edit denied; Bash stays, which is how it reads the diff
     output: commit-message.md

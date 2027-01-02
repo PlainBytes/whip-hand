@@ -72,8 +72,8 @@ impl std::error::Error for WorkflowError {}
 /// Which kind owns each step field, for naming a field that sits on the wrong kind.
 fn field_owner(key: &str) -> Option<&'static str> {
     Some(match key {
-        "runner" | "model" | "fallback_model" | "mode" | "writes" | "prompt" | "allow_paths"
-        | "allow_commits" | "effort" | "mcp" | "plugins" | "context" | "tools"
+        "actor" | "runner" | "model" | "fallback_model" | "mode" | "writes" | "prompt"
+        | "allow_paths" | "allow_commits" | "effort" | "mcp" | "plugins" | "context" | "tools"
         | "max_budget_usd" => "agent",
         "run" | "shell" | "expect_exit" | "timeout_ms" => "command",
         "title" | "instructions" | "capture" | "show_diff" | "attest" => "manual",
@@ -629,6 +629,29 @@ mod restriction_tests {
         let found = problems(&wf("mcp:\n  servers:\n    'bad name': { command: c }\n"));
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("letters, digits"), "{found:?}");
+    }
+
+    #[test]
+    fn actor_takes_any_well_formed_name_and_only_on_agent_steps() {
+        let step = |keys: &str| {
+            check_workflow_text(&format!(
+                "name: w\nsteps:\n  - {{ id: a, {keys} mode: headless, writes: false, prompt: p, output: o }}\n"
+            ))
+            .problems
+        };
+        assert_eq!(step("actor: nobody-defines_This1,"), Vec::<String>::new());
+        assert_eq!(
+            step("actor: 'two words',"),
+            ["step 'a': Actor must use letters, digits, '-' or '_'"]
+        );
+        let misplaced = check_workflow_text(
+            "name: w\nsteps:\n  - { id: c, kind: command, run: x, actor: reviewer }\n",
+        )
+        .problems;
+        assert_eq!(
+            misplaced,
+            ["step 'c': kind 'command' has no 'actor' field (it belongs to kind 'agent')"]
+        );
     }
 
     #[test]

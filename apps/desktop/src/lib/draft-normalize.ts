@@ -25,7 +25,11 @@ function normalizeStep(step: Step): Step {
     return { ...step, steps: step.steps.map(normalizeStep) };
   }
   const next = { ...step } as Record<string, unknown>;
-  if (step.kind === 'agent' && blank(step.model)) delete next.model;
+  if (step.kind === 'agent') {
+    if (blank(step.actor)) delete next.actor;
+    if (blank(step.runner)) delete next.runner;
+    if (blank(step.model)) delete next.model;
+  }
   if (step.kind === 'command') {
     if (blank(step.shell)) delete next.shell;
     if (blank(step.cwd)) delete next.cwd;

@@ -53,7 +53,7 @@
 {"fieldProblems":[{"field":"prompt","message":"step 'a': Prompt is required","phrase":"is required","stepId":"a"}],"problems":["step 'a': Prompt is required"]},
 {"fieldProblems":[{"field":"title","message":"step 'a': Title is required","phrase":"is required","stepId":"a"}],"problems":["step 'a': Title is required"]},
 {"fieldProblems":[{"field":"instructions","message":"step 'a': Instructions is required","phrase":"is required","stepId":"a"}],"problems":["step 'a': Instructions is required"]},
-{"fieldProblems":[{"field":"runner","message":"step 'a': Runner is required","phrase":"is required","stepId":"a"}],"problems":["step 'a': Runner is required"]},
+{"fieldProblems":[],"problems":[],"unattended":[],"warnings":[],"workflow":{"name":"x","steps":[{"id":"a","kind":"agent","mode":"headless","output":"a.md","prompt":"p","writes":false}]}},
 {"fieldProblems":[{"field":"id","message":"step #1: Step ID is required","phrase":"is required"}],"problems":["step #1: Step ID is required"]},
 {"fieldProblems":[{"field":"until","message":"step 'l': Repeat until is required","phrase":"is required","stepId":"l"}],"problems":["step 'l': Repeat until is required"]},
 {"fieldProblems":[{"field":"output","message":"step 'a': Output filename is required","phrase":"is required","stepId":"a"}],"problems":["step 'a': Output filename is required"]},

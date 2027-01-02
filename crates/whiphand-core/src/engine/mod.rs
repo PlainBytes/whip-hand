@@ -1,6 +1,7 @@
 //! The run engine (Phase 2 of docs/migration.md): guidance, the per-step
 //! state files, and (2d) the runner itself.
 
+pub mod actors;
 pub mod artifacts;
 pub mod attachments;
 pub mod auto_name;

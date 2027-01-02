@@ -70,7 +70,10 @@ export interface StepCommon {
 /** An LLM runner invocation — the original `Step`. */
 export interface AgentStep extends StepCommon {
   kind: 'agent';
-  runner: string;
+  /** A configured actor that supplies `runner`, `model` and `effort` when a run starts. */
+  actor?: string;
+  /** Absent: the actor's runner, or `defaults.runner`. */
+  runner?: string;
   model?: string;
   /** The model the runner switches to when `model` is busy or unavailable (claude only). */
   fallback_model?: string;
@@ -611,6 +614,13 @@ export interface RunnerAdapter {
   listModels?(): Promise<ModelList>;
 }
 
+/** A named choice of harness, model and effort. */
+export interface Actor {
+  runner: string;
+  model?: string;
+  effort?: EffortLevel;
+}
+
 export interface WorkspaceConfig {
   defaults: { runner: string };
   on_findings: OnFindings;
@@ -628,6 +638,8 @@ export interface WorkspaceConfig {
     /** Per-file cap, in megabytes, on what `whiphand run --attach` may copy into a run. */
     max_attachment_mb: number;
   };
+  /** By name. A layer's actor replaces the whole one beneath it. */
+  actors?: Record<string, Actor>;
 }
 
 /**

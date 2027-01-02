@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import {
-  Checkbox, Dropdown, Field, Input, Option, SpinButton, Tab, TabList, Text,
+  Button, Checkbox, Dropdown, Field, Input, Option, SpinButton, Tab, TabList, Text,
 } from '@fluentui/react-components';
 import { useAgentClient } from '../agent/agent-context.tsx';
 import { Page } from '../components/Page.tsx';
 import { KeyboardShortcutsSection } from '../components/KeyboardShortcutsSection.tsx';
 import { useAppStore } from '../state/store.ts';
 import { spinInteger } from '../lib/spin-value.ts';
-import type { ConfigGetResult, EditorPreference } from '../shared/protocol.gen.ts';
+import type { EditorPreference } from '../shared/protocol.gen.ts';
+import type { Actor } from '../shared/types.ts';
+import { ActorsEditor } from '../components/ActorsEditor.tsx';
+import { BUILT_IN_ACTORS, layerKeys, withoutActor } from '../lib/actors.ts';
+import { useActorChoices } from '../lib/use-actor-choices.ts';
+import { useGlobalConfig } from '../lib/use-global-config.ts';
 import { errorMessage } from '../lib/error-message.ts';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import { CUSTOM_EDITOR, DEFAULT_EDITOR, EDITOR_OPTIONS } from '../lib/editor.ts';
@@ -33,10 +38,14 @@ const DEFAULT_OVERRIDE_MAX_RETAINED = 10;
  * config layer exists to hold it instead. `configGet` with no `workdir`
  * fetches exactly this layer, which is why this page can populate itself
  * with no workspace open.
+ *
+ * The Actors section edits the same layer. Saves go through useGlobalConfig's
+ * queue, so one change never overwrites another.
  */
 export function PreferencesPage() {
   const narrow = useNarrowLayout();
   const client = useAgentClient();
+  useActorChoices();
   const themePref = useAppStore(state => state.appState?.theme ?? 'system');
   const showOngoingRuns = useAppStore(state => state.appState?.showOngoingRuns ?? true);
   const editorPref = useAppStore(state => state.appState?.editor ?? DEFAULT_EDITOR);
@@ -44,26 +53,13 @@ export function PreferencesPage() {
   const workspacePath = useAppStore(state => state.workspacePath);
 
   const [activeTab, setActiveTab] = useState<'settings' | 'shortcuts'>('settings');
-  const [globalConfig, setGlobalConfig] = useState<ConfigGetResult | null>(null);
   // Picking "Custom command…" reveals the input before any command is saved.
   const [customChosen, setCustomChosen] = useState(false);
   const storedCommand = editorPref.kind === 'custom' ? editorPref.command : '';
   const [commandDraft, setCommandDraft] = useState(storedCommand);
   const [retentionError, setRetentionError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    client.request('configGet', {})
-      .then(result => {
-        if (!cancelled) setGlobalConfig(result);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setRetentionError(errorMessage(err));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [client]);
+  const [actorError, setActorError] = useState<string | null>(null);
+  const { config: globalConfig, save } = useGlobalConfig(err => setRetentionError(errorMessage(err)));
 
   const showCustom = customChosen || editorPref.kind === 'custom';
   const editorValue = showCustom ? CUSTOM_EDITOR : editorPref.kind;
@@ -86,13 +82,18 @@ export function PreferencesPage() {
   async function setMaxRetained(next: number | null): Promise<void> {
     if (!globalConfig) return;
     setRetentionError(null);
-    const nextConfig = {
-      ...globalConfig.config,
-      runs: { ...globalConfig.config.runs, max_retained: next },
-    };
     try {
-      await client.request('configSet', { config: nextConfig, scope: 'global' });
-      setGlobalConfig(prev => (prev ? { ...prev, config: nextConfig } : prev));
+      await save({
+        apply: current => ({
+          ...current,
+          config: { ...current.config, runs: { ...current.config.runs, max_retained: next } },
+        }),
+        // No `actors`: the file then keeps the ones it has.
+        params: current => {
+          const { actors: _kept, ...rest } = current.config;
+          return { config: { ...rest, runs: { ...rest.runs, max_retained: next } }, scope: 'global' };
+        },
+      });
       // Only the currently open workspace can be pruned right now — this is a
       // global default, so it can't reach into workspaces that aren't open. A
       // workspace whose own project layer sets runs.max_retained at all (even
@@ -116,6 +117,52 @@ export function PreferencesPage() {
     } catch (err) {
       setRetentionError(errorMessage(err));
     }
+  }
+
+  /**
+   * Writes the global file's actors with `name` set to `actor`, or taken out:
+   * that removes a custom one and returns a built-in one to its default.
+   */
+  function saveActor(name: string, actor: Actor | null): void {
+    setActorError(null);
+    const inFile = (actors: Record<string, Actor> = {}) =>
+      actor === null ? withoutActor(actors, name) : { ...actors, [name]: actor };
+    save({
+      apply: current => {
+        const builtIn = BUILT_IN_ACTORS.includes(name);
+        const actors = current.config.actors ?? {};
+        return {
+          ...current,
+          // A built-in's default is the agent's to say: it arrives with the refetch.
+          config: { ...current.config, actors: actor === null && builtIn ? actors : inFile(actors) },
+          global: {
+            ...current.global,
+            config: { ...current.global.config, actors: inFile(current.global.config.actors) },
+          },
+        };
+      },
+      params: current => ({
+        config: { ...current.config, actors: inFile(current.global.config.actors) },
+        scope: 'global',
+        // Pins everything else the file sets, so this save changes none of it.
+        // Not the edited actor: set back to its default, it leaves the file.
+        explicitKeys: layerKeys(current.global.config).filter(key => key !== `actors.${name}`),
+      }),
+      refetch: true,
+    }).catch((err: unknown) => setActorError(errorMessage(err)));
+  }
+
+  function actorAction(name: string) {
+    if (!BUILT_IN_ACTORS.includes(name)) {
+      return <Button size="small" aria-label={`Remove ${name}`} onClick={() => saveActor(name, null)}>Remove</Button>;
+    }
+    const fileActors = globalConfig?.global.config.actors;
+    if (!fileActors || !Object.hasOwn(fileActors, name)) return null;
+    return (
+      <Button size="small" aria-label={`Reset to default: ${name}`} onClick={() => saveActor(name, null)}>
+        Reset to default
+      </Button>
+    );
   }
 
   return (
@@ -223,6 +270,17 @@ export function PreferencesPage() {
             )}
           </Field>
           {retentionError && <PbMessageBar intent="error">{retentionError}</PbMessageBar>}
+
+          {globalConfig && (
+            <ActorsEditor
+              actors={globalConfig.config.actors ?? {}}
+              defaultRunner={globalConfig.config.defaults.runner}
+              modelCommit="settled"
+              onChange={saveActor}
+              action={actorAction}
+            />
+          )}
+          {actorError && <PbMessageBar intent="error">{actorError}</PbMessageBar>}
         </div>
       )}
       {activeTab === 'shortcuts' && (

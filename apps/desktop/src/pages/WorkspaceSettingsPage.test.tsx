@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WorkspaceSettingsPage } from './WorkspaceSettingsPage.tsx';
 import { AgentClient } from '../agent/client.ts';
 import { MockTransport } from '../agent/transport.ts';
 import { AgentClientProvider } from '../agent/agent-context.tsx';
 import { useAppStore } from '../state/store.ts';
-import type { WorkspaceConfig } from '../shared/types.ts';
+import type { Actor, WorkspaceConfig } from '../shared/types.ts';
 
 const RESOLVED: WorkspaceConfig = {
   defaults: { runner: 'claude' },
@@ -46,7 +46,10 @@ async function respond(transport: MockTransport, method: string, result: unknown
   const { index, req } = await waitFor(() => {
     const i = transport.sent.findIndex((line, idx) => {
       if (answered.has(idx)) return false;
-      return (JSON.parse(line) as { method: string }).method === method;
+      const sent = JSON.parse(line) as { method: string; params?: { workdir?: string } };
+      // configGet without a workdir asks for the inherited actors; see respondInherited.
+      if (sent.method === 'configGet' && !sent.params?.workdir) return false;
+      return sent.method === method;
     });
     if (i === -1) throw new Error(`${method} not sent yet`);
     return { index: i, req: transport.sentRequest(i) };
@@ -421,5 +424,106 @@ describe('WorkspaceSettingsPage on a narrow screen', () => {
       },
       explicitKeys: [],
     });
+  });
+});
+
+describe('WorkspaceSettingsPage actors', () => {
+  const GLOBAL_ACTORS: Record<string, Actor> = {
+    planner: { runner: 'claude', model: 'opus' },
+    reviewer: { runner: 'claude', model: 'opus', effort: 'high' },
+  };
+
+  beforeEach(() => useAppStore.setState({
+    workspacePath: '/ws', config: null, modelCatalog: null,
+    doctorResult: [runnerRow('claude'), runnerRow('codex')],
+  }));
+  afterEach(() => useAppStore.setState({
+    workspacePath: null, doctorResult: null, modelCatalog: null, config: null,
+  }));
+
+  const workspaceAnswer = (project: Record<string, Actor>) => scriptedConfig({
+    config: { ...RESOLVED, actors: { ...GLOBAL_ACTORS, ...project } },
+    project: { actors: project },
+  });
+
+  async function mount(project: Record<string, Actor>) {
+    const { transport } = renderWorkspaceSettingsPage();
+    await respond(transport, 'configGet', workspaceAnswer(project));
+    const inherited = await waitFor(() => {
+      const found = transport.sent.map((_line, i) => transport.sentRequest(i))
+        .find(req => req.method === 'configGet' && !(req.params as { workdir?: string }).workdir);
+      if (!found) throw new Error('inherited configGet not sent yet');
+      return found;
+    });
+    transport.emitLine({
+      id: inherited.id,
+      result: { config: { ...RESOLVED, actors: GLOBAL_ACTORS }, global: { config: {}, path: '/g', exists: false } },
+    });
+    await screen.findByRole('group', { name: 'reviewer' });
+    return transport;
+  }
+
+  const group = (name: string) => within(screen.getByRole('group', { name }));
+
+  async function save(transport: MockTransport) {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    return waitFor(() => {
+      const parsed = transport.sentRequest(transport.sent.length - 1);
+      if (parsed.method !== 'configSet') throw new Error('configSet not sent yet');
+      return parsed as typeof parsed & { params: { config: WorkspaceConfig; explicitKeys: string[] } };
+    });
+  }
+
+  it('marks inherited, overridden and workspace-only actors', async () => {
+    await mount({ reviewer: GLOBAL_ACTORS.reviewer!, scout: { runner: 'codex' } });
+
+    expect(group('planner').getByText('Inherited from global')).toBeInTheDocument();
+    // Equal to the global value, and still an override.
+    expect(group('reviewer').getByRole('button', { name: 'Reset to inherited: reviewer' })).toBeInTheDocument();
+    expect(group('scout').getByRole('button', { name: 'Remove scout' })).toBeInTheDocument();
+    expect(group('scout').queryByRole('button', { name: /reset to inherited/i })).toBeNull();
+  });
+
+  it('sends each overridden actor in explicitKeys, and no inherited one', async () => {
+    const transport = await mount({ reviewer: GLOBAL_ACTORS.reviewer! });
+    fireEvent.change(screen.getByRole('textbox', { name: 'New actor name' }), { target: { value: 'scout' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add actor' }));
+
+    const req = await save(transport);
+
+    expect(req.params.explicitKeys).toEqual(['actors.reviewer', 'actors.scout']);
+    expect(req.params.config.actors).toEqual({ reviewer: GLOBAL_ACTORS.reviewer, scout: { runner: 'claude' } });
+  });
+
+  it('turns an edited actor into an override, without saving before Save', async () => {
+    const transport = await mount({});
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model for planner' }), { target: { value: 'fable' } });
+
+    expect(group('planner').getByRole('button', { name: 'Reset to inherited: planner' })).toBeInTheDocument();
+    expect(transport.sent.some(line => line.includes('configSet'))).toBe(false);
+    const req = await save(transport);
+    expect(req.params.config.actors).toEqual({ planner: { runner: 'claude', model: 'fable' } });
+    expect(req.params.explicitKeys).toEqual(['actors.planner']);
+  });
+
+  it('"Reset to inherited" then Save drops the override', async () => {
+    const transport = await mount({ reviewer: { runner: 'codex' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to inherited: reviewer' }));
+    expect(screen.getByRole('combobox', { name: 'Model for reviewer' })).toHaveValue('opus');
+    const req = await save(transport);
+
+    expect(req.params.config.actors).toEqual({});
+    expect(req.params.explicitKeys).toEqual([]);
+  });
+
+  it('shows a failed save on the page', async () => {
+    const transport = await mount({ reviewer: { runner: 'codex' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to inherited: reviewer' }));
+    const req = await save(transport);
+
+    transport.emitLine({ id: req.id, error: { code: -32000, message: 'disk full' } });
+
+    expect(await screen.findByText(/disk full/)).toBeInTheDocument();
   });
 });

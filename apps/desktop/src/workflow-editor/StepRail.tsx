@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Combobox, Dropdown, Field, Input, Link, Option, Switch, Text, Tooltip,
+  Dropdown, Field, Input, Option, Switch, Text, Tooltip,
 } from '@fluentui/react-components';
 import type {
   AgentStep, CommandStep, EffortLevel, ManualStep, StagesStep, Step, StepKind, StepMode,
@@ -8,11 +8,11 @@ import type {
 import { childSteps, isAgentStep, isManualStep } from '../shared/steps.ts';
 import { ATTACHMENTS_REF } from '../shared/attachments.ts';
 import { STAGE_REF } from '../shared/types.ts';
-import { useAgentClient } from '../agent/agent-context.tsx';
 import { useAppStore } from '../state/store.ts';
 import { useStepLayoutStyles } from './step-layout.ts';
 import { numberOrUndefined } from './number-field.ts';
-import { refreshModelCatalog } from './use-harness-catalog.ts';
+import { ModelField } from '../components/ModelField.tsx';
+import { EFFORT_OPTIONS } from '../lib/effort.ts';
 import { RestrictionPicker, catalogNames } from './RestrictionPicker.tsx';
 import type { Restriction } from '../shared/types.ts';
 import { findActor, resolveStep } from '../lib/step-actor.ts';
@@ -21,7 +21,6 @@ import { useStepConfig } from '../lib/use-actor-config.ts';
 const SUBTLE = { color: 'var(--colorNeutralForeground3)' };
 
 const STEP_MODE_OPTIONS: StepMode[] = ['interactive', 'headless'];
-const EFFORT_OPTIONS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 const CAPTURE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: '', label: 'None' },
   { value: 'note', label: 'Note' },
@@ -62,17 +61,10 @@ export function StepRail({ step, earlierStepIds, inStages, guardedByLoopId, onUp
 
   // Read from the store rather than via props: step cards nest inside loops,
   // and threading doctor/catalog through StepCard and the loop body just to
-  // reach the one rail that needs them would be a lot of plumbing for two
-  // values that are already prefetched once, workspace-wide, by
+  // reach the one rail that needs them would be a lot of plumbing for values
+  // that are already prefetched once, workspace-wide, by
   // use-harness-catalog.ts.
-  const client = useAgentClient();
   const doctorResult = useAppStore(state => state.doctorResult);
-  const modelCatalog = useAppStore(state => state.modelCatalog);
-  const setModelCatalog = useAppStore(state => state.setModelCatalog);
-
-  function refreshModels(): void {
-    refreshModelCatalog(client, setModelCatalog);
-  }
 
   const config = useStepConfig();
   const resolved = isAgentStep(step) ? resolveStep(step, config) : undefined;
@@ -132,18 +124,6 @@ export function StepRail({ step, earlierStepIds, inStages, guardedByLoopId, onUp
     if (name === actorName) return;
     patchKeys(name === undefined ? { actor: name } : { actor: name, runner: undefined, model: undefined, effort: undefined });
   }
-
-  const modelList = runnerId === undefined ? undefined : modelCatalog?.[runnerId];
-  const modelOptions = modelList?.models ?? [];
-  // A missing list (loading, no modelCatalog yet, or a runner with no
-  // listModels at all) must never look like a typo — only 'live' and
-  // 'fallback' lists are complete enough to call an unmatched value wrong.
-  const modelValue = isAgentStep(step) ? (step.model ?? '').trim() : '';
-  const modelWarning = modelValue !== ''
-    && modelList !== undefined && modelList.source !== 'unavailable'
-    && !modelOptions.some(m => m.id === modelValue || m.resolves === modelValue)
-    ? `'${modelValue}' isn't in ${runnerId}'s model list`
-    : undefined;
 
   // Allowed paths and Successful exit codes are both re-derived from the
   // parsed array on the original render, which drops the comma or the
@@ -239,36 +219,14 @@ export function StepRail({ step, earlierStepIds, inStages, guardedByLoopId, onUp
               {runnerOptions.map(id => <Option key={id} value={id}>{id}</Option>)}
             </Dropdown>
           </Field>
-          <Field
+          <ModelField
             label="Model"
-            validationState={modelWarning ? 'warning' : 'none'}
-            validationMessage={modelWarning}
-            hint={
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {modelList?.source === 'fallback' && modelList.note && <Text size={200} style={SUBTLE}>{modelList.note}</Text>}
-                <Link as="button" type="button" onClick={refreshModels}>Refresh list</Link>
-              </span>
-            }
-          >
-            <Combobox
-              freeform
-              value={step.model ?? ''}
-              placeholder={unsetModel}
-              selectedOptions={step.model ? [step.model] : []}
-              onChange={e => patch({ model: e.target.value || undefined } as Partial<Step>)}
-              onOptionSelect={(_e, data) => patch({ model: data.optionValue || undefined } as Partial<Step>)}
-            >
-              <Option value="">{unsetModel}</Option>
-              {modelOptions.map(m => (
-                <Option key={m.id} value={m.id} text={m.label ?? m.id}>
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <Text>{m.label ?? m.id}</Text>
-                    {m.description && <Text size={200} style={SUBTLE}>{m.description}</Text>}
-                  </div>
-                </Option>
-              ))}
-            </Combobox>
-          </Field>
+            runnerId={runnerId}
+            value={step.model ?? ''}
+            unsetLabel={unsetModel}
+            onType={model => patch({ model: model || undefined } as Partial<Step>)}
+            onSelect={model => patch({ model: model || undefined } as Partial<Step>)}
+          />
           <Field label="Mode">
             <Dropdown
               value={step.mode}

@@ -148,6 +148,7 @@ export const uiActions: Record<string, Record<string, string>> = {
   // dotted key and a raw value have no single UI field each maps onto, since
   // the UI exposes every setting as its own dedicated control rather than a
   // generic key/value pair (see WorkspaceSettingsPage and PreferencesPage).
+  // `actors.<name>` keys are the rows of the actors editor on those two pages.
   'config get': {
     _command: 'exempt:read-only-cli-inspection',
     '<key>': 'exempt:generic-key-no-dedicated-ui-field',

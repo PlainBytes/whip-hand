@@ -90,10 +90,26 @@ window.
 ## Settings
 
 **Settings** holds the workspace's config (the default runner, what happens on findings, run
-retention and automatic run names) and the workspace's **Secrets**, which only ever shows names
-(see [MCP servers and plugins](mcp-and-plugins.md)). **Preferences** holds the app's own options
-and the global ones, in two tabs: **Settings** holds the theme, the editor, the ongoing runs list
-and how many runs to keep, and **Shortcuts** holds the keyboard shortcuts.
+retention, automatic run names and actor overrides) and the workspace's **Secrets**, which only
+ever shows names (see [MCP servers and plugins](mcp-and-plugins.md)). **Preferences** holds the
+app's own options and the global ones, in two tabs: **Settings** holds the theme, the editor, the
+ongoing runs list, how many runs to keep and the global actors, and **Shortcuts** holds the
+keyboard shortcuts.
+
+### Actors
+
+An [actor](../reference/configuration.md#actors) is a named runner, model and effort that
+workflow steps share, so changing it in one place switches every step that names it. Both pages
+list one row per actor. Changing an actor's runner clears its model and effort. A new actor's
+name takes letters, numbers, `-` and `_`.
+
+- **Preferences** edits the global actors, with or without a workspace open, and saves each change
+  as you make it (a typed model once you press Enter or leave the field). **Reset to default**
+  takes your change to a built-in actor back out of the global config; **Remove** deletes a custom
+  one.
+- **Settings** overrides actors for the open workspace, and saves them with **Save**. Each actor
+  reads **Inherited from global** until the workspace sets it. **Reset to inherited** drops the
+  override, and an actor that only this workspace has offers **Remove**.
 
 ## From another computer
 

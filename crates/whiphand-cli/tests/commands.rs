@@ -627,6 +627,268 @@ fn config_set_rejects_invalid_values_and_writes_nothing() {
     );
 }
 
+// ------------------------------------------------------------------ config actors
+
+impl Env {
+    fn global_config(&self) -> Option<String> {
+        std::fs::read_to_string(self.home.path().join("config.yaml")).ok()
+    }
+
+    fn write_global(&self, text: &str) {
+        std::fs::write(self.home.path().join("config.yaml"), text).unwrap();
+    }
+
+    /// `whiphand <args>` that must succeed; its stdout.
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.run(args);
+        assert_eq!(out.code(), 0, "{args:?}: {}", out.stderr());
+        out.stdout()
+    }
+}
+
+#[test]
+fn config_get_prints_an_actor_or_one_of_its_fields() {
+    let e = Env::new();
+    assert_eq!(
+        e.ok(&["config", "get", "actors.reviewer"]),
+        "runner: claude\nmodel: opus\neffort: high\n"
+    );
+    assert_eq!(
+        e.ok(&["config", "get", "actors.reviewer.runner"]),
+        "claude\n"
+    );
+    assert_eq!(e.ok(&["config", "get", "actors.reviewer.model"]), "opus\n");
+    assert_eq!(e.ok(&["config", "get", "actors.planner.effort"]), "null\n");
+
+    e.write_global("actors: { reviewer: { runner: copilot } }\n");
+    e.write(
+        ".whiphand/config.yaml",
+        "actors: { reviewer: { runner: opencode, model: m } }\n",
+    );
+    assert_eq!(e.ok(&["config", "get", "actors.reviewer.model"]), "m\n");
+    assert_eq!(
+        e.ok(&["config", "get", "actors.reviewer", "--global"]),
+        "runner: copilot\n"
+    );
+
+    for (key, message) in [
+        ("actors.nobody", "no actor 'nobody'"),
+        ("actors.nobody.model", "no actor 'nobody'"),
+        ("actors.bad name.model", "bad actor name"),
+        ("actors.reviewer.colour", "actors.<name>"),
+        ("actors", "actors.<name>.runner|model|effort"),
+    ] {
+        let out = e.run(&["config", "get", key]);
+        assert_eq!(out.code(), 2, "{key}");
+        assert!(out.stderr().contains(message), "{key}: {}", out.stderr());
+    }
+}
+
+#[test]
+fn config_set_actor_runner_clears_model_and_effort_and_says_so() {
+    let e = Env::new();
+    assert_eq!(
+        e.ok(&[
+            "config",
+            "set",
+            "actors.reviewer.runner",
+            "copilot",
+            "--global"
+        ]),
+        "set actors.reviewer.runner = copilot (global); cleared its model and effort\n"
+    );
+    assert_eq!(
+        e.global_config().unwrap(),
+        "actors:\n  reviewer:\n    runner: copilot\n"
+    );
+    assert_eq!(e.project_config(), None);
+    assert_eq!(
+        e.ok(&["config", "get", "actors.reviewer.runner"]),
+        "copilot\n"
+    );
+    assert_eq!(e.ok(&["config", "get", "actors.reviewer.model"]), "null\n");
+
+    // Nothing left to clear, and the same harness again keeps everything.
+    assert_eq!(
+        e.ok(&["config", "set", "actors.reviewer.runner", "opencode"]),
+        "set actors.reviewer.runner = opencode (project)\n"
+    );
+    assert_eq!(
+        e.ok(&["config", "set", "actors.planner.runner", "claude"]),
+        "set actors.planner.runner = claude (project)\n"
+    );
+    assert_eq!(e.ok(&["config", "get", "actors.planner.model"]), "opus\n");
+    assert_eq!(
+        e.ok(&["config", "set", "actors.planner.runner", "copilot"]),
+        "set actors.planner.runner = copilot (project); cleared its model\n"
+    );
+}
+
+#[test]
+fn config_set_actor_field_writes_the_whole_actor_to_the_workspace() {
+    let e = Env::new();
+    let global = "# mine\nactors: { reviewer: { runner: claude, model: opus, effort: max } }\n";
+    e.write_global(global);
+    e.write(".whiphand/config.yaml", "loop: { max_iterations: 5 }\n");
+    assert_eq!(
+        e.ok(&["config", "set", "actors.reviewer.model", "sonnet"]),
+        "set actors.reviewer.model = sonnet (project)\n"
+    );
+    assert_eq!(e.global_config().unwrap(), global);
+    assert_eq!(
+        e.project_config().unwrap(),
+        "loop:\n  max_iterations: 5\nactors:\n  reviewer:\n    runner: claude\n    model: sonnet\n    effort: max\n"
+    );
+}
+
+#[test]
+fn config_set_actor_creates_custom_actors_and_null_clears() {
+    let e = Env::new();
+    e.ok(&["config", "set", "actors.mine.runner", "opencode"]);
+    e.ok(&["config", "set", "actors.mine.model", "m"]);
+    e.ok(&["config", "set", "actors.mine.effort", "xhigh"]);
+    assert_eq!(
+        e.ok(&["config", "get", "actors.mine"]),
+        "runner: opencode\nmodel: m\neffort: xhigh\n"
+    );
+    assert_eq!(
+        e.ok(&["config", "set", "actors.mine.model", "null"]),
+        "set actors.mine.model = null (project)\n"
+    );
+    e.ok(&["config", "set", "actors.mine.effort", "null"]);
+    assert_eq!(
+        e.project_config().unwrap(),
+        "actors:\n  mine:\n    runner: opencode\n"
+    );
+}
+
+#[test]
+fn config_set_actor_refuses_bad_input_and_writes_nothing() {
+    let e = Env::new();
+    for (key, value, message) in [
+        ("actors.mine.model", "x", "actors.mine.runner"),
+        ("actors.mine.effort", "high", "actors.mine.runner"),
+        ("actors.reviewer.effort", "huge", "must be one of"),
+        ("actors.reviewer.runner", "", "cannot be empty"),
+        ("actors.reviewer.model", "", "cannot be empty"),
+        ("actors.reviewer.effort", "", "cannot be empty"),
+        ("actors.reviewer.runner", "null", "cannot be null"),
+        ("actors.bad name.runner", "claude", "bad actor name"),
+        ("actors..runner", "claude", "bad actor name"),
+        ("actors.reviewer", "claude", "actors.<name>.runner"),
+        ("nope.field", "x", "actors.<name>.runner|model|effort"),
+    ] {
+        let out = e.run(&["config", "set", key, value]);
+        assert_eq!(out.code(), 2, "{key}={value}");
+        assert!(out.stderr().contains(message), "{key}: {}", out.stderr());
+    }
+    assert_eq!(e.project_config(), None);
+    assert_eq!(e.global_config(), None);
+}
+
+#[test]
+fn config_unset_removes_a_custom_actor_and_restores_a_built_in() {
+    let e = Env::new();
+    e.ok(&["config", "set", "actors.mine.runner", "claude", "--global"]);
+    e.ok(&[
+        "config",
+        "set",
+        "actors.reviewer.runner",
+        "copilot",
+        "--global",
+    ]);
+    assert_eq!(
+        e.ok(&["config", "unset", "actors.mine", "--global"]),
+        "unset actors.mine (global)\n"
+    );
+    assert_eq!(e.run(&["config", "get", "actors.mine"]).code(), 2);
+    e.ok(&["config", "unset", "actors.reviewer", "--global"]);
+    assert_eq!(
+        e.ok(&["config", "get", "actors.reviewer"]),
+        "runner: claude\nmodel: opus\neffort: high\n"
+    );
+    assert_eq!(e.global_config().unwrap(), "{}\n");
+}
+
+#[test]
+fn config_unset_removes_only_that_key_from_that_layer() {
+    let e = Env::new();
+    let global = "runs: { max_retained: 10 }\n";
+    e.write_global(global);
+    e.write(
+        ".whiphand/config.yaml",
+        "on_findings: loop\nruns: { max_retained: 5, auto_name: true }\n",
+    );
+    assert_eq!(
+        e.ok(&["config", "unset", "runs.max_retained"]),
+        "unset runs.max_retained (project)\n"
+    );
+    assert_eq!(
+        e.project_config().unwrap(),
+        "on_findings: loop\nruns:\n  auto_name: true\n"
+    );
+    assert_eq!(e.ok(&["config", "get", "runs.max_retained"]), "10\n");
+    assert_eq!(e.global_config().unwrap(), global);
+}
+
+#[test]
+fn config_unset_accepts_every_settings_key() {
+    let e = Env::new();
+    let keys = [
+        ("defaults.runner", "copilot"),
+        ("on_findings", "loop"),
+        ("loop.max_iterations", "7"),
+        ("artifacts_dir", "out"),
+        ("runs.max_retained", "5"),
+        ("runs.auto_name", "true"),
+        ("runs.max_attachment_mb", "1"),
+    ];
+    for (key, value) in keys {
+        e.ok(&["config", "set", key, value]);
+    }
+    for (key, _) in keys {
+        assert_eq!(
+            e.ok(&["config", "unset", key]),
+            format!("unset {key} (project)\n")
+        );
+    }
+    assert_eq!(e.project_config().unwrap(), "{}\n");
+}
+
+#[test]
+fn config_unset_of_an_unset_key_changes_nothing() {
+    let e = Env::new();
+    assert_eq!(
+        e.ok(&["config", "unset", "runs.auto_name"]),
+        "runs.auto_name is not set (project); nothing to unset\n"
+    );
+    assert_eq!(e.project_config(), None);
+
+    let global = "# kept\nruns: { max_retained: 10 }\n";
+    e.write_global(global);
+    for key in ["runs.auto_name", "on_findings", "actors.reviewer"] {
+        let out = e.ok(&["config", "unset", key, "--global"]);
+        assert!(out.contains("nothing to unset"), "{out}");
+    }
+    assert_eq!(e.global_config().unwrap(), global);
+}
+
+#[test]
+fn config_unset_rejects_unknown_keys() {
+    let e = Env::new();
+    for key in [
+        "nope.field",
+        "actors",
+        "actors.reviewer.model",
+        "actors.bad name",
+    ] {
+        let out = e.run(&["config", "unset", key]);
+        assert_eq!(out.code(), 2, "{key}");
+        assert!(out.stderr().contains("actor"), "{}", out.stderr());
+    }
+    assert_eq!(e.project_config(), None);
+}
+
 // ------------------------------------------------------------------ init, new-workflow, rename-run
 
 fn names(dir: &Path) -> Vec<String> {

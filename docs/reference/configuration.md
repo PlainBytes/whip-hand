@@ -72,7 +72,8 @@ Settings are layered, later over earlier:
    the project file below).
 4. Project: `<workspace>/.whiphand/config.yaml`.
 
-`whiphand config set` writes the workspace layer, or the global one with `--global`. The desktop
+`whiphand config set` writes the workspace layer, or the global one with `--global`, and
+`whiphand config unset` removes a key from one of them (see [config](cli.md#config)). The desktop
 app and the terminal UI edit the same files. Keep comments and unknown keys out of these files:
 they are rewritten whole when settings are saved.
 
@@ -155,6 +156,8 @@ an earlier layer, so a model can't carry over to another harness. With `reviewer
 copilot }` in a workspace, that workspace's reviewer has no model and no effort, whatever the
 global file says. Actors a layer doesn't name are inherited. `whiphand init` leaves `actors` out
 of the file it creates, so a workspace follows your global actors until you override one.
+
+`whiphand config` reads and writes actors too, as `actors.<name>` (see [config](cli.md#config)).
 
 ## Update check
 

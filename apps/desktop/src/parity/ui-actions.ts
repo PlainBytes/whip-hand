@@ -164,6 +164,14 @@ export const uiActions: Record<string, Record<string, string>> = {
     '--global': 'preferences:globalConfigSection',
     '-C': 'sidebar:workspaceSwitcher',
   },
+  'config unset': {
+    // The same Save button: configSet writes only what differs from the layer
+    // beneath, so saving the inherited value removes the key from the layer.
+    _command: 'workspace-settings:saveButton',
+    '<key>': 'exempt:generic-key-no-dedicated-ui-field',
+    '--global': 'preferences:globalConfigSection',
+    '-C': 'sidebar:workspaceSwitcher',
+  },
   // `whiphand tui` is another front end on the same agent, not an action
   // inside this one (docs/tui-plan.md); the window itself is its counterpart.
   tui: {

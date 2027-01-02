@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 use whiphand_core::canonicalize::open_workspace;
 use whiphand_core::config::{
-    CONFIG_KEYS, WorkspaceConfig, config_to_js, default_config, diff_config_layer,
-    load_config_layer, load_workspace_config, merge_config, partial_config_to_js,
+    Actor, Actors, CONFIG_KEYS, PartialConfig, WorkspaceConfig, config_to_js, default_config,
+    diff_config_layer, is_valid_actor_name, load_config_layer, load_workspace_config, merge_config,
+    partial_config_to_js, unset_config_key,
 };
 use whiphand_core::config_home::global_workflows_dir;
 use whiphand_core::config_home::{global_config_path, host_config_home};
@@ -412,11 +413,133 @@ pub fn worktree_remove(run_id: &str, force: bool, dir: &str) -> CmdResult {
 
 // ---------------------------------------------------------------- config
 
-fn unknown_key_message(key: &str) -> String {
+/// The `actors.*` forms each subcommand takes, as the unknown-key message lists them.
+const GET_ACTOR_FORMS: &str = "actors.<name>, actors.<name>.runner|model|effort";
+const SET_ACTOR_FORMS: &str = "actors.<name>.runner|model|effort";
+const UNSET_ACTOR_FORMS: &str = "actors.<name>";
+
+fn unknown_key_message(key: &str, actor_forms: &str) -> String {
     format!(
-        "unknown config key '{key}' — want one of: {}",
+        "unknown config key '{key}' — want one of: {}, {actor_forms}",
         CONFIG_KEYS.join(", ")
     )
+}
+
+#[derive(Clone, Copy)]
+enum ActorField {
+    Runner,
+    Model,
+    Effort,
+}
+
+impl ActorField {
+    fn name(self) -> &'static str {
+        match self {
+            ActorField::Runner => "runner",
+            ActorField::Model => "model",
+            ActorField::Effort => "effort",
+        }
+    }
+}
+
+/// A key as `whiphand config` addresses it.
+enum ConfigKey<'a> {
+    /// One of [`CONFIG_KEYS`].
+    Setting,
+    /// `actors.<name>`.
+    Actor(&'a str),
+    /// `actors.<name>.<field>`.
+    ActorField(&'a str, ActorField),
+}
+
+/// `Err` is the message to print: an unknown key, or a bad actor name.
+fn parse_key<'a>(key: &'a str, actor_forms: &str) -> Result<ConfigKey<'a>, String> {
+    if CONFIG_KEYS.contains(&key) {
+        return Ok(ConfigKey::Setting);
+    }
+    let unknown = || unknown_key_message(key, actor_forms);
+    let rest = key.strip_prefix("actors.").ok_or_else(unknown)?;
+    let (name, field) = match rest.split_once('.') {
+        None => (rest, None),
+        Some((name, field)) => {
+            let field = match field {
+                "runner" => ActorField::Runner,
+                "model" => ActorField::Model,
+                "effort" => ActorField::Effort,
+                _ => return Err(unknown()),
+            };
+            (name, Some(field))
+        }
+    };
+    if !is_valid_actor_name(name) {
+        return Err(format!(
+            "bad actor name '{name}' — an actor name is [A-Za-z0-9_-]+"
+        ));
+    }
+    Ok(match field {
+        None => ConfigKey::Actor(name),
+        Some(field) => ConfigKey::ActorField(name, field),
+    })
+}
+
+/// The field's value, `null` for a model or effort that isn't set.
+fn read_actor_field(actor: &Actor, field: ActorField) -> String {
+    let value = serde_json::to_value(actor).expect("an actor serializes");
+    value[field.name()].as_str().unwrap_or("null").to_string()
+}
+
+/// The actor `config set actors.<name>.<field> <raw>` writes, starting from
+/// `current`, with the names of the fields a change of runner cleared.
+fn with_actor_field(
+    current: Option<&Actor>,
+    name: &str,
+    field: ActorField,
+    raw: &str,
+) -> Result<(Actor, Vec<&'static str>), String> {
+    let key = format!("actors.{name}.{}", field.name());
+    if raw.is_empty() {
+        return Err(format!("'{key}' cannot be empty"));
+    }
+    let mut cleared = Vec::new();
+    if let ActorField::Runner = field {
+        if raw == "null" {
+            return Err(format!(
+                "'{key}' cannot be null — `config unset actors.{name}` removes the actor from a layer"
+            ));
+        }
+        let mut next = current.cloned().unwrap_or(Actor {
+            runner: raw.to_string(),
+            model: None,
+            effort: None,
+        });
+        if next.runner != raw {
+            next.runner = raw.to_string();
+            if next.model.take().is_some() {
+                cleared.push("model");
+            }
+            if next.effort.take().is_some() {
+                cleared.push("effort");
+            }
+        }
+        return Ok((next, cleared));
+    }
+    let Some(mut next) = current.cloned() else {
+        return Err(format!(
+            "no actor '{name}' — set actors.{name}.runner first"
+        ));
+    };
+    let value = (raw != "null").then(|| raw.to_string());
+    if let ActorField::Model = field {
+        next.model = value;
+    } else {
+        next.effort = value
+            .map(|v| serde_json::from_value(serde_json::Value::String(v)))
+            .transpose()
+            .map_err(|_| {
+                format!("'{key}' must be one of: low, medium, high, xhigh, max, or 'null'")
+            })?;
+    }
+    Ok((next, cleared))
 }
 
 fn read_leaf(config: &WorkspaceConfig, key: &str) -> String {
@@ -542,18 +665,130 @@ pub fn config_get(key: Option<&str>, global: bool, dir: &str) -> CmdResult {
         out_raw(&stringify_yaml(&config_to_js(&config)));
         return Ok(0);
     };
-    if !CONFIG_KEYS.contains(&key) {
-        err_line(&unknown_key_message(key));
+    let (name, field) = match parse_key(key, GET_ACTOR_FORMS) {
+        Ok(ConfigKey::Setting) => {
+            out_line(&read_leaf(&config, key));
+            return Ok(0);
+        }
+        Ok(ConfigKey::Actor(name)) => (name, None),
+        Ok(ConfigKey::ActorField(name, field)) => (name, Some(field)),
+        Err(message) => {
+            err_line(&message);
+            return Ok(USAGE_ERROR);
+        }
+    };
+    let Some(actor) = config.actors.get(name) else {
+        err_line(&format!("no actor '{name}'"));
+        return Ok(USAGE_ERROR);
+    };
+    match field {
+        Some(field) => out_line(&read_actor_field(actor, field)),
+        None => {
+            let value = serde_json::to_value(actor).expect("an actor serializes");
+            out_raw(&stringify_yaml(&whiphand_core::jsval::from_json(&value)));
+        }
+    }
+    Ok(0)
+}
+
+/// The file of the layer `config set` and `unset` write.
+fn layer_path(global: bool, dir: &str) -> String {
+    if global {
+        global_config_path(&host_config_home())
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        workspace_config_path(&node_path::resolve(dir))
+    }
+}
+
+fn write_layer(path: &str, layer: &PartialConfig) -> Result<(), Thrown> {
+    if let Some(parent) = Path::new(path).parent() {
+        std::fs::create_dir_all(parent).map_err(|e| Thrown::error(e.to_string()))?;
+    }
+    std::fs::write(path, stringify_yaml(&partial_config_to_js(layer)))
+        .map_err(|e| Thrown::error(e.to_string()))
+}
+
+fn layer_name(global: bool) -> &'static str {
+    if global { "global" } else { "project" }
+}
+
+/// Writes the whole actor into the one layer, leaving the rest of it as it was.
+fn config_set_actor(
+    name: &str,
+    field: ActorField,
+    value: &str,
+    global: bool,
+    dir: &str,
+) -> CmdResult {
+    let config = if global {
+        global_layer_config()?
+    } else {
+        workspace_config(&node_path::resolve(dir))?
+    };
+    let (actor, cleared) = match with_actor_field(config.actors.get(name), name, field, value) {
+        Ok(next) => next,
+        Err(message) => {
+            err_line(&message);
+            return Ok(USAGE_ERROR);
+        }
+    };
+    let path = layer_path(global, dir);
+    let mut layer = load_config_layer(Path::new(&path))?;
+    let shown = read_actor_field(&actor, field);
+    layer
+        .actors
+        .get_or_insert_with(Actors::new)
+        .insert(name.to_string(), actor);
+    write_layer(&path, &layer)?;
+    let note = if cleared.is_empty() {
+        String::new()
+    } else {
+        format!("; cleared its {}", cleared.join(" and "))
+    };
+    out_line(&format!(
+        "set actors.{name}.{} = {shown} ({}){note}",
+        field.name(),
+        layer_name(global)
+    ));
+    Ok(0)
+}
+
+pub fn config_unset(key: &str, global: bool, dir: &str) -> CmdResult {
+    if let Err(message) = parse_key(key, UNSET_ACTOR_FORMS).and_then(|k| match k {
+        ConfigKey::ActorField(..) => Err(unknown_key_message(key, UNSET_ACTOR_FORMS)),
+        _ => Ok(()),
+    }) {
+        err_line(&message);
         return Ok(USAGE_ERROR);
     }
-    out_line(&read_leaf(&config, key));
+    let path = layer_path(global, dir);
+    let mut layer = load_config_layer(Path::new(&path))?;
+    let scope = layer_name(global);
+    if !unset_config_key(&mut layer, key) {
+        out_line(&format!("{key} is not set ({scope}); nothing to unset"));
+        return Ok(0);
+    }
+    write_layer(&path, &layer)?;
+    out_line(&format!("unset {key} ({scope})"));
     Ok(0)
 }
 
 pub fn config_set(key: &str, value: &str, global: bool, dir: &str) -> CmdResult {
-    if !CONFIG_KEYS.contains(&key) {
-        err_line(&unknown_key_message(key));
-        return Ok(USAGE_ERROR);
+    match parse_key(key, SET_ACTOR_FORMS) {
+        Ok(ConfigKey::Setting) => {}
+        Ok(ConfigKey::ActorField(name, field)) => {
+            return config_set_actor(name, field, value, global, dir);
+        }
+        Ok(ConfigKey::Actor(_)) => {
+            err_line(&unknown_key_message(key, SET_ACTOR_FORMS));
+            return Ok(USAGE_ERROR);
+        }
+        Err(message) => {
+            err_line(&message);
+            return Ok(USAGE_ERROR);
+        }
     }
     let home = host_config_home();
     let global_layer = load_config_layer(&global_config_path(&home))?;
@@ -578,20 +813,11 @@ pub fn config_set(key: &str, value: &str, global: bool, dir: &str) -> CmdResult 
         }
     };
     let layer = diff_config_layer(&desired, &base, &[]);
-    let path = if global {
-        global_config_path(&home).to_string_lossy().into_owned()
-    } else {
-        workspace_config_path(&node_path::resolve(dir))
-    };
-    if let Some(parent) = Path::new(&path).parent() {
-        std::fs::create_dir_all(parent).map_err(|e| Thrown::error(e.to_string()))?;
-    }
-    std::fs::write(&path, stringify_yaml(&partial_config_to_js(&layer)))
-        .map_err(|e| Thrown::error(e.to_string()))?;
+    write_layer(&layer_path(global, dir), &layer)?;
     out_line(&format!(
         "set {key} = {} ({})",
         read_leaf(&desired, key),
-        if global { "global" } else { "project" }
+        layer_name(global)
     ));
     Ok(0)
 }

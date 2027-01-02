@@ -464,6 +464,46 @@ pub fn load_workspace_config(
     Ok(config)
 }
 
+/// Removes `key` (one of [`CONFIG_KEYS`], or `actors.<name>`) from `layer`,
+/// dropping a section that empties. `false` when the layer doesn't set it.
+pub fn unset_config_key(layer: &mut PartialConfig, key: &str) -> bool {
+    fn take<S: Default + PartialEq, T>(
+        section: &mut Option<S>,
+        leaf: impl FnOnce(&mut S) -> &mut Option<T>,
+    ) -> bool {
+        let Some(inner) = section.as_mut() else {
+            return false;
+        };
+        let removed = leaf(inner).take().is_some();
+        if removed && *inner == S::default() {
+            *section = None;
+        }
+        removed
+    }
+    match key {
+        "defaults.runner" => take(&mut layer.defaults, |d| &mut d.runner),
+        "on_findings" => layer.on_findings.take().is_some(),
+        "loop.max_iterations" => take(&mut layer.loop_, |l| &mut l.max_iterations),
+        "artifacts_dir" => layer.artifacts_dir.take().is_some(),
+        "runs.max_retained" => take(&mut layer.runs, |r| &mut r.max_retained),
+        "runs.auto_name" => take(&mut layer.runs, |r| &mut r.auto_name),
+        "runs.max_attachment_mb" => take(&mut layer.runs, |r| &mut r.max_attachment_mb),
+        _ => {
+            let Some(name) = key.strip_prefix("actors.") else {
+                return false;
+            };
+            let Some(actors) = layer.actors.as_mut() else {
+                return false;
+            };
+            let removed = actors.remove(name).is_some();
+            if removed && actors.is_empty() {
+                layer.actors = None;
+            }
+            removed
+        }
+    }
+}
+
 /// The config as the JS object `stringifyYaml` writes: keys in declaration
 /// order, `null` for an unset `runs.max_retained`.
 pub fn config_to_js(config: &WorkspaceConfig) -> crate::jsval::JsValue {

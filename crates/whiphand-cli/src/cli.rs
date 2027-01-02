@@ -394,7 +394,8 @@ pub fn build_cli() -> Command {
                     sub(
                         "get",
                         "print the resolved config, or one dotted key (defaults.runner, on_findings, \
-                         loop.max_iterations, artifacts_dir, runs.max_retained, runs.auto_name, runs.max_attachment_mb)",
+                         loop.max_iterations, artifacts_dir, runs.max_retained, runs.auto_name, runs.max_attachment_mb, \
+                         actors.<name>, actors.<name>.runner|model|effort)",
                     )
                     .arg(
                         Arg::new("key")
@@ -410,17 +411,39 @@ pub fn build_cli() -> Command {
                 .subcommand(
                     sub(
                         "set",
-                        "set one config key, in the workspace layer or (with --global) the shared one",
+                        "set one config key or actors.<name>.runner|model|effort, in the workspace layer \
+                         or (with --global) the shared one",
                     )
                     .arg(Arg::new("key").required(true).help("dotted config key"))
                     .arg(
                         Arg::new("value")
                             .required(true)
-                            .help("value to set; 'null' clears runs.max_retained to keep every run"),
+                            .help(
+                                "value to set; 'null' clears runs.max_retained to keep every run, \
+                                 or an actor's model or effort",
+                            ),
                     )
                     .arg(flag(
                         "global",
                         "write the global layer instead of this workspace's own",
+                    ))
+                    .arg(dir_option("working folder"))
+                    .arg(extra()),
+                )
+                .subcommand(
+                    sub(
+                        "unset",
+                        "remove one config key or actors.<name> from the workspace layer or (with --global) \
+                         the shared one",
+                    )
+                    .arg(
+                        Arg::new("key")
+                            .required(true)
+                            .help("dotted config key, or actors.<name>"),
+                    )
+                    .arg(flag(
+                        "global",
+                        "remove it from the global layer instead of this workspace's own",
                     ))
                     .arg(dir_option("working folder"))
                     .arg(extra()),

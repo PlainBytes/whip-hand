@@ -201,10 +201,27 @@ whiphand config get                        # the resolved config
 whiphand config get loop.max_iterations    # one dotted key
 whiphand config set runs.max_retained 50   # the workspace layer
 whiphand config set defaults.runner copilot --global
+whiphand config get actors.reviewer        # one actor, as YAML
+whiphand config get actors.reviewer.model  # one field; null when unset
+whiphand config set actors.reviewer.model sonnet
+whiphand config unset runs.max_retained    # back to what it inherits
+whiphand config unset actors.reviewer --global
 ```
 
-`get --global` reads only the global layer. `set --global` writes it. `null` clears
-`runs.max_retained` to keep every run.
+`get --global` reads only the global layer, over the built-in defaults. `set --global` and
+`unset --global` write it. `null` clears `runs.max_retained` to keep every run.
+
+[Actors](configuration.md#actors) are addressed as `actors.<name>`:
+
+- `set actors.<name>.runner|model|effort` starts from the actor as it resolves at that level and
+  writes all of it to the layer.
+- Setting `runner` on a new name creates the actor. Setting it to a different harness clears the
+  actor's model and effort, and the output says so.
+- `model` and `effort` need an existing actor. `null` clears them.
+
+`unset <key>` takes any settings key or `actors.<name>` (not a single actor field) and removes it
+from that one layer: a custom actor is gone, and anything else returns to what it inherits. When
+the layer doesn't set the key, `unset` says so and changes nothing.
 
 ### update
 

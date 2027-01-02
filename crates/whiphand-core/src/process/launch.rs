@@ -504,6 +504,38 @@ pub async fn pipe_child(mut child: Child, mut opts: PipeOptions<'_>) -> io::Resu
     Ok(code)
 }
 
+/// Which headless output goes where (`routeHeadless`): decided once from the
+/// spec. A structured progress stream that someone reads belongs to the line
+/// reader alone, so it is neither echoed nor captured; stderr is always
+/// forwarded and, unless the capture asks for stdout only, captured.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeadlessRouting {
+    pub progress: bool,
+    pub capture: Option<(String, Vec<ChildStream>)>,
+}
+
+/// `capture` is the spec's `(path, streams)`, `streams` being `stdout` or `both` (the default).
+pub fn route_headless(
+    has_progress: bool,
+    capture: Option<(&str, Option<&str>)>,
+    has_line_reader: bool,
+) -> HeadlessRouting {
+    let progress = has_progress && has_line_reader;
+    let capture = capture.map(|(path, streams)| {
+        let wanted = if streams.unwrap_or("both") == "both" {
+            vec![ChildStream::Stdout, ChildStream::Stderr]
+        } else {
+            vec![ChildStream::Stdout]
+        };
+        let kept = wanted
+            .into_iter()
+            .filter(|s| !(progress && *s == ChildStream::Stdout))
+            .collect();
+        (path.to_string(), kept)
+    });
+    HeadlessRouting { progress, capture }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -635,36 +667,4 @@ mod tests {
         let gone = unsafe { libc::kill(grandchild, 0) } != 0;
         assert!(gone, "grandchild {grandchild} survived");
     }
-}
-
-/// Which headless output goes where (`routeHeadless`): decided once from the
-/// spec. A structured progress stream that someone reads belongs to the line
-/// reader alone, so it is neither echoed nor captured; stderr is always
-/// forwarded and, unless the capture asks for stdout only, captured.
-#[derive(Clone, Debug, PartialEq)]
-pub struct HeadlessRouting {
-    pub progress: bool,
-    pub capture: Option<(String, Vec<ChildStream>)>,
-}
-
-/// `capture` is the spec's `(path, streams)`, `streams` being `stdout` or `both` (the default).
-pub fn route_headless(
-    has_progress: bool,
-    capture: Option<(&str, Option<&str>)>,
-    has_line_reader: bool,
-) -> HeadlessRouting {
-    let progress = has_progress && has_line_reader;
-    let capture = capture.map(|(path, streams)| {
-        let wanted = if streams.unwrap_or("both") == "both" {
-            vec![ChildStream::Stdout, ChildStream::Stderr]
-        } else {
-            vec![ChildStream::Stdout]
-        };
-        let kept = wanted
-            .into_iter()
-            .filter(|s| !(progress && *s == ChildStream::Stdout))
-            .collect();
-        (path.to_string(), kept)
-    });
-    HeadlessRouting { progress, capture }
 }

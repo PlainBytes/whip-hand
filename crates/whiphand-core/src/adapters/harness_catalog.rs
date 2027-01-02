@@ -880,8 +880,13 @@ fn cell_for<T>(
 
 impl HarnessCatalog {
     pub async fn mcp_servers(&self, runner: Adapter, workdir: &str, refresh: bool) -> McpList {
-        let cell = cell_for(&self.mcp, (runner, workdir.to_string()), refresh);
-        cell.get_or_init(|| list_mcp_servers(runner, workdir))
+        self.mcp_servers_with(runner, &Ctx::live(workdir), refresh)
+            .await
+    }
+
+    async fn mcp_servers_with(&self, runner: Adapter, ctx: &Ctx, refresh: bool) -> McpList {
+        let cell = cell_for(&self.mcp, (runner, ctx.workdir.clone()), refresh);
+        cell.get_or_init(|| list_mcp_servers_with(runner, ctx))
             .await
             .clone()
     }
@@ -1293,24 +1298,30 @@ esac"#,
     #[tokio::test]
     async fn the_cache_serves_the_second_call_and_refresh_rereads() {
         let root = tempfile::tempdir().unwrap();
-        let wd = s(&root.path().join("work"));
+        let c = ctx(root.path());
         write(
             root.path(),
             "work/opencode.json",
             r#"{"mcp":{"one":{"type":"local"}}}"#,
         );
         let cat = HarnessCatalog::default();
-        let first = cat.mcp_servers(Adapter::Opencode, &wd, false).await;
+        let first = cat.mcp_servers_with(Adapter::Opencode, &c, false).await;
         assert_eq!(first.servers.len(), 1);
         write(
             root.path(),
             "work/opencode.json",
             r#"{"mcp":{"one":{},"two":{}}}"#,
         );
-        assert_eq!(cat.mcp_servers(Adapter::Opencode, &wd, false).await, first);
-        let fresh = cat.mcp_servers(Adapter::Opencode, &wd, true).await;
+        assert_eq!(
+            cat.mcp_servers_with(Adapter::Opencode, &c, false).await,
+            first
+        );
+        let fresh = cat.mcp_servers_with(Adapter::Opencode, &c, true).await;
         assert_eq!(fresh.servers.len(), 2);
-        assert_eq!(cat.mcp_servers(Adapter::Opencode, &wd, false).await, fresh);
+        assert_eq!(
+            cat.mcp_servers_with(Adapter::Opencode, &c, false).await,
+            fresh
+        );
     }
 
     #[test]

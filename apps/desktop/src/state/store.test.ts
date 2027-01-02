@@ -741,6 +741,17 @@ describe('applyWhiphandEvent: headless step progress', () => {
     expect(job.activityTail).toEqual([{ stepId: 'impl', text: 'Edit runner.ts' }]);
   });
 
+  it('keeps a long tool call whole in the feed and short as the last action', () => {
+    const { applyWhiphandEvent } = useAppStore.getState();
+    const target = 'x'.repeat(500);
+    applyWhiphandEvent(start('impl'));
+    applyWhiphandEvent(progress('impl', { kind: 'tool', tool: 'Bash', target }));
+
+    const job = useAppStore.getState().jobs['j1'];
+    expect(job.activityTail).toEqual([{ stepId: 'impl', text: `Bash ${target}` }]);
+    expect(job.steps['impl'].progress?.lastAction).toBe(`Bash ${'x'.repeat(119)}…`);
+  });
+
   it('shows prose in the feed but never as the last action', () => {
     const { applyWhiphandEvent } = useAppStore.getState();
     applyWhiphandEvent(start('impl'));

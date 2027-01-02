@@ -31,7 +31,7 @@ import {
 import type { AppState as AppStateData, RunRestrictionOverrides, WindowsPty } from '../shared/protocol.gen.ts';
 import type { LogRow } from '../shared/log-rows.ts';
 import {
-  mergeUsage, nextSpawn, progressActionText, reportUsage, summarizeEvent, withoutUsage, type SpawnUsage,
+  lastActionText, mergeUsage, nextSpawn, progressActionText, reportUsage, summarizeEvent, withoutUsage, type SpawnUsage,
 } from '../shared/log-rows.ts';
 import { preselect, type PendingAttachment, type RunAgain } from '../lib/new-run-draft.ts';
 import { releaseThumbnail } from '../lib/draft-thumbnails.ts';
@@ -553,7 +553,7 @@ function applyProgress(job: JobState, stepId: string, progress: StepProgress): J
 
   const key = withFeed.currentExecution[stepId];
   const current = key === undefined ? undefined : withFeed.steps[key]?.progress;
-  return patchCurrent(withFeed, stepId, { progress: { ...current, lastAction: text } });
+  return patchCurrent(withFeed, stepId, { progress: { ...current, lastAction: lastActionText(progress) } });
 }
 
 /**

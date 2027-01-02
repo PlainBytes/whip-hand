@@ -590,6 +590,14 @@ mod tests {
     }
 
     #[test]
+    fn a_long_tool_call_prints_in_full() {
+        let c = capture();
+        let command = "x".repeat(500);
+        c.render(json!({ "type": "step:progress", "stepId": "impl", "progress": { "kind": "tool", "tool": "Bash", "target": command } }));
+        assert_eq!(c.out(), [format!("  Bash {command}")]);
+    }
+
+    #[test]
     fn a_finished_step_summarises_turns_elapsed_and_cost() {
         let c = capture();
         c.render(start_headless());

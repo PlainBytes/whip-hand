@@ -15,6 +15,9 @@ pub const MAX_LOG_LINE_BYTES: usize = 8 * 1024;
 
 const TRUNCATED_MARKER: &str = "…[truncated]";
 
+/// A tool target's budget in a step's last action, in UTF-16 units.
+pub const LAST_ACTION_TARGET_MAX: usize = 120;
+
 /// Injected by command steps, never a workflow-declared secret, so never redacted.
 const WHIPHAND_ENV_KEYS: &[&str] = &[
     "WHIPHAND_RUN_DIR",
@@ -120,6 +123,23 @@ pub fn progress_action_text(progress: &JsObject) -> String {
     } else {
         format!("{} {}", s(progress.prop("tool")), s(target))
     }
+}
+
+/// `progress_action_text` with its target cut short: what a step keeps as its
+/// one-line last action.
+pub fn last_action_text(progress: &JsObject) -> String {
+    let JsValue::Str(target) = progress.prop("target") else {
+        return progress_action_text(progress);
+    };
+    let units: Vec<u16> = target.encode_utf16().collect();
+    if units.len() <= LAST_ACTION_TARGET_MAX {
+        return progress_action_text(progress);
+    }
+    format!(
+        "{} {}…",
+        s(progress.prop("tool")),
+        String::from_utf16_lossy(&units[..LAST_ACTION_TARGET_MAX - 1])
+    )
 }
 
 /// The token counters a claude `usage` report carries, all four optional.
@@ -771,6 +791,28 @@ mod tests {
         assert_eq!(
             r.text,
             "spawn claude (headless), 2 arg(s), prompt 2 KB, env: {TOKEN=<redacted>} [main]"
+        );
+    }
+
+    #[test]
+    fn the_last_action_cuts_a_target_over_its_limit() {
+        let call = |target: &str| obj! { "kind" => "tool", "tool" => "Bash", "target" => target };
+        let fits = "x".repeat(120);
+        assert_eq!(last_action_text(&call(&fits)), format!("Bash {fits}"));
+        assert_eq!(
+            last_action_text(&call(&"x".repeat(121))),
+            format!("Bash {}…", "x".repeat(119))
+        );
+        // A surrogate pair split by the cut.
+        let split = format!("{}😀y", "x".repeat(118));
+        assert_eq!(
+            last_action_text(&call(&split)),
+            format!("Bash {}\u{FFFD}…", "x".repeat(118))
+        );
+        assert_eq!(progress_action_text(&call(&split)), format!("Bash {split}"));
+        assert_eq!(
+            last_action_text(&obj! { "kind" => "tool", "tool" => "Bash" }),
+            "Bash"
         );
     }
 

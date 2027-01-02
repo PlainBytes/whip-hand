@@ -178,6 +178,14 @@ runner changing its output must degrade what the UI shows rather than take a run
 `parity/fixtures/progress/` holds a recorded run per runner, which is what turns that
 drift into a failing test instead of a silently blank panel.
 
+A `tool` report's `target` is the whole command, path or query, with whitespace collapsed to
+single spaces so it stays one row. Only a safety limit cuts it (`PROGRESS_TARGET_MAX`, 8 ×
+1024 UTF-16 units, ending in `…`). That full text is what the desktop's activity feed, the
+logs, the TUI log and `whiphand run` get (a `run.log` line still has its own byte limit, and
+the TUI cuts a row at the screen edge). The short text is a step's `lastAction`, stored in
+`run.json` and shown on its step pill: its target is cut to 120 units
+(`last_action_text` in `log_rows.rs`, `lastActionText` in `shared/log-rows.ts`).
+
 A `usage` report is that spawn's running total. claude's comes from its closing `result`
 event: `turns` and `costUsd`, plus the token counts from its `usage` (`inputTokens`,
 `cacheReadTokens`, `cacheWriteTokens` for `cache_creation_input_tokens`, `outputTokens`) and

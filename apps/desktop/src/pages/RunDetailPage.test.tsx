@@ -1921,6 +1921,8 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect(feed).toHaveTextContent('Read runner.ts');
     expect(feed).toHaveTextContent('The headless branch spawns without flags.');
     expect(screen.getByTestId('run-panel-logs')).not.toContainElement(feed);
+    // A long row wraps rather than scrolling sideways.
+    for (const row of feed.children) expect(row).toHaveStyle({ overflowWrap: 'anywhere' });
   });
 
   it('pulls the view to the Terminal when a headless step starts reporting', async () => {

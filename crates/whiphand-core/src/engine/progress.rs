@@ -8,8 +8,9 @@ use crate::js::{is_js_whitespace, string_to_number};
 use crate::jsval::{self, JsObject, JsValue, ObjExt};
 use crate::obj;
 
-/// Targets are truncated here so no renderer has to think about a 400-char command.
-pub const PROGRESS_TARGET_MAX: usize = 120;
+/// A safety limit on a tool call's target, in UTF-16 units. Renderers show the
+/// whole target; the short form is `log_rows::last_action_text`'s business.
+pub const PROGRESS_TARGET_MAX: usize = 8 * 1024;
 
 const TARGET_KEYS: [&str; 7] = [
     "file_path",
@@ -583,6 +584,43 @@ mod tests {
         assert_eq!(
             progress_error_message(ProgressFormat::ClaudeStreamJson, quota),
             None
+        );
+    }
+
+    fn bash_target(command: &str) -> String {
+        let line = serde_json::json!({
+            "type": "assistant",
+            "message": { "content": [
+                { "type": "tool_use", "name": "Bash", "input": { "command": command } },
+            ] },
+        });
+        let progress = ProgressParser::new(ProgressFormat::ClaudeStreamJson)
+            .parse(&line.to_string())
+            .unwrap();
+        progress.str_prop("target").unwrap().to_string()
+    }
+
+    #[test]
+    fn a_long_tool_target_is_carried_whole() {
+        for len in [121, PROGRESS_TARGET_MAX] {
+            let command = "x".repeat(len);
+            assert_eq!(bash_target(&command), command);
+        }
+    }
+
+    #[test]
+    fn a_target_over_the_safety_limit_is_cut_to_it() {
+        let target = bash_target(&"x".repeat(PROGRESS_TARGET_MAX + 1));
+        assert_eq!(target.encode_utf16().count(), PROGRESS_TARGET_MAX);
+        assert_eq!(target, format!("{}…", "x".repeat(PROGRESS_TARGET_MAX - 1)));
+    }
+
+    #[test]
+    fn a_tool_target_stays_one_row() {
+        let command = format!("  echo a\n\n\techo   {}\r\n", "b".repeat(200));
+        assert_eq!(
+            bash_target(&command),
+            format!("echo a echo {}", "b".repeat(200))
         );
     }
 

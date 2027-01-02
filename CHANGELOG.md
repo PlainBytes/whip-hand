@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Tool calls in full
+
+- A headless step's tool calls (`Bash <command>`, `Read <path>`) are no longer cut at 120
+  characters in the desktop's Terminal and Logs tabs, `run.log`, the TUI log or `whiphand run`.
+  Long rows wrap in the Terminal tab. A step's last action, shown on its pill, stays short.
+
 ### The desktop app on macOS
 
 - The desktop app now ships for macOS on Apple silicon as `Whiphand_<version>_aarch64.dmg`. It is

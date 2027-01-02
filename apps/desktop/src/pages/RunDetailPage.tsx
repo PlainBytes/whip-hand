@@ -1977,7 +1977,8 @@ export function RunDetailPage({
                 // those are on its pill.
                 <EmptyState>No output yet.</EmptyState>
               ) : activityTail.map((entry, idx) => (
-                <div key={idx}>
+                // A tool call is shown whole, so a long one wraps, even mid-path.
+                <div key={idx} style={{ overflowWrap: 'anywhere' }}>
                   <span style={{ color: 'var(--colorNeutralForeground3)' }}>{entry.stepId}</span>
                   {' '}
                   {entry.text}

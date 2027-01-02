@@ -54,8 +54,7 @@ steps:
         steps:
           - id: plan
             kind: agent
-            runner: claude
-            model: opus
+            actor: planner
             mode: interactive
             # The stage files go in the run folder, not the repo, so the planner should
             # change nothing in the repository. `writes: true` is still needed (without it
@@ -66,7 +65,8 @@ steps:
             writes: true
             allow_paths: ["{{ run.dir }}/**"]
             # The human is there: keep their plugins and MCP servers ({ deny: [] }
-            # restricts nothing), their built-in tools and their effort.
+            # restricts nothing), their built-in tools and, unless the planner actor sets one,
+            # their effort.
             plugins: { deny: [] }
             mcp: { deny: [] }
             # 'collect-verify' and 'approve-verify' are later steps of the enclosing
@@ -182,9 +182,7 @@ steps:
                 # `replan`), and the stage is built again from the reworked plan.
                 inputs: [stage, checks, review]
                 kind: agent
-                runner: claude
-                model: sonnet
-                effort: medium
+                actor: executor
                 mode: headless
                 writes: true
                 tools: [read, search, edit, shell]
@@ -268,9 +266,7 @@ steps:
             inputs: [stage, execute, checks]
             verdict: true
             kind: agent
-            runner: claude
-            model: opus
-            effort: high
+            actor: reviewer
             mode: headless
             writes: false
             tools: [read, search, shell]

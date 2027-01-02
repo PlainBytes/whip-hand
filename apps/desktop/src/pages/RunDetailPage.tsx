@@ -546,7 +546,8 @@ export function RunDetailPage({
     // The Logs tab's own scroller follows `followLogs` instead — see the
     // effect keyed on the last filtered row's identity below, which can
     // release "follow" when a human scrolls up mid-investigation; this one can't.
-  }, [job?.activityTail.length]);
+    // Keyed on the array itself: at the line cap its length stops changing.
+  }, [job?.activityTail]);
 
   const steps: StepState[] = useMemo(() => mergeSteps(manifest, job), [job, manifest]);
   const currentStepIndex = useMemo(() => findCurrentStepIndex(steps), [steps]);
@@ -623,33 +624,35 @@ export function RunDetailPage({
   const showSessionEndedNote = !!job && job.ptyExited && ptyStepDone;
 
   /**
-   * Whether a headless step is running right now. A headless step talks
-   * through a progress stream instead of a pty, but it is no less "the session
-   * running right now", so this tab holds its feed — and keeps holding it in
-   * the gap where step:start has emptied the feed and the first line has not
-   * arrived, rather than dropping to "no live session".
+   * Whether a step that narrates into the feed is running right now: a headless
+   * agent step, which talks through a progress stream instead of a pty, or a
+   * command step, whose output arrives line by line. Either is no less "the
+   * session running right now", so this tab holds its feed — and keeps holding
+   * it in the gap where step:start has emptied the feed and the first line has
+   * not arrived, rather than dropping to "no live session".
    *
    * Found by searching the executions rather than reusing `currentStep`, which
    * is the *first* running row and inside a loop is the loop itself — a
    * container reports nothing, so deriving from it made the tab claim there was
    * no live session for every workflow whose headless steps live in a loop.
-   * Command and manual steps are excluded for the same reason: they have no
-   * progress stream. The interactive step is excluded because the terminal
-   * speaks for it.
+   * Manual steps are excluded for the same reason: they report nothing. The
+   * interactive step is excluded because the terminal speaks for it.
    */
-  const hasHeadlessStep = useMemo(() => steps.some(step => (
+  const hasFeedStep = useMemo(() => steps.some(step => (
     step.status === 'running'
-    && (step.kind ?? 'agent') === 'agent'
-    && step.mode !== 'interactive'
-    && step.id !== job?.ptyStepId
+    && (step.kind === 'command' || (
+      (step.kind ?? 'agent') === 'agent'
+      && step.mode !== 'interactive'
+      && step.id !== job?.ptyStepId
+    ))
   )), [steps, job?.ptyStepId]);
   const activityTail = job?.activityTail ?? [];
 
   // Keyed on ptyStepId, not on the live ptyActive flag: once a session has
   // existed the terminal stays the sensible landing tab, and the view doesn't
-  // jump back to Logs the moment the pty exits. A headless step that has
-  // started reporting pulls the view the same way, for the same reason — and
-  // like the pty it never overrides a tab the user picked.
+  // jump back to Logs the moment the pty exits. A headless or command step
+  // that has started reporting pulls the view the same way, for the same reason
+  // — and like the pty it never overrides a tab the user picked.
   const hadSession = job?.ptyStepId !== undefined;
   // hasNarrated, not the feed's length: the feed empties at every step:start,
   // and the view must not bounce back to Logs in the gap that leaves.
@@ -1946,9 +1949,9 @@ export function RunDetailPage({
               sizing={terminalGuest ? 'follow' : 'fit'}
               onResize={(cols, rows) => void client.request('ptyResize', { jobId: effectiveJobId, cols, rows })}
             />
-          ) : hasHeadlessStep || activityTail.length > 0 ? (
-            // A headless step has no pty, but it is still the session running
-            // right now — so this tab narrates it rather than saying there is
+          ) : hasFeedStep || activityTail.length > 0 ? (
+            // A headless or command step has no pty, but it is still the session
+            // running right now — so this tab narrates it rather than saying there is
             // nothing here.
             //
             // Ahead of the session-ended note deliberately: ptyExited latches
@@ -1981,7 +1984,14 @@ export function RunDetailPage({
                 <div key={idx} style={{ overflowWrap: 'anywhere' }}>
                   <span style={{ color: 'var(--colorNeutralForeground3)' }}>{entry.stepId}</span>
                   {' '}
-                  {entry.text}
+                  <span
+                    style={{
+                      ...(entry.command ? { whiteSpace: 'pre-wrap' as const } : {}),
+                      ...(entry.stream === 'stderr' ? { color: 'var(--colorPaletteRedForeground1)' } : {}),
+                    }}
+                  >
+                    {entry.text}
+                  </span>
                 </div>
               ))}
             </div>

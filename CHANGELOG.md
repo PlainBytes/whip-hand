@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Command steps in the Terminal tab
+
+- The desktop's Terminal tab now shows a running command step: its command line and live output,
+  with stderr coloured. It said "No live session." before. The Logs tab is unchanged.
+
 ### Tool calls in full
 
 - A headless step's tool calls (`Bash <command>`, `Read <path>`) are no longer cut at 120

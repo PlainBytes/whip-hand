@@ -221,12 +221,17 @@ as a side effect. `step:done` always follows, so a finished step's summary is du
 
 In the desktop app these reports land on the **Terminal tab**, which is the single "what is
 running right now" surface: the xterm while an interactive step holds a pty, and otherwise
-the running headless step's feed. A dead session never outranks live work there — an
+the running step's feed: a headless agent step's reports, or a command step's
+command line (`$ …`, from `step:spawn`) and its output (`step:log`, stderr coloured as the
+Logs tab does it). An agent step's `step:log` lines stay in the Logs tab, and the Logs tab
+keeps everything as the run's audit record. A dead session never outranks live work there — an
 interactive step followed by headless ones is the ordinary workflow shape. The feed clears
 at every `step:start`, so it only ever shows the step running now, and every line is
 prefixed with the id of the step that wrote it. It is live-only: a run reopened or started
 from `whiphand run` has no feed until the next line arrives, because the manifest keeps each
-step's summary, not its transcript.
+step's summary, not its transcript. A command step's output is not in the event replay
+either, so a window keeps the lines it already has when it reconnects during the same step,
+and one that first attaches partway through shows lines from then on.
 
 The tab carries **output only**. Which step is running, how long it has been going, what
 phase it is in and what it has spent are facts *about* a step, so they live on that step's

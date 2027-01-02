@@ -159,10 +159,14 @@ export interface StepState {
   inferred?: boolean;
 }
 
-/** One line of a running headless step's transcript. */
+/** One line of the running step's live feed: an agent's transcript, or a command and its output. */
 export interface ActivityLine {
   stepId: string;
   text: string;
+  /** Which stream a command's output line came from. */
+  stream?: 'stdout' | 'stderr';
+  /** Set on a command step's lines, whose spaces and line breaks the page keeps. */
+  command?: boolean;
 }
 
 // executionKey is imported from shared/execution-key.ts and re-exported here so
@@ -247,13 +251,16 @@ export interface JobState {
    */
   logRows: LogRow[];
   /**
-   * Live transcript of the step running now. Live-only by design: the run
+   * Live feed of the step running now: an agent step's transcript, or a
+   * command step's command line and output. Live-only by design: the run
    * manifest persists each step's summary, not its prose, so this is gone on
    * reload — which is why nothing but the feed itself depends on it. Capped
    * like logTail, and for the same reason, and cleared at every step:start so
    * it only ever shows the step running now; each line carries its own step id.
    */
   activityTail: ActivityLine[];
+  /** The step:start the feed belongs to, so an event replay can tell whether it is still current. */
+  activityStart?: { stepId: string; ts: string };
   /**
    * True once anything in this run has reported a line. Latched: activityTail
    * empties at every step:start, and without this the Terminal tab would fall
@@ -310,7 +317,7 @@ export interface JobState {
 const LOG_TAIL_CAP = 2000;
 /** Same budget as logTail, and for the same reason — see JobState.logRows. */
 const LOG_ROWS_CAP = LOG_TAIL_CAP;
-/** The activity feed is prose and tool calls, so the same line budget suits it. */
+/** The activity feed is lines too, so the same line budget suits it. */
 const ACTIVITY_TAIL_CAP = LOG_TAIL_CAP;
 
 // Cap on ptyDataBuffer's total size, approximated by summed base64 string
@@ -383,13 +390,14 @@ interface PendingAppends {
   job: JobState;
   logTail: LogLine[];
   logRows: LogRow[];
+  activity: ActivityLine[];
   pty: { data: string; seq?: number }[];
 }
 
-function appendPending({ job, logTail, logRows, pty }: PendingAppends): JobState {
-  if (logTail.length === 0 && logRows.length === 0 && pty.length === 0) return job;
+function appendPending({ job, logTail, logRows, activity, pty }: PendingAppends): JobState {
+  if (logTail.length === 0 && logRows.length === 0 && activity.length === 0 && pty.length === 0) return job;
   return {
-    ...job,
+    ...appendActivity(job, activity),
     ...(logTail.length === 0 ? {} : { logTail: appendCapped(job.logTail, logTail, LOG_TAIL_CAP) }),
     ...(logRows.length === 0 ? {} : { logRows: appendCapped(job.logRows, logRows, LOG_ROWS_CAP) }),
     ...(pty.length === 0 ? {} : appendPtyChunks(job, pty)),
@@ -400,6 +408,23 @@ function appendPending({ job, logTail, logRows, pty }: PendingAppends): JobState
 function appendCapped<T>(tail: readonly T[], added: readonly T[], cap: number): T[] {
   const next = tail.concat(added);
   return next.length > cap ? next.slice(next.length - cap) : next;
+}
+
+function appendActivity(job: JobState, lines: readonly ActivityLine[]): JobState {
+  if (lines.length === 0) return job;
+  return { ...job, activityTail: appendCapped(job.activityTail, lines, ACTIVITY_TAIL_CAP) };
+}
+
+/** Whether the execution `stepId`'s events land on now is a command step's. */
+function isCommandStep(job: JobState, stepId: string): boolean {
+  const key = job.currentExecution[stepId];
+  return key !== undefined && job.steps[key]?.kind === 'command';
+}
+
+/** The feed line for a `step:log` event, if it is a command step's; an agent step's output stays in the Logs tab. */
+function commandOutputLine(job: JobState, event: WhiphandEventParams['event']): ActivityLine | undefined {
+  if (event.type !== 'step:log' || !isCommandStep(job, event.stepId)) return undefined;
+  return { stepId: event.stepId, text: event.line, stream: event.stream, command: true };
 }
 
 /**
@@ -544,11 +569,7 @@ function applyProgress(job: JobState, stepId: string, progress: StepProgress): J
   }
 
   const text = progress.kind === 'tool' ? progressActionText(progress) : progress.text;
-  const activityTail = [...job.activityTail, { stepId, text }];
-  if (activityTail.length > ACTIVITY_TAIL_CAP) {
-    activityTail.splice(0, activityTail.length - ACTIVITY_TAIL_CAP);
-  }
-  const withFeed = { ...job, activityTail, hasNarrated: true };
+  const withFeed = { ...appendActivity(job, [{ stepId, text }]), hasNarrated: true };
   if (progress.kind === 'text') return withFeed;
 
   const key = withFeed.currentExecution[stepId];
@@ -676,7 +697,7 @@ export function reduceJobEvent(job: JobState, params: WhiphandEventParams): JobS
       // A new step gets a clean feed: the tab narrates the step running now,
       // so lines from the step that just ended must not linger under it.
       // hasNarrated deliberately survives — see its declaration.
-      job = { ...job, activityTail: [] };
+      job = { ...job, activityTail: [], activityStart: { stepId: event.stepId, ts: params.ts } };
       job = upsertStep(job, event.stepId, {
         kind: event.kind,
         loopId: event.loopId,
@@ -701,6 +722,11 @@ export function reduceJobEvent(job: JobState, params: WhiphandEventParams): JobS
       const key = job.currentExecution[event.stepId];
       const spawnUsage = nextSpawn(key === undefined ? undefined : job.steps[key]?.spawnUsage);
       job = patchCurrent(job, event.stepId, { phase: event.phase, ...(spawnUsage === undefined ? {} : { spawnUsage }) });
+      if (isCommandStep(job, event.stepId)) {
+        // A command step's argv is its shell and flags, then the command itself.
+        job = appendActivity(job, [{ stepId: event.stepId, text: `$ ${event.spec.argv.at(-1) ?? ''}`, command: true }]);
+        job = { ...job, hasNarrated: true };
+      }
       break;
     }
     case 'step:artifact':
@@ -842,9 +868,12 @@ export function reduceJobEvent(job: JobState, params: WhiphandEventParams): JobS
       if (degradations !== job.degradations) job = { ...job, degradations };
       break;
     }
-    case 'step:log':
+    case 'step:log': {
       job = { ...job, logRows: appendCapped(job.logRows, [stepLogRow(params)], LOG_ROWS_CAP) };
+      const line = commandOutputLine(job, event);
+      if (line !== undefined) job = appendActivity(job, [line]);
       break;
+    }
     case 'step:artifact-missing':
     case 'step:timeout':
     case 'step:retry':
@@ -1212,6 +1241,16 @@ function withEventReplay(current: JobState, events: WhiphandEventParams[]): JobS
   ));
   for (const event of racedAhead) fold = reduceJobEvent(fold, event);
 
+  // A replay carries no step:log, so the rebuilt feed of a command step holds
+  // no output. While the replay ends on the start the current feed belongs to,
+  // the current one is the fuller of the two — unless it is still empty, when
+  // the rebuilt one may hold the command line this client missed.
+  const keepFeed = current.activityTail.length > 0
+    && fold.activityStart !== undefined
+    && fold.activityStart.stepId === current.activityStart?.stepId
+    && fold.activityStart.ts === current.activityStart.ts
+    && isCommandStep(fold, fold.activityStart.stepId);
+
   const next: JobState = {
     ...current,
     // listJobs leaves runId out until a run ends (the agent only records it
@@ -1225,7 +1264,8 @@ function withEventReplay(current: JobState, events: WhiphandEventParams[]): JobS
     currentExecution: fold.currentExecution,
     finished: fold.finished,
     errorMessage: fold.errorMessage,
-    activityTail: fold.activityTail,
+    activityTail: keepFeed ? current.activityTail : fold.activityTail,
+    activityStart: fold.activityStart,
     hasNarrated: current.hasNarrated || fold.hasNarrated,
     // Only cleared when the fold says the run actually ended — reduceJobEvent
     // never sets pendingManual itself either way, so this is the one field
@@ -1382,7 +1422,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const entry = (jobId: string) => {
       let found = pending.get(jobId);
       if (!found) {
-        found = { job: state.jobs[jobId] ?? emptyJob(jobId), logTail: [], logRows: [], pty: [] };
+        found = { job: state.jobs[jobId] ?? emptyJob(jobId), logTail: [], logRows: [], activity: [], pty: [] };
         pending.set(jobId, found);
       }
       return found;
@@ -1402,11 +1442,16 @@ export const useAppStore = create<AppState>((set, get) => ({
             target.job = reduceJobEvent(appendPending(target), item.params);
             target.logRows = [];
             target.logTail = [];
+            target.activity = [];
             target.pty = [];
             break;
           }
           target.job = adoptEventIdentity(target.job, item.params);
           target.logRows.push(stepLogRow(item.params));
+          {
+            const line = commandOutputLine(target.job, item.params.event);
+            if (line !== undefined) target.activity.push(line);
+          }
           break;
       }
     }

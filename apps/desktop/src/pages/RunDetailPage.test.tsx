@@ -1537,7 +1537,10 @@ describe('RunDetailPage: cycles and manual steps', () => {
 
     // The run is hard-blocked, so the review opens itself rather than waiting
     // to be found — and the tabs are gone while it is up.
-    expect(await screen.findByTestId('review-overlay')).toBeInTheDocument();
+    // Visible, not merely present: the overlay mounts hidden beside the pending
+    // bar for one render, and both carry the title then.
+    const overlay = await screen.findByTestId('review-overlay');
+    await waitFor(() => expect(overlay).toBeVisible());
     expect(screen.getByText('Ship it?')).toBeInTheDocument();
     // Hidden rather than unmounted, so an artifact open in edit mode behind it
     // keeps its edits and the terminal keeps its buffer.
@@ -1977,7 +1980,7 @@ describe('RunDetailPage: cycles and manual steps', () => {
 
   it('shows no activity feed for a run that never reported any', async () => {
     const { transport } = renderRunDetail('job-noactivity');
-    emitWhiphandEvent(transport, 'job-noactivity', 'run-noactivity', { type: 'step:start', stepId: 'tests', kind: 'command' }, 't1');
+    emitWhiphandEvent(transport, 'job-noactivity', 'run-noactivity', { type: 'step:start', stepId: 'tests', kind: 'manual' }, 't1');
     await respondGetRun(transport, {
       runId: 'run-noactivity', runDir: '/ws/.whiphand/runs/run-noactivity', status: 'running', artifacts: [],
       steps: [{ id: 'tests', status: 'running' }],
@@ -2305,9 +2308,114 @@ describe('RunDetailPage: cycles and manual steps', () => {
     expect(screen.getByTestId('run-panel-terminal')).toBeVisible();
   });
 
+  async function startCommandStep(jobId: string, runId: string) {
+    const { transport } = renderRunDetail(jobId);
+    emitWhiphandEvent(transport, jobId, runId, { type: 'step:start', stepId: 'tests', kind: 'command' }, 't1');
+    await respondGetRun(transport, {
+      runId, runDir: `/ws/.whiphand/runs/${runId}`, status: 'running', artifacts: [],
+      steps: [{ id: 'tests', kind: 'command', status: 'running' }],
+    });
+    return transport;
+  }
+
+  function spawnCommand(transport: MockTransport, jobId: string, runId: string, command: string) {
+    emitWhiphandEvent(transport, jobId, runId, {
+      type: 'step:spawn', stepId: 'tests', phase: 'main',
+      spec: { argv: ['/bin/sh', '-c', command], cwd: '/ws', env: {}, interactive: false },
+    }, 't2');
+  }
+
+  function logCommandLine(
+    transport: MockTransport, jobId: string, runId: string, stream: 'stdout' | 'stderr', line: string,
+  ) {
+    emitWhiphandEvent(transport, jobId, runId, { type: 'step:log', stepId: 'tests', stream, line }, 't3');
+  }
+
+  it('shows a command step\'s command and output in the Terminal tab, opening it', async () => {
+    const transport = await startCommandStep('job-cmd', 'run-cmd');
+    spawnCommand(transport, 'job-cmd', 'run-cmd', 'npm test');
+    logCommandLine(transport, 'job-cmd', 'run-cmd', 'stdout', '  2 passed');
+    logCommandLine(transport, 'job-cmd', 'run-cmd', 'stderr', 'one warning');
+
+    const feed = await screen.findByTestId('activity-feed');
+    await waitFor(() => expect(feed).toHaveTextContent('one warning'));
+    expect(screen.getByTestId('run-panel-terminal')).toBeVisible();
+    const lines = Array.from(feed.children, line => line.lastElementChild as HTMLElement);
+    expect(lines.map(line => line.textContent)).toEqual(['$ npm test', '  2 passed', 'one warning']);
+    for (const line of lines) expect(line.style.whiteSpace).toBe('pre-wrap');
+    expect(lines[1].style.color).toBe('');
+    expect(lines[2].style.color).toBe('var(--colorPaletteRedForeground1)');
+
+    fireEvent.click(screen.getByRole('tab', { name: /logs/i }));
+    await waitFor(() => {
+      const rows = screen.getAllByTestId('log-row').map(r => r.textContent ?? '').join('\n');
+      expect(rows).toContain('2 passed');
+      expect(rows).toContain('one warning');
+    });
+  });
+
+  it('leaves the tab the person picked when a command step reports', async () => {
+    const transport = await startCommandStep('job-cmdpick', 'run-cmdpick');
+    fireEvent.click(screen.getByRole('tab', { name: /costs/i }));
+    spawnCommand(transport, 'job-cmdpick', 'run-cmdpick', 'npm test');
+
+    await waitFor(() => expect(screen.getByTestId('activity-feed')).toHaveTextContent('$ npm test'));
+    expect(screen.getByRole('tab', { name: /costs/i })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('run-panel-terminal')).not.toBeVisible();
+  });
+
+  it('holds the feed for a running command step with no lines yet', async () => {
+    await startCommandStep('job-cmdquiet', 'run-cmdquiet');
+
+    expect(await screen.findByTestId('activity-feed')).toHaveTextContent('No output yet.');
+    expect(screen.queryByText('No live session.')).not.toBeInTheDocument();
+  });
+
+  it('holds the feed for a command step inside a loop', async () => {
+    const { transport } = renderRunDetail('job-cmdloop');
+    emitWhiphandEvent(transport, 'job-cmdloop', 'run-cmdloop', { type: 'loop:start', loopId: 'fix', maxIterations: 3 }, 't1');
+    emitWhiphandEvent(transport, 'job-cmdloop', 'run-cmdloop', { type: 'step:start', stepId: 'tests', kind: 'command', loopId: 'fix', iteration: 1 }, 't2');
+    await respondGetRun(transport, {
+      runId: 'run-cmdloop', runDir: '/ws/.whiphand/runs/run-cmdloop', status: 'running', artifacts: [],
+      steps: [{ id: 'fix', kind: 'loop', status: 'running' }, { id: 'tests', kind: 'command', status: 'running', loopId: 'fix', iteration: 1 }],
+    });
+
+    expect(await screen.findByTestId('activity-feed')).toHaveTextContent('No output yet.');
+    expect(screen.queryByText('No live session.')).not.toBeInTheDocument();
+  });
+
+  it('keeps scrolling the feed once it is at its line cap', async () => {
+    const scrollTo = vi.fn();
+    const original = HTMLElement.prototype.scrollTo;
+    HTMLElement.prototype.scrollTo = scrollTo;
+    try {
+      const transport = await startCommandStep('job-cmdcap', 'run-cmdcap');
+      act(() => {
+        useAppStore.getState().applyHighRateBatch(Array.from({ length: 2000 }, (_, i) => ({
+          method: 'whiphandEvent' as const,
+          params: {
+            jobId: 'job-cmdcap', runId: 'run-cmdcap', ts: 't3',
+            event: { type: 'step:log' as const, stepId: 'tests', stream: 'stdout' as const, line: `line ${i}` },
+          },
+        })));
+      });
+      const feed = await screen.findByTestId('activity-feed');
+      const feedScrolls = () => scrollTo.mock.contexts.filter(context => context === feed).length;
+      const before = feedScrolls();
+
+      logCommandLine(transport, 'job-cmdcap', 'run-cmdcap', 'stdout', 'past the cap');
+
+      await waitFor(() => expect(feed).toHaveTextContent('past the cap'));
+      expect(feed.children).toHaveLength(2000);
+      expect(feedScrolls()).toBeGreaterThan(before);
+    } finally {
+      HTMLElement.prototype.scrollTo = original;
+    }
+  });
+
   it('places a run with no session on the same recessed surface as the feed', async () => {
     const { transport } = renderRunDetail('job-empty');
-    emitWhiphandEvent(transport, 'job-empty', 'run-empty', { type: 'step:start', stepId: 'tests', kind: 'command' }, 't1');
+    emitWhiphandEvent(transport, 'job-empty', 'run-empty', { type: 'step:start', stepId: 'tests', kind: 'manual' }, 't1');
     await respondGetRun(transport, {
       runId: 'run-empty', runDir: '/ws/.whiphand/runs/run-empty', status: 'running', artifacts: [],
       steps: [{ id: 'tests', status: 'running' }],

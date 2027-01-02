@@ -42,6 +42,10 @@ The run page shows the steps, the live log, the costs, the artifacts and the dif
 step opens its session in a terminal in the app; **End session** ends it. In that terminal,
 Shift+Enter or Alt+Enter adds a new line, and Enter sends.
 
+The **Terminal** tab shows what is running now: that session, a headless step's activity, or a
+command step's command and live output. Command output also stays in the **Logs** tab; a window
+opened partway through a command shows only later lines in the Terminal tab.
+
 The run page's header resumes, renames, locks and deletes the run. Resume's menu also resumes with
 a fresh session, more iterations, more budget, or different MCP servers and plugins; a run a
 budget stopped asks for more budget.

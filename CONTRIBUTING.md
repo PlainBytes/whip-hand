@@ -182,7 +182,9 @@ uninstall).
 `.deb`, removes the installed package, then installs what it just built (`sudo` is used for the
 two apt steps, so expect a password prompt). The removal matters: the version is pinned across
 builds, so `apt-get install` over an already-installed copy of the same version is a no-op and the
-new bundle would silently not land.
+new bundle would silently not land. Before building, it also deletes either Rust target folder
+(`target/` or `apps/desktop/src-tauri/target/`) once that folder is over 10 GB, because Cargo never
+clears old build output; a run that cleans does a full rebuild, so it is slower.
 
 On a Mac with Apple silicon, `npm run package:desktop` builds the ad-hoc signed `Whiphand.app`,
 which stays in `apps/desktop/src-tauri/target/release/bundle/macos/`, and the .dmg that carries it;

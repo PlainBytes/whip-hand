@@ -21,11 +21,15 @@
  * next to `Whiphand_0.1.3_amd64.deb`, this script installed the stale one.
  * desktop.mjs now clears old bundles before building; the check here makes
  * sure a regression there fails loudly instead of installing yesterday's build.
+ *
+ * Before building, either Rust target folder that has grown past 10 GB is
+ * deleted (clean-targets.mjs), which makes that run a full rebuild.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { runSync } from '../lib/exec.mjs';
+import { MAX_TARGET_BYTES, clearOversizedTargets, targetDirs } from './clean-targets.mjs';
 import { buildDesktopBundles } from './desktop.mjs';
 import { repoRoot } from './common.mjs';
 
@@ -67,6 +71,10 @@ function isInstalled(name) {
   } catch {
     return false;
   }
+}
+
+for (const { dir, bytes } of clearOversizedTargets({ dirs: targetDirs(repoRoot), maxBytes: MAX_TARGET_BYTES })) {
+  process.stdout.write(`  cleared ${path.relative(repoRoot, dir)} (${(bytes / 1000 ** 3).toFixed(1)} GB)\n`);
 }
 
 const artifacts = await buildDesktopBundles();

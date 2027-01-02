@@ -24,7 +24,7 @@ function freshId(existing: Step[]): string {
  */
 function newStep(existing: Step[]): Step {
   return {
-    kind: 'agent', id: freshId(existing), runner: 'claude', mode: 'headless',
+    kind: 'agent', id: freshId(existing), actor: 'executor', mode: 'headless',
     writes: false, prompt: '',
   } as Step;
 }

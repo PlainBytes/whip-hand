@@ -1916,3 +1916,47 @@ describe('NewRunForm tabs', () => {
     expect(advancedTab()).toHaveAttribute('aria-selected', 'true');
   });
 });
+
+describe('NewRunForm: a workflow that names actors', () => {
+  const ACTOR_WORKFLOW = {
+    name: 'by-actor',
+    path: '/ws/.whiphand/workflows/by-actor.yaml',
+    source: 'project',
+    workflow: {
+      name: 'by-actor',
+      steps: [{ id: 'review', kind: 'agent', actor: 'reviewer', mode: 'headless', writes: false, prompt: 'p', output: 'r.md' }],
+    },
+  };
+  const reset = { workspacePath: null, workflows: [], appState: null, drafts: {}, tabs: [], activeTabKey: null, mcpCatalog: null, pluginCatalog: null };
+
+  beforeEach(() => useAppStore.setState({ ...reset, workspacePath: '/ws' }));
+  afterEach(() => useAppStore.setState(reset));
+
+  it('offers the MCP servers of the runner the actor resolves to', async () => {
+    useAppStore.setState({
+      mcpCatalog: {
+        runners: {
+          claude: { source: 'live', servers: [{ name: 'claude-server' }] },
+          copilot: { source: 'live', servers: [{ name: 'copilot-server' }] },
+        },
+      } as never,
+    });
+    const { transport } = renderNewRunForm();
+    await respond(transport, 'listWorkflows', [ACTOR_WORKFLOW]);
+    await respond(transport, 'listRuns', []);
+    await respond(transport, 'configGet', {
+      config: { defaults: { runner: 'claude' }, actors: { reviewer: { runner: 'copilot' } } },
+      global: { config: {}, path: '/g', exists: false },
+    });
+    await selectWorkflow(transport, 'by-actor');
+    openAdvanced();
+
+    const row = await screen.findByRole('group', { name: 'review' });
+    fireEvent.click(within(row).getAllByRole('switch', { name: 'Override for this run' })[0]);
+    fireEvent.click(within(row).getByRole('combobox', { name: 'MCP servers mode' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Only these' }));
+
+    expect(within(row).getByRole('checkbox', { name: 'copilot-server' })).toBeInTheDocument();
+    expect(within(row).queryByRole('checkbox', { name: 'claude-server' })).not.toBeInTheDocument();
+  });
+});

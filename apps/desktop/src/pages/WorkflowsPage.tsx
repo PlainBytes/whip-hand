@@ -31,6 +31,7 @@ import { AUTHOR_WORKFLOW, findAuthorWorkflow } from '../lib/author-workflow.ts';
 import { refFor } from '../lib/new-run-draft.ts';
 import { PbSpinner } from '../components/PbSpinner.tsx';
 import { PbMessageBar } from '../components/PbMessageBar.tsx';
+import { ActorConfigContext, useActorConfig } from '../lib/use-actor-config.ts';
 
 /**
  * Where the restore dialog points first: the scope set-up copied the starter
@@ -114,6 +115,9 @@ export function WorkflowsPage({ onRunWorkflow, onOpenDraft, editRequest, onEditR
   // Read once, on the first list this page loads itself: the store's list may
   // be older than the run that just saved the workflow.
   const pendingEdit = useRef(editRequest ?? null);
+
+  // For the lanes' actors; asked again on leaving the editor, which asks for itself.
+  const actorConfig = useActorConfig(workspacePath, editing === null);
 
   useEffect(() => {
     if (!workspacePath) return;
@@ -281,18 +285,20 @@ export function WorkflowsPage({ onRunWorkflow, onOpenDraft, editRequest, onEditR
   const cardList = workflows.length > 0 && (
     // A single column of full-width pipeline lanes, one per workflow — see
     // the plan for why this replaced the narrow card grid.
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {workflows.map(entry => (
-        <WorkflowLane
-          key={`${entry.source}:${entry.name}`}
-          entry={entry}
-          onRun={() => onRunWorkflow(entry.name, entry.source)}
-          onEdit={startEdit}
-          onDelete={target => setDeleting({ name: target.name, source: target.source })}
-          onClone={target => setCloning({ name: target.name, source: target.source })}
-        />
-      ))}
-    </div>
+    <ActorConfigContext.Provider value={actorConfig}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {workflows.map(entry => (
+          <WorkflowLane
+            key={`${entry.source}:${entry.name}`}
+            entry={entry}
+            onRun={() => onRunWorkflow(entry.name, entry.source)}
+            onEdit={startEdit}
+            onDelete={target => setDeleting({ name: target.name, source: target.source })}
+            onClone={target => setCloning({ name: target.name, source: target.source })}
+          />
+        ))}
+      </div>
+    </ActorConfigContext.Provider>
   );
 
   let body: ReactNode;

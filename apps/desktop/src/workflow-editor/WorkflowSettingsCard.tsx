@@ -5,9 +5,10 @@ import {
 import { ChevronDown20Regular, ChevronRight20Regular } from '@fluentui/react-icons';
 import { useNarrowLayout } from '../lib/use-narrow-layout.ts';
 import type { McpServerDef, McpSettings, OnFindings, Restriction, Workflow, WorkflowInput } from '../shared/types.ts';
-import { flattenSteps } from '../shared/steps.ts';
 import { useAppStore } from '../state/store.ts';
 import { RestrictionPicker, catalogNames } from './RestrictionPicker.tsx';
+import { resolvedRunners } from '../lib/step-actor.ts';
+import { useStepConfig } from '../lib/use-actor-config.ts';
 
 const ON_FINDINGS_OPTIONS: OnFindings[] = ['report', 'loop', 'interactive'];
 
@@ -227,8 +228,7 @@ export function WorkflowSettingsCard({
 
   const mcpCatalog = useAppStore(state => state.mcpCatalog);
   const pluginCatalog = useAppStore(state => state.pluginCatalog);
-  const runners = [...new Set(flattenSteps(workflow.steps)
-    .map(f => f.step).flatMap(st => (st.kind === 'agent' ? [st.runner] : [])))];
+  const { runners, complete: runnersKnown } = resolvedRunners(workflow.steps, useStepConfig());
   const mcpOffer = catalogNames(mcpCatalog?.runners, runners, 'servers');
   const workflowServerNames = Object.keys(workflow.mcp?.servers ?? {});
   const mcpNames = [...mcpOffer.names, ...workflowServerNames.filter(n => !mcpOffer.names.includes(n))];
@@ -341,7 +341,7 @@ export function WorkflowSettingsCard({
               : workflow.mcp?.deny !== undefined ? { deny: workflow.mcp.deny } : undefined}
             inheritable={false}
             offered={mcpNames}
-            complete={mcpOffer.complete}
+            complete={runnersKnown && mcpOffer.complete}
             onChange={next => pushMcp(next, servers)}
           />
 
@@ -403,7 +403,7 @@ export function WorkflowSettingsCard({
               : workflow.plugins?.deny !== undefined ? { deny: workflow.plugins.deny } : undefined}
             inheritable={false}
             offered={pluginOffer.names}
-            complete={pluginOffer.complete}
+            complete={runnersKnown && pluginOffer.complete}
             onChange={next => onUpdate({
               plugins: next?.allow !== undefined ? { allow: next.allow } : next?.deny !== undefined ? { deny: next.deny } : undefined,
             })}

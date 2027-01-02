@@ -70,7 +70,10 @@ export interface StepCommon {
 /** An LLM runner invocation — the original `Step`. */
 export interface AgentStep extends StepCommon {
   kind: 'agent';
-  runner: string;
+  /** A configured actor that supplies `runner`, `model` and `effort` when a run starts. */
+  actor?: string;
+  /** Absent: the actor's runner, or `defaults.runner`. */
+  runner?: string;
   model?: string;
   /** The model the runner switches to when `model` is busy or unavailable (claude only). */
   fallback_model?: string;

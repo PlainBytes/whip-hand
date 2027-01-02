@@ -917,3 +917,35 @@ describe('WorkflowsPage: AI entry points', () => {
     expect(onEditRequestHandled).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('WorkflowsPage: actors', () => {
+  beforeEach(() => {
+    useAppStore.setState({ workspacePath: '/ws', workflows: [] });
+  });
+
+  afterEach(() => {
+    useAppStore.setState({ workspacePath: null, workflows: [] });
+  });
+
+  it('resolves a lane tile\'s actor against the workspace\'s config', async () => {
+    const respond = respondFactory();
+    const { transport } = renderWorkflowsPage();
+    await respond(transport, 'configGet', {
+      config: { defaults: { runner: 'claude' }, actors: { reviewer: { runner: 'copilot', model: 'actor-model' } } },
+      global: { config: {}, path: '/g', exists: false },
+    });
+    await respond(transport, 'listWorkflows', [{
+      name: 'w',
+      path: '/ws/.whiphand/workflows/w.yaml',
+      source: 'project',
+      workflow: {
+        name: 'w',
+        steps: [{ id: 'a', kind: 'agent', actor: 'reviewer', mode: 'headless', writes: false, prompt: 'p', output: 'a.md' }],
+      },
+    }]);
+
+    const tile = await screen.findByTestId('step-tile-a');
+    await waitFor(() => expect(tile).toHaveTextContent('actor-model'));
+    expect(tile).toHaveTextContent('reviewer');
+  });
+});

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { WorkflowLane } from './WorkflowLane.tsx';
 import type { WorkflowEntry } from './WorkflowLane.tsx';
+import { ActorConfigContext } from '../../lib/use-actor-config.ts';
+import type { WorkspaceConfig } from '../../shared/types.ts';
 
 const FEATURE: WorkflowEntry = {
   name: 'feature',
@@ -359,5 +361,36 @@ describe('WorkflowLane on a narrow screen', () => {
     expect(track).toHaveStyle({ flexWrap: 'nowrap', overflowX: 'auto', maxWidth: '100%' });
     expect(track.style.scrollSnapType).toContain('x');
     expect(track.firstElementChild).toHaveStyle({ scrollSnapAlign: 'start' });
+  });
+});
+
+describe('WorkflowLane: a step with an actor', () => {
+  const entry: WorkflowEntry = {
+    name: 'w',
+    path: '/ws/.whiphand/workflows/w.yaml',
+    source: 'project',
+    workflow: {
+      name: 'w',
+      steps: [{ id: 'review', kind: 'agent', actor: 'reviewer', mode: 'headless', writes: false, prompt: 'Review.', output: 'r.md' }],
+    },
+  };
+  const config = {
+    defaults: { runner: 'claude' },
+    actors: { reviewer: { runner: 'copilot', model: 'actor-model', effort: 'high' } },
+  } as unknown as WorkspaceConfig;
+
+  it('shows the actor on the tile and what it resolves to in the details', () => {
+    render(
+      <ActorConfigContext.Provider value={config}>
+        <WorkflowLane entry={entry} onRun={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onClone={vi.fn()} />
+      </ActorConfigContext.Provider>,
+    );
+    const tile = screen.getByTestId('step-tile-review');
+    expect(within(tile).getByText('reviewer')).toBeInTheDocument();
+    fireEvent.click(tile);
+    const details = screen.getByTestId('step-tile-popover-review');
+    for (const value of ['reviewer', 'copilot', 'actor-model', 'high']) {
+      expect(within(details).getByText(value)).toBeInTheDocument();
+    }
   });
 });
